@@ -157,7 +157,7 @@ export interface TemplateInfo {
 }
 
 const countParams = (text: string) => {
-  const nums = [...String(text || "").matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map((x) => Number(x[1]));
+  const nums = Array.from(String(text || "").matchAll(/\{\{\s*(\d+)\s*\}\}/g), (x) => Number(x[1]));
   return nums.length ? Math.max(...nums) : 0;
 };
 
