@@ -1,0 +1,100 @@
+// WhatsApp webhook parsing, signatures, the 24-hour window and templates.
+// Run with: npm test. Fixtures only: nothing here calls Meta or the database.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import {
+  parseWebhook, signatureValid, windowOpen, isOptOut, isOptIn, last10, toWaNumber,
+  summarizeTemplate, fillTemplate, templateComponents, WINDOW_MS,
+} from "../src/lib/whatsapp-core.ts";
+
+const hook = (value, field = "messages") => ({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field, value }] }] });
+
+test("a text message is read with the sender, profile name and WhatsApp time", () => {
+  const { messages, statuses } = parseWebhook(hook({
+    contacts: [{ wa_id: "919800000001", profile: { name: "Test Parent" } }],
+    messages: [{ from: "919800000001", id: "wamid.A", timestamp: "1795000000", type: "text", text: { body: "Hi, need a night nurse" } }],
+  }));
+  assert.equal(statuses.length, 0);
+  assert.deepEqual(messages[0], {
+    waPhone: "919800000001", waMessageId: "wamid.A", at: new Date(1795000000 * 1000).toISOString(),
+    text: "Hi, need a night nurse", type: "text", profileName: "Test Parent", wantsReply: true,
+  });
+});
+
+test("every message and receipt in one call is kept, not just the first", () => {
+  const body = {
+    entry: [
+      { changes: [{ field: "messages", value: { messages: [
+        { from: "919800000001", id: "m1", timestamp: "1795000000", type: "text", text: { body: "one" } },
+        { from: "919800000001", id: "m2", timestamp: "1795000001", type: "image", image: { caption: "rash" } },
+      ] } }] },
+      { changes: [{ field: "messages", value: { statuses: [
+        { id: "wamid.out1", status: "read", recipient_id: "919800000001", pricing: { billable: false, category: "service", pricing_model: "PMP" } },
+      ] } }] },
+    ],
+  };
+  const { messages, statuses } = parseWebhook(body);
+  assert.deepEqual(messages.map((m) => m.text), ["one", "📷 Photo · rash"]);
+  assert.equal(statuses[0].wamid, "wamid.out1");
+  assert.equal(statuses[0].status, "read");
+  assert.equal(statuses[0].category, "service");
+});
+
+test("media, locations, buttons and reactions get readable text; reactions don't ask for a reply", () => {
+  const read = (m) => parseWebhook(hook({ messages: [{ from: "91", id: "x", timestamp: "1", ...m }] })).messages[0];
+  assert.equal(read({ type: "audio", audio: { voice: true } }).text, "🎙️ Voice message");
+  assert.equal(read({ type: "document", document: { filename: "report.pdf" } }).text, "📄 report.pdf");
+  assert.equal(read({ type: "location", location: { latitude: 12.9, longitude: 77.6, name: "Home" } }).text, "📍 Location: Home (12.9,77.6)");
+  assert.equal(read({ type: "interactive", interactive: { type: "button_reply", button_reply: { id: "b1", title: "Yes, call me" } } }).text, "Yes, call me");
+  const reaction = read({ type: "reaction", reaction: { emoji: "👍" } });
+  assert.equal(reaction.text, "Reacted 👍");
+  assert.equal(reaction.wantsReply, false);
+});
+
+test("account alerts are separated from messages", () => {
+  const { accountUpdates, messages } = parseWebhook(hook({ event: "ACCOUNT_RESTRICTION" }, "account_update"));
+  assert.equal(accountUpdates.length, 1);
+  assert.equal(messages.length, 0);
+});
+
+test("only calls signed with the app secret are accepted", () => {
+  const raw = JSON.stringify(hook({ messages: [] }));
+  const sig = "sha256=" + createHmac("sha256", "test-secret").update(raw).digest("hex");
+  assert.equal(signatureValid(raw, sig, "test-secret"), true);
+  assert.equal(signatureValid(raw, sig, "other-secret"), false);
+  assert.equal(signatureValid(raw + " ", sig, "test-secret"), false);
+  assert.equal(signatureValid(raw, null, "test-secret"), false);
+  assert.equal(signatureValid(raw, sig, undefined), false);
+});
+
+test("the 24-hour reply window", () => {
+  const now = Date.UTC(2026, 10, 26, 12);
+  assert.equal(windowOpen(new Date(now - WINDOW_MS + 60000), now), true);
+  assert.equal(windowOpen(new Date(now - WINDOW_MS - 60000), now), false);
+  assert.equal(windowOpen(null, now), false);
+});
+
+test("STOP and START replies", () => {
+  for (const t of ["STOP", "stop", " Unsubscribe ", "opt out", "Stop."]) assert.equal(isOptOut(t), true, t);
+  for (const t of ["please stop calling at night", "stopped", "ok"]) assert.equal(isOptOut(t), false, t);
+  assert.equal(isOptIn("START"), true);
+});
+
+test("phone numbers: leads keep 10 digits, WhatsApp uses +91", () => {
+  assert.equal(last10("+91 98765-43210"), "9876543210");
+  assert.equal(toWaNumber("9876543210"), "919876543210");
+  assert.equal(toWaNumber("919876543210"), "919876543210");
+});
+
+test("templates: values are counted and filled; ones the CRM can't fill are marked", () => {
+  const t = summarizeTemplate({ name: "follow_up", language: "en", category: "UTILITY", status: "APPROVED", components: [{ type: "BODY", text: "Hi {{1}}, your consult is on {{2}}." }] });
+  assert.equal(t.params, 2);
+  assert.equal(t.supported, true);
+  assert.equal(fillTemplate(t.body, ["Asha", "Friday"]), "Hi Asha, your consult is on Friday.");
+  assert.equal(fillTemplate(t.body, ["Asha"]), "Hi Asha, your consult is on {{2}}.");
+  assert.deepEqual(templateComponents(["Asha"]), [{ type: "body", parameters: [{ type: "text", text: "Asha" }] }]);
+  const img = summarizeTemplate({ name: "promo", components: [{ type: "HEADER", format: "IMAGE" }, { type: "BODY", text: "Hello" }] });
+  assert.equal(img.supported, false);
+  assert.match(img.reason, /image header/);
+});

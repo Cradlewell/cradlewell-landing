@@ -1,0 +1,75 @@
+// CRM inbox: conversations built from stored WhatsApp messages. Run with: npm test
+// Fixtures only: nothing here talks to the database or WhatsApp.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { EMPTY_WA, mergeWa, buildChats, quietFor } from "../src/components/crm-v2/whatsapp-inbox.js";
+
+const NOW = new Date("2026-11-26T12:00:00Z");
+const ago = (h) => new Date(NOW - h * 3600000).toISOString();
+const msg = (id, dir, h, text, extra = {}) => ({ id, wa_phone: "919800000001", direction: dir, message: text, created_at: ago(h), wa_message_id: `w${id}`, ...extra });
+const lead = { id: "L1", phone: "9800000001", name: "Asha", createdAt: new Date("2026-10-01") };
+
+test("messages for one number become one conversation linked to its lead", () => {
+  const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 5, "Hi"), msg("2", "outbound", 4, "Hello Asha"), msg("3", "inbound", 2, "Price?")], statuses: [], optedOut: [] }, NOW);
+  const [c] = buildChats({ wa, leads: [lead], now: NOW });
+  assert.equal(c.leadId, "L1");
+  assert.deepEqual(c.messages.map((m) => m.from), ["lead", "agent", "lead"]);
+  assert.equal(c.windowOpen, true);
+  assert.equal(c.waitingSince.toISOString(), ago(2));
+  assert.equal(c.unread, true);
+  assert.equal(c.status, "open");
+});
+
+test("polls that overlap never duplicate messages, and receipts only move forward", () => {
+  let wa = mergeWa(EMPTY_WA, { messages: [msg("2", "outbound", 4, "Hello")], statuses: [["w2", "delivered", ago(4), null]] }, NOW);
+  wa = mergeWa(wa, { messages: [msg("2", "outbound", 4, "Hello")], statuses: [["w2", "sent", ago(4), null], ["w2", "read", ago(3), null]] }, NOW);
+  const [c] = buildChats({ wa, leads: [lead], now: NOW });
+  assert.equal(c.messages.length, 1);
+  assert.equal(c.messages[0].ticks, "read");
+  wa = mergeWa(wa, { statuses: [["w2", "failed", ago(1), "Recipient blocked"]] }, NOW);
+  assert.equal(buildChats({ wa, leads: [lead], now: NOW })[0].messages[0].error, "Recipient blocked");
+});
+
+test("the 24-hour window closes a day after the customer's last message", () => {
+  const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 25, "Hi"), msg("2", "outbound", 1, "Following up")] }, NOW);
+  const [c] = buildChats({ wa, leads: [lead], now: NOW });
+  assert.equal(c.windowOpen, false);
+  assert.equal(c.waitingSince, null); // we spoke last
+});
+
+test("read and resolved are remembered on the lead until the customer writes again", () => {
+  const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 3, "Hi")] }, NOW);
+  const seen = { ...lead, inboxReadAt: new Date(ago(2)), inboxResolvedAt: new Date(ago(2)) };
+  let [c] = buildChats({ wa, leads: [seen], now: NOW });
+  assert.equal(c.unread, false);
+  assert.equal(c.status, "resolved");
+  const again = mergeWa(wa, { messages: [msg("4", "inbound", 1, "One more question")] }, NOW);
+  [c] = buildChats({ wa: again, leads: [seen], now: NOW });
+  assert.equal(c.unread, true);
+  assert.equal(c.status, "open");
+});
+
+test("chats older than 30 days are never counted as unread", () => {
+  const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 24 * 40, "Hi from the bot days")] }, NOW);
+  assert.equal(buildChats({ wa, leads: [lead], now: NOW })[0].unread, false);
+});
+
+test("a number with no lead still shows, and opted-out numbers are flagged", () => {
+  const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 1, "STOP")], optedOut: ["9800000001"] }, NOW);
+  const [c] = buildChats({ wa, leads: [], now: NOW });
+  assert.equal(c.leadId, null);
+  assert.equal(c.contact.phone, "9800000001");
+  assert.equal(c.optedOut, true);
+});
+
+test("the oldest lead wins when a number has duplicates", () => {
+  const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 1, "Hi")] }, NOW);
+  const dup = { ...lead, id: "L2", createdAt: new Date("2026-11-20") };
+  assert.equal(buildChats({ wa, leads: [dup, lead], now: NOW })[0].leadId, "L1");
+});
+
+test("the inbox can tell how long it's been since any customer message", () => {
+  const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 30, "Hi"), msg("2", "outbound", 2, "Hello")] }, NOW);
+  assert.equal(Math.round(quietFor(wa, NOW) / 3600000), 30);
+  assert.equal(quietFor(EMPTY_WA, NOW), null);
+});

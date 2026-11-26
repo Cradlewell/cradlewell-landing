@@ -1,0 +1,174 @@
+import { NextRequest, NextResponse } from "next/server";
+import { supabase, fetchAllPages } from "@/lib/supabase-server";
+import { requireAuth } from "@/lib/auth-guard";
+import { GRAPH, fillTemplate, last10, summarizeTemplate, templateComponents, toWaNumber, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
+
+/* ==========================================================================
+   CRM WhatsApp inbox (signed-in team only).
+   GET  ?since=ISO      → messages and delivery receipts after `since` (all on
+                          first load), opted-out numbers, and whether sending works.
+   GET  ?templates=1    → approved message templates from Meta.
+   POST { action: "send", phone, text }                       → reply in the 24-hour window
+   POST { action: "template", phone, name, language, vars }   → approved template (any time)
+   ========================================================================== */
+
+const TOKEN = process.env.WHATSAPP_ACCESS_TOKEN;
+const PHONE_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
+const WABA_ID = process.env.WHATSAPP_WABA_ID ?? process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+
+const configured = () => !!(TOKEN && PHONE_ID);
+// Messages only go to customers from the live site. Local and preview copies
+// refuse to send, so testing can never message a real customer by accident.
+const sendingEnabled = () => configured() && (process.env.VERCEL_ENV === "production" || process.env.WHATSAPP_ALLOW_SEND === "1");
+const sendBlockedReason = () =>
+  !configured() ? "WhatsApp isn't set up on the server (access token or phone number id missing)." : "Sending is turned off on this copy of the CRM. It only works on the live site.";
+
+type MsgRow = { id: string; wa_phone: string; direction: string; message: string; created_at: string; wa_message_id: string | null };
+type EventRow = { payload: { wamid?: string; status?: string; errors?: { title?: string; message?: string }[] | null } | null; created_at: string };
+
+export async function GET(req: NextRequest) {
+  const authErr = await requireAuth(req);
+  if (authErr) return authErr;
+  const p = req.nextUrl.searchParams;
+  if (p.get("templates")) return listTemplates();
+
+  const since = p.get("since");
+  const sinceIso = since && !Number.isNaN(Date.parse(since)) ? new Date(since).toISOString() : null;
+  try {
+    const [messages, events, optedOut] = await Promise.all([
+      fetchAllPages<MsgRow>((from, to) => {
+        let q = supabase.from("whatsapp_messages").select("id, wa_phone, direction, message, created_at, wa_message_id");
+        if (sinceIso) q = q.gt("created_at", sinceIso);
+        return q.order("created_at", { ascending: true }).range(from, to);
+      }),
+      fetchAllPages<EventRow>((from, to) => {
+        let q = supabase.from("whatsapp_events").select("payload, created_at").eq("event_type", "message_status");
+        if (sinceIso) q = q.gt("created_at", sinceIso);
+        return q.order("created_at", { ascending: true }).range(from, to);
+      }),
+      supabase.from("whatsapp_sessions").select("wa_phone").eq("step", "opted_out"),
+    ]);
+    // Only the receipts for messages the team sent matter to the inbox
+    const statuses = events
+      .filter((e) => e.payload?.wamid && e.payload?.status)
+      .map((e) => [e.payload!.wamid, e.payload!.status, e.created_at, e.payload!.errors?.[0]?.title || e.payload!.errors?.[0]?.message || null]);
+    const cursor = [messages.at(-1)?.created_at, events.at(-1)?.created_at, sinceIso].filter(Boolean).sort().at(-1) ?? null;
+    return NextResponse.json({
+      messages,
+      statuses,
+      optedOut: (optedOut.data ?? []).map((r) => last10(r.wa_phone)),
+      cursor,
+      canSend: sendingEnabled(),
+      sendBlockedReason: sendingEnabled() ? null : sendBlockedReason(),
+    });
+  } catch (err) {
+    console.error("[crm/whatsapp GET]", err);
+    return NextResponse.json({ error: "Couldn't load WhatsApp messages" }, { status: 500 });
+  }
+}
+
+export async function POST(req: NextRequest) {
+  const authErr = await requireAuth(req);
+  if (authErr) return authErr;
+  let body: Record<string, unknown>;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Bad request" }, { status: 400 });
+  }
+  const phone = last10(body.phone);
+  if (phone.length !== 10) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
+  if (!sendingEnabled()) return NextResponse.json({ error: sendBlockedReason() }, { status: 503 });
+
+  const to = toWaNumber(phone);
+  const numbers = [to, phone];
+  const { data: session } = await supabase.from("whatsapp_sessions").select("step").in("wa_phone", numbers).limit(1);
+  if (session?.[0]?.step === "opted_out") return NextResponse.json({ error: "This customer replied STOP, so WhatsApp messages to them are blocked." }, { status: 403 });
+
+  if (body.action === "send") {
+    const text = String(body.text ?? "").trim();
+    if (!text) return NextResponse.json({ error: "Write a message first." }, { status: 400 });
+    if (text.length > 4096) return NextResponse.json({ error: "WhatsApp messages can be at most 4096 characters." }, { status: 400 });
+    const { data: lastIn } = await supabase
+      .from("whatsapp_messages")
+      .select("created_at")
+      .in("wa_phone", numbers)
+      .eq("direction", "inbound")
+      .order("created_at", { ascending: false })
+      .limit(1);
+    if (!windowOpen(lastIn?.[0]?.created_at)) {
+      return NextResponse.json({ error: "More than 24 hours since the customer's last message. WhatsApp only allows an approved template now.", windowClosed: true }, { status: 409 });
+    }
+    return deliver(to, { type: "text", text: { body: text, preview_url: true } }, text);
+  }
+
+  if (body.action === "template") {
+    const name = String(body.name ?? "");
+    const language = String(body.language ?? "en");
+    const vars = Array.isArray(body.vars) ? body.vars.map((v) => String(v ?? "").trim()) : [];
+    const tpl = (await approvedTemplates()).find((t) => t.name === name && t.language === language);
+    if (!tpl) return NextResponse.json({ error: "That template isn't approved in WhatsApp Manager." }, { status: 400 });
+    if (!tpl.supported) return NextResponse.json({ error: `This template can't be sent from the CRM: ${tpl.reason}.` }, { status: 400 });
+    if (vars.length !== tpl.params || vars.some((v) => !v)) return NextResponse.json({ error: `Fill in all ${tpl.params} template value${tpl.params === 1 ? "" : "s"}.` }, { status: 400 });
+    return deliver(
+      to,
+      { type: "template", template: { name, language: { code: language }, ...(vars.length ? { components: templateComponents(vars) } : {}) } },
+      fillTemplate(tpl.body, vars) || `[Template] ${name}`
+    );
+  }
+  return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+}
+
+// Sends through the Cloud API, then stores the message so it shows in the inbox.
+async function deliver(to: string, payload: Record<string, unknown>, shown: string) {
+  const res = await fetch(`${GRAPH}/${PHONE_ID}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, ...payload }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    console.error("[crm/whatsapp send] Meta error", res.status, JSON.stringify(json?.error ?? json));
+    const detail = json?.error?.error_data?.details || json?.error?.message;
+    return NextResponse.json({ error: `WhatsApp didn't accept the message${detail ? `: ${detail}` : "."}` }, { status: 502 });
+  }
+  const row = {
+    id: crypto.randomUUID(),
+    wa_phone: to,
+    direction: "outbound",
+    message: shown,
+    wa_message_id: json?.messages?.[0]?.id ?? null,
+    created_at: new Date().toISOString(),
+  };
+  const { error } = await supabase.from("whatsapp_messages").insert(row);
+  // The message did go out; only the inbox copy failed, so say exactly that
+  if (error) {
+    console.error("[crm/whatsapp send] stored copy failed", error.message);
+    return NextResponse.json({ ok: true, message: row, warning: "Sent, but the CRM couldn't save its copy. It may not show after a refresh." });
+  }
+  return NextResponse.json({ ok: true, message: row });
+}
+
+let templateCache: { at: number; list: TemplateInfo[] } | null = null;
+async function approvedTemplates(): Promise<TemplateInfo[]> {
+  if (templateCache && Date.now() - templateCache.at < 5 * 60 * 1000) return templateCache.list;
+  if (!TOKEN || !WABA_ID) return [];
+  const res = await fetch(`${GRAPH}/${WABA_ID}/message_templates?fields=name,language,status,category,components&limit=200`, {
+    headers: { Authorization: `Bearer ${TOKEN}` },
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
+  const list = ((json?.data ?? []) as Record<string, unknown>[]).filter((t) => t.status === "APPROVED").map(summarizeTemplate);
+  templateCache = { at: Date.now(), list };
+  return list;
+}
+
+async function listTemplates() {
+  if (!TOKEN || !WABA_ID) return NextResponse.json({ error: "WhatsApp templates aren't set up on the server (access token or business account id missing).", templates: [] }, { status: 503 });
+  try {
+    return NextResponse.json({ templates: await approvedTemplates() });
+  } catch (err) {
+    console.error("[crm/whatsapp templates]", err);
+    return NextResponse.json({ error: "Couldn't load templates from WhatsApp.", templates: [] }, { status: 502 });
+  }
+}

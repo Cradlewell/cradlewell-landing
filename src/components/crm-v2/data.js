@@ -185,7 +185,8 @@ export function dbLeadToUi(row, ctx) {
   const kept = m.lastActivity && m.lastActivity.at instanceof Date ? m.lastActivity : null;
   if (lastAt && !crmMade && (!kept || kept.none || lastAt - kept.at > 60000)) {
     lead.lastActivity = {
-      type: /website|google|meta|facebook|instagram/i.test(lead.source) ? "Website form" : "Enquiry",
+      // The WhatsApp webhook moves the column on every customer message
+      type: /whatsapp/i.test(lead.source) ? "WhatsApp message" : /website|google|meta|facebook|instagram/i.test(lead.source) ? "Website form" : "Enquiry",
       by: "Customer",
       at: lastAt,
       none: false,

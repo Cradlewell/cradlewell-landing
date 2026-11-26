@@ -12,6 +12,7 @@ import {
   LogOut, Flag, ChevronUp, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
+import { EMPTY_WA, mergeWa, buildChats, quietFor, RECENT_MS } from "./whatsapp-inbox";
 import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, setSaveStatusHandler, settleTasks, stageKey, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, isStashed } from "./data";
 import {
   buildMyDay, applyOutcome, outcomeProblem, snoozeTask, reconcileTasks, followUpDatesToTasks, taskVisible, balanceOf,
@@ -5275,7 +5276,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
 }
 
 /* ==========================================================================
-   INBOX — mock conversations (linked to leads by name)
+   INBOX — real WhatsApp conversations (./whatsapp-inbox.js), linked to leads by phone
    ========================================================================== */
 
 // Tags are labels, not alarms: neutral, except a complaint which needs attention
@@ -5310,6 +5311,8 @@ const shortAgo = (ms) => {
 
 function Ticks({ state }) {
   if (!state) return null;
+  if (state === "sending") return <Clock className="inline h-3 w-3 text-ink-4" aria-label="Sending" />;
+  if (state === "failed") return <AlertCircle className="inline h-3 w-3 text-red-600" aria-label="Not delivered" />;
   if (state === "sent") return <Check className="inline h-3 w-3 text-ink-4" />;
   return <CheckCheck className={`inline h-3 w-3 ${state === "read" ? "text-sky-500" : "text-ink-4"}`} />;
 }
@@ -5402,6 +5405,7 @@ function ChatThread({ chat, lead, name, now, scrollKey }) {
                       {mine && <Ticks state={m.ticks} />}
                     </div>
                   </div>
+                  {m.error && <div className="mt-1 text-right text-caption text-red-700">Not delivered: {m.error}</div>}
                 </div>
               </div>
             </React.Fragment>
@@ -5505,7 +5509,13 @@ function InboxDetails({ chat, lead, now, actions, onOpenRecord, onCreateLead }) 
 
 // A chat needs a reply when the lead spoke last or called and we missed it
 const lastTalk = (c) => { for (let i = c.messages.length - 1; i >= 0; i--) if (c.messages[i].from !== "event") return c.messages[i]; return null; };
-const needsHumanReply = (c) => c.status !== "resolved" && (!!c.missedCallAt || lastTalk(c)?.from === "lead");
+// Only the last 30 days count: older unanswered chats are from the old bot era and stay under All.
+const NEEDS_REPLY_MAX_AGE = RECENT_MS;
+const needsHumanReply = (c) => {
+  if (c.status === "resolved") return false;
+  const last = lastTalk(c);
+  return last?.from === "lead" && Date.now() - last.at <= NEEDS_REPLY_MAX_AGE;
+};
 
 const INBOX_FILTERS = [
   { id: "unread", label: "Unread", fn: (c) => c.status !== "resolved" && c.unread },
@@ -5514,7 +5524,209 @@ const INBOX_FILTERS = [
   { id: "resolved", label: "Resolved", fn: (c) => c.status === "resolved" },
 ];
 
-function InboxPage({ chats, setChats, leads, setLeads, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey }) {
+// Sends through /api/crm/whatsapp. Errors carry the server's own wording.
+async function postWa(body) {
+  const res = await fetch("/api/crm/whatsapp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    window.location.href = "/crm/login";
+    throw new Error("Signed out");
+  }
+  if (!res.ok) {
+    const e = new Error(j.error || `Couldn't send (error ${res.status}). Try again.`);
+    e.windowClosed = !!j.windowClosed;
+    throw e;
+  }
+  return j;
+}
+
+const fillTpl = (body, vars) => String(body || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => (vars[Number(n) - 1] || "").trim() || `{{${n}}}`);
+let templatesCache = null; // approved templates, loaded once per page load
+
+function TemplateDialog({ chat, lead, name, onClose, onSent }) {
+  const [state, setState] = useState(() => (templatesCache ? { list: templatesCache, error: null } : null));
+  const [pick, setPick] = useState(null);
+  const [vars, setVars] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    if (state) return;
+    fetch("/api/crm/whatsapp?templates=1", { cache: "no-store" })
+      .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
+      .then(({ ok, j }) => {
+        if (ok) templatesCache = j.templates || [];
+        setState({ list: j.templates || [], error: ok ? null : j.error || "Couldn't load templates." });
+      })
+      .catch(() => setState({ list: [], error: "Couldn't load templates. Check your connection and try again." }));
+  }, [state]);
+  const choose = (t) => {
+    setPick(t);
+    setError(null);
+    setVars(Array.from({ length: t.params }, (_, i) => (i === 0 ? firstName({ name }) : "")));
+  };
+  const send = async (e) => {
+    e.preventDefault();
+    if (!pick || busy) return;
+    if (vars.some((v) => !v.trim())) return setError(`Fill in all ${pick.params} value${pick.params === 1 ? "" : "s"}.`);
+    setBusy(true);
+    setError(null);
+    try {
+      const j = await postWa({ action: "template", phone: chat.phone, name: pick.name, language: pick.language, vars });
+      onSent(j, fillTpl(pick.body, vars));
+      onClose();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+  const usable = (state?.list || []).filter((t) => t.supported);
+  const unusable = (state?.list || []).filter((t) => !t.supported);
+  return (
+    <Modal title={`Send a template · ${name}`} onClose={busy ? null : onClose} width={560}>
+      <form onSubmit={send} className="p-5 space-y-4" aria-busy={busy}>
+        <p className="text-body text-ink-3">
+          {chat.windowOpen ? "Templates are approved messages from WhatsApp Manager." : `It's been more than 24 hours since ${firstName({ name })}'s last message, so WhatsApp only allows an approved template. Once they reply you can write freely again.`}
+        </p>
+        {!state ? (
+          <div className="text-body text-ink-4">Loading approved templates…</div>
+        ) : state.error ? (
+          <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small text-red-800">{state.error}</div>
+        ) : usable.length === 0 ? (
+          <div className="rounded-md border border-line px-3 py-3 text-body text-ink-3">
+            No approved templates the CRM can send. Create one in WhatsApp Manager (Message templates) and wait for approval.
+            {unusable.length > 0 && <div className="mt-1 text-small text-ink-4">{unusable.length} approved template{unusable.length === 1 ? " needs" : "s need"} a photo, video or link value the CRM can&apos;t add yet.</div>}
+          </div>
+        ) : (
+          <div role="radiogroup" aria-label="Template" className="max-h-56 overflow-y-auto rounded-lg border border-line divide-y divide-line-subtle">
+            {usable.map((t) => {
+              const on = pick?.name === t.name && pick?.language === t.language;
+              return (
+                <button type="button" role="radio" aria-checked={on} key={`${t.name}-${t.language}`} onClick={() => choose(t)} className={`w-full text-left px-3 py-2.5 ${on ? "bg-surface-hover" : "hover:bg-surface-subtle"}`}>
+                  <div className="flex items-center gap-2 text-body font-medium">
+                    {on && <Check className="h-3.5 w-3.5" />}
+                    {t.name.replace(/_/g, " ")}
+                    <span className="text-caption font-normal text-ink-4">{t.language} · {t.category.toLowerCase()}</span>
+                  </div>
+                  <div className="mt-0.5 text-small text-ink-3 line-clamp-2">{t.body}</div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {pick && (
+          <>
+            {pick.params > 0 && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {vars.map((v, i) => (
+                  <label key={i} className="block text-small text-ink-4">
+                    Value {`{{${i + 1}}}`}
+                    <input value={v} onChange={(e) => setVars((vs) => vs.map((x, j) => (j === i ? e.target.value : x)))} className="mt-1 w-full h-8 rounded-md border border-line-control px-2 text-body text-ink outline-none focus:border-line-heavy" />
+                  </label>
+                ))}
+              </div>
+            )}
+            <div>
+              <div className="text-small text-ink-4 mb-1">Preview</div>
+              <div className="rounded-2xl rounded-br-md bg-[#DCF3E3] px-3.5 py-2 text-body text-[#173A26] whitespace-pre-line">{fillTpl(pick.body, vars)}</div>
+            </div>
+          </>
+        )}
+        {error && <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small text-red-800">{error}</div>}
+        <div className="flex justify-end gap-2">
+          <SecondaryButton type="button" onClick={onClose} disabled={busy}>Cancel</SecondaryButton>
+          <PrimaryButton type="submit" disabled={!pick || busy}>{busy ? "Sending…" : "Send template"}</PrimaryButton>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// Reply box for a real WhatsApp conversation: free text inside the 24-hour
+// window (with the "/" quick replies), an approved template outside it.
+function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, error, onSend, onTemplate }) {
+  const [text, setText] = useState("");
+  const [tplIdx, setTplIdx] = useState(0);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (error?.text) setText(error.text); // a failed message comes back to the box
+  }, [error]);
+  const composerLead = lead || { name, package: null, services: [], careStart: null, shiftType: null };
+  const slash = /^\/[\w ]*$/.test(text);
+  const q = slash ? text.slice(1).toLowerCase() : "";
+  const quick = Object.keys(WA_TEMPLATE_TEXT).filter((t) => t.toLowerCase().includes(q));
+  const pickQuick = (t) => {
+    setText(WA_TEMPLATE_TEXT[t](composerLead));
+    setTplIdx(0);
+    setTimeout(() => ref.current?.focus(), 0);
+  };
+  const submit = () => {
+    const v = text.trim();
+    if (!v || slash || sending) return;
+    onSend(v);
+    setText("");
+  };
+  let notice = null;
+  if (chat.optedOut) notice = `${firstName({ name })} replied STOP, so WhatsApp messages to this number are blocked. They can reply START to receive messages again.`;
+  else if (!canSend) notice = blockedReason || "Sending isn't available right now.";
+  const closed = !chat.optedOut && canSend && !chat.windowOpen;
+  return (
+    <div className="border-t border-line bg-white px-4 md:px-8 py-3">
+      {notice ? (
+        <div role="status" className="rounded-lg border border-line bg-surface-subtle px-3 py-2.5 text-body text-ink-3">{notice}</div>
+      ) : closed ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2.5 flex items-center gap-3 flex-wrap">
+          <span className="flex-1 min-w-[220px] text-body text-ink-2">
+            {chat.lastInboundAt ? `More than 24 hours since ${firstName({ name })}'s last message.` : `${firstName({ name })} hasn't messaged this number yet.`} WhatsApp only allows an approved template until they reply.
+          </span>
+          <PrimaryButton onClick={onTemplate} className="inline-flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" /> Send a template</PrimaryButton>
+        </div>
+      ) : (
+        <div className="relative rounded-xl border border-line-control focus-within:border-line-heavy transition-colors duration-150">
+          {slash && quick.length > 0 && (
+            <div className="absolute left-2 bottom-full mb-2 w-72 rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
+              <MenuHeading>Quick replies</MenuHeading>
+              {quick.map((t, i) => (
+                <button key={t} onMouseEnter={() => setTplIdx(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickQuick(t)} className={`w-full flex items-center gap-2 h-8 px-2 rounded-md text-body text-left ${i === tplIdx ? "bg-surface-hover" : ""}`}>
+                  <Slash className="h-3 w-3 text-ink-4" />
+                  {t}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex items-end gap-2 px-3 pb-2.5 pt-2">
+            <textarea
+              ref={ref}
+              rows={2}
+              value={text}
+              aria-label={`Reply to ${name} on WhatsApp`}
+              onChange={(e) => { setText(e.target.value); setTplIdx(0); }}
+              onKeyDown={(e) => {
+                if (slash && quick.length) {
+                  if (e.key === "ArrowDown") { e.preventDefault(); setTplIdx((i) => Math.min(i + 1, quick.length - 1)); return; }
+                  if (e.key === "ArrowUp") { e.preventDefault(); setTplIdx((i) => Math.max(i - 1, 0)); return; }
+                  if (e.key === "Enter") { e.preventDefault(); pickQuick(quick[tplIdx]); return; }
+                  if (e.key === "Escape") { e.stopPropagation(); setText(""); return; }
+                }
+                if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
+              }}
+              placeholder="Reply on WhatsApp… type / for quick replies"
+              className="flex-1 resize-none bg-transparent text-body leading-relaxed outline-none placeholder:text-ink-placeholder"
+            />
+            <button onClick={onTemplate} title="Send an approved template" aria-label="Send an approved template" className="h-8 w-8 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink">
+              <FileText className="h-4 w-4" />
+            </button>
+            <button onClick={submit} disabled={!text.trim() || slash || sending} className="h-8 shrink-0 rounded-md px-3 text-small font-medium flex items-center gap-1.5 bg-ink text-white hover:bg-black transition-colors duration-150 disabled:opacity-35">
+              <Send className="h-3.5 w-3.5" /> {sending ? "Sending…" : "Send"}
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <div role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small text-red-800">Not sent. {error.message}</div>}
+    </div>
+  );
+}
+
+function InboxPage({ chats, wa, leads, setLeads, setFollowups, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey, onSent, onReload }) {
   const [filter, setFilter] = useState("needs");
   // Clicking Inbox in the sidebar always lands on Needs reply
   useEffect(() => {
@@ -5525,29 +5737,31 @@ function InboxPage({ chats, setChats, leads, setLeads, now, showToast, dismissTo
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(() => chats.find(needsHumanReply)?.id);
-  const [prefill, setPrefill] = useState(null);
   const [pendingStage, setPendingStage] = useState(null);
   const [mobileShowChat, setMobileShowChat] = useState(false);
+  const [sending, setSending] = useState(null); // { chatId, text, at }
+  const [sendError, setSendError] = useState(null); // { chatId, text, message }
+  const [tplOpen, setTplOpen] = useState(false);
+  const [listLimit, setListLimit] = useState(60);
 
   const counts = Object.fromEntries(INBOX_FILTERS.map((f) => [f.id, chats.filter(f.fn).length]));
   const q = query.trim().toLowerCase();
-  const qd = q.replace(/\D/g, "");
   const leadOf = (c) => (c.leadId ? leads.find((l) => l.id === c.leadId) : null);
   const list = chats
     .filter(INBOX_FILTERS.find((f) => f.id === filter).fn)
     .filter((c) => {
       if (!q) return true;
       const l = leadOf(c);
-      const name = chatName(c, leads).toLowerCase();
-      const phone = (l?.phone || c.contact?.phone || "").replace(/\D/g, "");
-      return name.includes(q) || (qd.length >= 3 && phone.includes(qd));
+      return l ? leadMatchesSearch(l, q) : c.phone.includes(q.replace(/\D/g, "") || "~");
     })
     .sort((a, b) => {
       if (filter === "needs" || filter === "unread") return (a.waitingSince || Infinity) - (b.waitingSince || Infinity) || (lastMessage(b)?.at || 0) - (lastMessage(a)?.at || 0);
       return (lastMessage(b)?.at || 0) - (lastMessage(a)?.at || 0);
     });
 
-  const chat = chats.find((c) => c.id === selectedId) || null;
+  const baseChat = chats.find((c) => c.id === selectedId) || null;
+  // The message being sent shows straight away, marked as sending
+  const chat = baseChat && sending?.chatId === baseChat.id ? { ...baseChat, messages: [...baseChat.messages, { id: "sending", from: "agent", text: sending.text, at: sending.at, ticks: "sending" }] } : baseChat;
   const lead = chat ? leadOf(chat) : null;
   const name = chat ? chatName(chat, leads) : "";
   const timeline = lead ? timelines[lead.id] || buildTimeline(lead) : [];
@@ -5561,77 +5775,84 @@ function InboxPage({ chats, setChats, leads, setLeads, now, showToast, dismissTo
     });
   const actions = useRecordActions({ lead: lead || { id: null, name: "", stage: "New" }, timeline, onUpdate: updateLead, onEvent: logEvent, showToast, dismissToast, onRequestStage: (id, stage) => setPendingStage({ ids: [id], stage }) });
 
-  const inboxActions = {
-    ...actions,
-    changeStage: (to) => {
-      if (lead && to !== lead.stage && to !== "Lost" && to !== "Deferred")
-        setChats((cs) => cs.map((c) => (c.id === chat.id ? { ...c, messages: [...c.messages, { id: uid(), from: "event", text: `${lead.stage} → ${to}`, at: new Date(), icon: "stage" }] } : c)));
-      actions.changeStage(to);
-    },
-  };
-
-  const patchChat = (id, fn) => setChats((cs) => cs.map((c) => (c.id === id ? fn(c) : c)));
-  const pushMsgs = (id, msgs, extra = {}) => patchChat(id, (c) => ({ ...c, messages: [...c.messages, ...msgs], ...extra }));
-
+  // Opening a conversation marks it read, remembered on the lead
   const select = (id) => {
     setSelectedId(id);
-    setPrefill(null);
+    setSendError(null);
     setMobileShowChat(true);
-    patchChat(id, (c) => ({ ...c, unread: false }));
+    const c = chats.find((x) => x.id === id);
+    const l = c && leadOf(c);
+    if (l && c.unread) updateLead(l.id, { inboxReadAt: new Date() });
+  };
+  useEffect(() => {
+    // A new message arriving in the open conversation is read already
+    if (baseChat?.unread && lead) updateLead(lead.id, { inboxReadAt: new Date() });
+  }, [baseChat?.lastInboundAt?.getTime?.()]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const afterSent = (c, j, shown) => {
+    onSent(j.message);
+    const l = leadOf(c);
+    const at = new Date(j.message.created_at);
+    if (l) {
+      logEvent(l.id, { id: uid(), type: "whatsapp", by: ME, at, messages: [{ from: "agent", text: shown, at }] });
+      updateLead(l.id, { lastActivity: { type: "WhatsApp", at, by: ME, none: false }, needsReply: false, inboxReadAt: at });
+    }
+    if (j.warning) showToast(j.warning);
   };
 
-  const send = (text, attachment) => {
-    if (!chat) return;
-    const at = new Date();
-    const out = [];
-    out.push(attachment ? { id: uid(), from: "agent", at, ticks: "delivered", ...attachment } : { id: uid(), from: "agent", text, at, ticks: "delivered" });
-    pushMsgs(chat.id, out, { status: "open", unread: false, waitingSince: null, missedCallAt: null });
-    if (lead) {
-      logEvent(lead.id, { id: uid(), type: "whatsapp", by: ME, at, messages: [{ from: "agent", text: attachment ? attachment.text : text, at }] });
-      updateLead(lead.id, { lastActivity: { type: "WhatsApp", at, by: ME, none: false }, needsReply: false });
+  const send = async (text) => {
+    if (!chat || sending) return;
+    const c = baseChat;
+    setSendError(null);
+    setSending({ chatId: c.id, text, at: new Date() });
+    try {
+      const j = await postWa({ action: "send", phone: c.phone, text });
+      afterSent(c, j, text);
+    } catch (err) {
+      setSendError({ chatId: c.id, text, message: err.message });
+      if (err.windowClosed) onReload();
+    } finally {
+      setSending(null);
     }
-    setPrefill(null);
-    // Mark as read a moment later
-    setTimeout(() => patchChat(chat.id, (c) => ({ ...c, messages: c.messages.map((m) => (m.from === "agent" && m.ticks === "delivered" ? { ...m, ticks: "read" } : m)) })), 2500);
   };
 
   const resolve = () => {
-    const snapshot = chat;
+    if (!lead) return;
+    const before = { inboxResolvedAt: lead.inboxResolvedAt || null, needsReply: lead.needsReply };
     const idx = list.findIndex((c) => c.id === chat.id);
     const next = list[idx + 1] || list[idx - 1];
-    pushMsgs(chat.id, [{ id: uid(), from: "event", text: "Marked resolved", at: new Date(), icon: "resolved" }], { status: "resolved", waitingSince: null, missedCallAt: null, unread: false });
+    updateLead(lead.id, { inboxResolvedAt: new Date(), needsReply: false });
     setSelectedId(next?.id || null);
-    showToast("Chat resolved", () => {
-      setChats((cs) => cs.map((c) => (c.id === snapshot.id ? snapshot : c)));
-      setSelectedId(snapshot.id);
+    const id = lead.id;
+    const back = chat.id;
+    showToast("Conversation resolved", () => {
+      updateLead(id, before);
+      setSelectedId(back);
       dismissToast();
     });
   };
 
-  const call = () => {
-    pushMsgs(chat.id, [{ id: uid(), from: "event", text: "Outgoing call", at: new Date(), icon: "call" }], { missedCallAt: null });
-    showToast(`Calling ${name}…`);
-  };
-
+  // A number with messages but no lead (its lead was deleted): add it properly
   const createLead = () => {
     const t = Date.now();
     const nextNo = Math.max(0, ...leads.map((l) => l.customerNo || 0)) + 1;
+    const firstCall = { id: uid(), leadId: `N${t}`, type: "Call", action: NEXT_ACTION_BY_STAGE.New, due: workHours(roundQuarter(new Date(t + 3600000))), owner: ME, status: "open", createdAt: new Date(t) };
+    const lastIn = chat.lastInboundAt || lastMessage(chat)?.at || new Date(t);
     const nl = {
-      id: `N${t}`, customerNo: nextNo, customerId: customerId(nextNo), name: chat.contact.name, phone: chat.contact.phone, createdAt: new Date(t),
-      stage: "New", careKind: "B", dueDate: null, babyDob: startOfDay(new Date(t - 9 * DAY)), babies: 1, birthWeights: [], currentWeights: [],
-      services: ["Lactation support"], shiftType: null, shiftHours: null, careStart: null, careEnd: null, package: null, hospital: null, zone: null, address: "",
-      source: "WhatsApp", score: 60, priority: "Medium", tag: null, lastActivity: { type: "WhatsApp", at: lastMessage(chat).at, by: ME, none: false }, unread: 0, needsReply: false,
-      nextFollowUp: workHours(roundQuarter(new Date(t + 3600000))), nextAction: "Call to understand latching difficulty", lostReason: null, deferredUntil: null, deferNote: "",
-      paymentStatus: "Not sent", amountPaid: 0, bookingStatus: "Not booked", paymentLinkOpened: false, prevStage: null, starred: false,
+      id: `N${t}`, customerNo: nextNo, customerId: customerId(nextNo), name: "WhatsApp contact", phone: chat.phone, priority: null, createdAt: new Date(t),
+      stage: "New", careKind: "P", dueDate: null, babyDob: null, babies: 1, birthWeights: [], currentWeights: [], services: [], shiftType: null, shiftHours: null,
+      careStart: null, careEnd: null, package: null, hospital: null, zone: null, address: "", source: "WhatsApp", score: 50, tag: null,
+      lastActivity: { type: "WhatsApp", at: lastIn, by: null, none: false, inbound: true, uncontacted: true }, unread: 0, needsReply: needsHumanReply(chat),
+      nextFollowUp: firstCall.due, nextAction: firstCall.action, lostReason: null, deferredUntil: null, deferNote: "", paymentStatus: "Not sent", amountPaid: 0,
+      bookingStatus: "Not booked", paymentLinkOpened: false, inboxReadAt: new Date(t),
     };
     setLeads((prev) => [nl, ...prev]);
-    patchChat(chat.id, (c) => ({ ...c, leadId: nl.id, contact: null }));
-    showToast(`${nl.name} added as a lead (${nl.customerId})`);
+    setFollowups?.((fs) => [...fs, firstCall]);
+    showToast(`Added as a lead (${nl.customerId}). Open the record to add their name and details.`);
   };
 
-  const lm = chat ? lastMessage(chat) : null;
-  const careLine = lead ? `${careLabel(lead, now)}${lead.babies > 1 ? " · twins" : ""}` : chat?.contact?.phone;
-  const composerLead = lead || { name, package: null, services: [], careStart: null, customerId: "", shiftType: null };
+  const careLine = lead ? `${careLabel(lead, now)}${lead.babies > 1 ? " · twins" : ""} · ${lead.phone}` : `+91 ${chat?.phone || ""}`;
+  const quiet = wa.loaded ? quietFor(wa, now) : null;
 
   return (
     <div className="flex h-[calc(100dvh-48px)] md:h-[100dvh]">
@@ -5641,7 +5862,7 @@ function InboxPage({ chats, setChats, leads, setLeads, now, showToast, dismissTo
           {searchOpen ? (
             <label className="flex-1 h-8 inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-white px-2 text-body">
               <Search className="h-3.5 w-3.5 text-ink-4" />
-              <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); setSearchOpen(false); } }} placeholder="Name or phone" className="flex-1 min-w-0 bg-transparent outline-none placeholder:text-ink-placeholder" />
+              <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); setSearchOpen(false); } }} placeholder="Name, phone or ID" className="flex-1 min-w-0 bg-transparent outline-none placeholder:text-ink-placeholder" />
               <button onClick={() => { setQuery(""); setSearchOpen(false); }} className="text-ink-4 hover:text-ink" aria-label="Close search"><X className="h-3 w-3" /></button>
             </label>
           ) : (
@@ -5651,9 +5872,20 @@ function InboxPage({ chats, setChats, leads, setLeads, now, showToast, dismissTo
             </>
           )}
         </div>
+        {wa.error && (
+          <div role="alert" className="mx-2.5 mb-2 rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-small text-red-800">
+            {wa.loaded ? "Couldn't refresh messages. Showing what was loaded earlier." : "Couldn't load WhatsApp messages."}{" "}
+            <button onClick={onReload} className="underline underline-offset-2">Retry</button>
+          </div>
+        )}
+        {!wa.error && quiet != null && quiet > 2 * DAY && (
+          <div role="status" className="mx-2.5 mb-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-small text-amber-900">
+            No customer message for {Math.floor(quiet / DAY)} days. If that&apos;s unexpected, check the webhook in Meta&apos;s WhatsApp settings.
+          </div>
+        )}
         <div className="px-2.5 pb-2 flex gap-0 overflow-x-auto [scrollbar-width:none]">
           {INBOX_FILTERS.map((f) => (
-            <button key={f.id} onClick={() => setFilter(f.id)} className={`h-7 shrink-0 rounded-full px-[7px] text-small inline-flex items-center gap-1 transition-colors duration-150 ${filter === f.id ? "bg-ink text-white" : "text-ink-3 hover:bg-surface-active hover:text-ink"}`}>
+            <button key={f.id} onClick={() => { setFilter(f.id); setListLimit(60); }} className={`h-7 shrink-0 rounded-full px-[7px] text-small inline-flex items-center gap-1 transition-colors duration-150 ${filter === f.id ? "bg-ink text-white" : "text-ink-3 hover:bg-surface-active hover:text-ink"}`}>
               {f.label}
               {["unread", "needs"].includes(f.id) && <span className={`tabular-nums ${filter === f.id ? "text-white/70" : "text-ink-4"}`}>{counts[f.id]}</span>}
             </button>
@@ -5661,8 +5893,8 @@ function InboxPage({ chats, setChats, leads, setLeads, now, showToast, dismissTo
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-2">
-          {list.map((c) => {
-            const l = leadOf(c);
+          {!wa.loaded && !wa.error && <div className="px-3 py-10 text-center text-small text-ink-4">Loading conversations…</div>}
+          {list.slice(0, listLimit).map((c) => {
             const nm = chatName(c, leads);
             const last = lastMessage(c);
             const sel = c.id === selectedId;
@@ -5673,11 +5905,7 @@ function InboxPage({ chats, setChats, leads, setLeads, now, showToast, dismissTo
               <span className="tabular-nums text-ink-4">{last ? shortAgo(now - last.at) : ""}</span>
             );
             return (
-              <button
-                key={c.id}
-                onClick={() => select(c.id)}
-                className={`relative w-full text-left rounded-lg px-2.5 py-2.5 mb-0.5 flex gap-2.5 transition-colors duration-150 ${sel ? "bg-white shadow-ring-line" : "hover:bg-surface-active"}`}
-              >
+              <button key={c.id} onClick={() => select(c.id)} className={`relative w-full text-left rounded-lg px-2.5 py-2.5 mb-0.5 flex gap-2.5 transition-colors duration-150 ${sel ? "bg-white shadow-ring-line" : "hover:bg-surface-active"}`}>
                 {c.unread && <span className="absolute left-0.5 top-[18px] h-1.5 w-1.5 rounded-full" style={{ backgroundColor: ACCENT }} />}
                 <Avatar name={nm} />
                 <span className="min-w-0 flex-1">
@@ -5685,30 +5913,19 @@ function InboxPage({ chats, setChats, leads, setLeads, now, showToast, dismissTo
                     <span className="flex-1 truncate text-body font-medium text-ink">{nm}</span>
                     <span className="text-caption">{right}</span>
                   </span>
-                  {c.missedCallAt ? (
-                    <span className={`mt-0.5 flex items-center gap-1 text-small ${c.unread ? "text-red-700 font-medium" : "text-red-500"}`}>
-                      <PhoneMissed className="h-3 w-3" /> Missed call · {fmtTime(c.missedCallAt)}
-                    </span>
-                  ) : (
-                    <span className={`mt-0.5 block truncate text-small ${c.unread ? "text-ink font-medium" : "text-ink-4"}`}>
-                      {last?.from === "agent" ? "You: " : ""}
-                      {last?.kind === "image" ? "Photo · payment screenshot" : last?.kind === "payment" ? `Payment link · ${fmtINR(last.amount)}` : last?.text}
-                    </span>
-                  )}
-                  {c.tags.length > 0 && (
-                    <span className="mt-1.5 flex flex-wrap gap-1">
-                      {c.tags.map((tg) => (
-                        <span key={tg} className={`rounded px-1.5 py-px text-caption ${CHAT_TAG_STYLES[tg] || "bg-surface-hover text-ink-3"}`}>{tg}</span>
-                      ))}
-                    </span>
-                  )}
+                  <span className={`mt-0.5 block truncate text-small ${c.unread ? "text-ink font-medium" : "text-ink-4"}`}>
+                    {last?.from === "agent" ? "You: " : ""}
+                    {last?.text}
+                  </span>
                 </span>
               </button>
             );
           })}
-          {list.length === 0 && <div className="px-3 py-10 text-center text-small text-ink-4">{q ? "No chats match" : filter === "needs" || filter === "unread" ? "All caught up" : "No chats here"}</div>}
+          {list.length > listLimit && (
+            <button onClick={() => setListLimit((n) => n + 100)} className="w-full h-9 rounded-md text-small text-ink-3 hover:bg-surface-active">Show {Math.min(100, list.length - listLimit)} more of {list.length - listLimit}</button>
+          )}
+          {wa.loaded && list.length === 0 && <div className="px-3 py-10 text-center text-small text-ink-4">{q ? "No chats match" : filter === "needs" || filter === "unread" ? "All caught up" : "No chats here"}</div>}
         </div>
-
       </div>
 
       {/* ---------- Pane 2: conversation ---------- */}
@@ -5719,36 +5936,31 @@ function InboxPage({ chats, setChats, leads, setLeads, now, showToast, dismissTo
               <button onClick={() => setMobileShowChat(false)} className="md:hidden h-8 w-8 -ml-1 rounded-md flex items-center justify-center hover:bg-surface-hover" aria-label="Back"><ArrowLeft className="h-4 w-4" /></button>
               <Avatar name={name} />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="truncate text-body-lg font-medium">{name}</span>
-                </div>
+                <div className="truncate text-body-lg font-medium">{name}</div>
                 <div className="text-small text-ink-4 tabular-nums truncate">{careLine}</div>
               </div>
-              <button onClick={call} className="h-8 w-8 rounded-md border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle hover:text-ink" aria-label="Call" title="Call">
+              <a href={`tel:+91${chat.phone}`} className="h-8 w-8 rounded-md border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle hover:text-ink" aria-label={`Call ${name}`} title="Call">
                 <Phone className="h-3.5 w-3.5" />
-              </button>
+              </a>
             </div>
 
             <ChatThread chat={chat} lead={lead} name={name} now={now} scrollKey={chat.messages.length} />
 
             <div className="shrink-0 mx-auto w-full max-w-[824px]">
-              <Composer
+              <InboxComposer
                 key={chat.id}
-                lead={composerLead}
-                tab="whatsapp"
-                setTab={() => {}}
-                only="whatsapp"
-                prefill={prefill}
-                placeholder="Reply on WhatsApp… type / for templates"
-                onWhatsApp={(text) => send(text)}
-                onAttach={(file) => send(null, { kind: /\.pdf$/i.test(file.name) ? "pdf" : "file", text: file.name, size: fmtBytes(file.size) })}
+                chat={chat}
+                lead={lead}
+                name={name}
+                canSend={wa.canSend}
+                blockedReason={wa.sendBlockedReason}
+                sending={!!sending}
+                error={sendError?.chatId === chat.id ? sendError : null}
+                onSend={send}
+                onTemplate={() => setTplOpen(true)}
               />
               <div className="px-5 md:px-8 pb-3 -mt-1 flex items-center justify-end">
-                <button
-                  onClick={resolve}
-                  disabled={chat.status === "resolved"}
-                  className="inline-flex items-center gap-1.5 text-small text-ink-3 hover:text-emerald-700 disabled:opacity-35"
-                >
+                <button onClick={resolve} disabled={chat.status === "resolved" || !lead} className="inline-flex items-center gap-1.5 text-small text-ink-3 hover:text-emerald-700 disabled:opacity-35">
                   <CircleCheck className="h-3.5 w-3.5" /> {chat.status === "resolved" ? "Resolved" : "Mark resolved"}
                 </button>
               </div>
@@ -5766,8 +5978,18 @@ function InboxPage({ chats, setChats, leads, setLeads, now, showToast, dismissTo
       {/* ---------- Pane 3: details ---------- */}
       {chat && (
         <aside aria-label="Contact details" className="hidden xl:block w-[260px] shrink-0 border-l border-line overflow-y-auto">
-          <InboxDetails chat={chat} lead={lead} now={now} actions={inboxActions} onOpenRecord={onOpenRecord} onCreateLead={createLead} />
+          <InboxDetails chat={chat} lead={lead} now={now} actions={actions} onOpenRecord={onOpenRecord} onCreateLead={createLead} />
         </aside>
+      )}
+
+      {tplOpen && chat && (
+        <TemplateDialog
+          chat={chat}
+          lead={lead}
+          name={name}
+          onClose={() => setTplOpen(false)}
+          onSent={(j, shown) => afterSent(baseChat, j, shown)}
+        />
       )}
 
       {pendingStage && (
@@ -5780,17 +6002,8 @@ function InboxPage({ chats, setChats, leads, setLeads, now, showToast, dismissTo
             const id = pendingStage.ids[0];
             const l = leads.find((x) => x.id === id);
             if (pendingStage.stage === "Won") recordWin(id, extra);
-            updateLead(id, {
-              ...(pendingStage.stage === "Won" ? { ...wonFields(extra), needsReply: false } : {}),
-              stage: pendingStage.stage,
-              prevStage: PIPELINE.includes(l.stage) ? l.stage : l.prevStage,
-              lostReason: pendingStage.stage === "Lost" ? extra.lostReason : null,
-              deferredUntil: pendingStage.stage === "Deferred" ? extra.deferredUntil : null,
-              deferNote: pendingStage.stage === "Deferred" ? extra.deferNote || "" : "",
-              nextFollowUp: pendingStage.stage === "Deferred" ? extra.deferredUntil : null,
-            });
-            logEvent(id, { id: uid(), type: "stage", from: l.stage, to: pendingStage.stage, by: ME, at: new Date(), extra: extra.lostReason || extra.deferNote });
-            pushMsgs(chat.id, [{ id: uid(), from: "event", text: `${l.stage} → ${pendingStage.stage}`, at: new Date(), icon: "stage" }]);
+            updateLead(id, stagePatch(l, pendingStage.stage, extra));
+            logEvent(id, { id: uid(), type: "stage", from: l.stage, to: pendingStage.stage, by: ME, at: new Date(), extra: stageEventExtra(pendingStage.stage, extra) });
             setPendingStage(null);
           }}
         />
@@ -10081,8 +10294,39 @@ function CRMApp({ initial }) {
       setLeads((ls) => ls.map((l) => (ids.has(l.id) ? { ...l, stageSince: new Date() } : l)));
     }
   }, [leads]);
-  // WhatsApp inbox isn't connected yet — no chats
-  const [chats, setChats] = useState([]);
+  // WhatsApp inbox: stored messages from /api/crm/whatsapp, loaded once and then
+  // topped up with only what's new (every 15 s on the Inbox, every minute
+  // elsewhere for the menu count). Paused while the tab is hidden.
+  const [wa, setWa] = useState(EMPTY_WA);
+  const waCursor = useRef(null);
+  const waLoading = useRef(false);
+  const loadWa = useCallback(async () => {
+    if (waLoading.current) return;
+    waLoading.current = true;
+    try {
+      const since = waCursor.current ? `?since=${encodeURIComponent(waCursor.current)}` : "";
+      const res = await fetch(`/api/crm/whatsapp${since}`, { cache: "no-store" });
+      if (res.status === 401) return void (window.location.href = "/crm/login");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const j = await res.json();
+      waCursor.current = j.cursor || waCursor.current;
+      setWa((s) => mergeWa(s, j));
+    } catch {
+      setWa((s) => ({ ...s, error: true }));
+    } finally {
+      waLoading.current = false;
+    }
+  }, []);
+  useEffect(() => {
+    loadWa();
+    const every = activeNav === "inbox" ? 15000 : 60000;
+    const t = setInterval(() => { if (!document.hidden) loadWa(); }, every);
+    const onVisible = () => { if (!document.hidden) loadWa(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
+  }, [activeNav, loadWa]);
+  const addWaMessage = useCallback((row) => row && setWa((s) => mergeWa(s, { messages: [row], canSend: s.canSend, sendBlockedReason: s.sendBlockedReason })), []);
+  const chats = useMemo(() => buildChats({ wa, leads, now }), [wa, leads, now]);
   const [recordRequest, setRecordRequest] = useState(null);
   const [leadsFilterRequest, setLeadsFilterRequest] = useState(null);
   const [leadsViewRequest, setLeadsViewRequest] = useState(null);
@@ -10391,6 +10635,7 @@ function CRMApp({ initial }) {
       title: "Workspace",
       items: [
         { id: "my-day", label: "My day", icon: Home },
+        { id: "inbox", label: "Inbox", icon: MessageSquare, badge: { text: needsReplyCount ? String(needsReplyCount) : "", tone: "red" } },
         { id: "leads", label: "Leads", icon: Users, badge: { text: String(openLeadsTotal(leads)), tone: "muted" } },
         { id: "customers", label: "Paid customers", icon: HeartHandshake, badge: { text: String(leads.filter((l) => l.stage === "Won").length), tone: "muted" } },
         { id: "pipeline", label: "Pipeline", icon: Kanban },
@@ -10599,9 +10844,12 @@ function CRMApp({ initial }) {
           ) : activeNav === "inbox" ? (
             <InboxPage
               chats={chats}
-              setChats={setChats}
+              wa={wa}
+              onSent={addWaMessage}
+              onReload={loadWa}
               leads={leads}
               setLeads={setLeads}
+              setFollowups={setFollowups}
               now={now}
               showToast={showToast}
               dismissToast={dismissToast}
