@@ -2533,18 +2533,41 @@ const NEXT_ACTION_BY_STAGE = {
   Lost: "",
 };
 
-const WA_TEMPLATE_TEXT = {
-  Welcome: (l) =>
-    `Hi ${firstName(l)}, this is the Cradlewell care team. Thank you for reaching out. I'd love to understand how you and your baby are doing and what support would help most at home. Is now a good time for a quick call?`,
-  "Package details": (l) =>
-    `Hi ${firstName(l)}, sharing the details of ${l.package ? `the ${l.package} care plan` : "our care plan"}: ${(l.services || []).join(", ").toLowerCase() || "newborn and mother care"}, ${l.shiftType ? `${l.shiftType.toLowerCase()} shifts of ${l.shiftHours} hrs` : "flexible shifts"}, with a care coordinator checking in every week. Happy to walk you through it.`,
-  "Payment link": (l) =>
-    `Hi ${firstName(l)}, here is the secure payment link for your ${l.package ? `${l.package} ` : ""}care plan${packageValue(l) ? ` (${fmtINR(packageValue(l))})` : ""}: [paste payment link]. Your care starts ${l.careStart ? `on ${fmtShortDate(l.careStart)}` : "on the date we agreed"}.`,
-  "Payment reminder": (l) =>
-    `Hi ${firstName(l)}, a gentle reminder about the payment link for your care plan. Once it's done we'll confirm your caregiver and share their profile. Let me know if you have any questions.`,
-  "Consult reminder": (l) =>
-    `Hi ${firstName(l)}, a reminder about your consult with our care team. We'll talk through your baby's routine, your recovery and the right plan. Reply here if you need to reschedule.`,
+// Quick replies: type "/" in a WhatsApp reply box. Editable in Settings → Quick
+// replies (saved for the whole team); these are the starting set. Placeholders in
+// curly braces are filled from the lead, with a sensible wording when it's unknown.
+const DEFAULT_QUICK_REPLIES = [
+  ["Welcome", "Hi {name}, this is the Cradlewell care team. Thank you for reaching out. I'd love to understand how you and your baby are doing and what support would help most at home. Is now a good time for a quick call?"],
+  ["Package details", "Hi {name}, sharing the details of your {care plan}: {services}, {shifts}, with a care coordinator checking in every week. Happy to walk you through it."],
+  ["Payment link", "Hi {name}, here is the secure payment link for your {care plan} ({price}): [paste payment link]. Your care starts on {care start}."],
+  ["Payment reminder", "Hi {name}, a gentle reminder about the payment link for your care plan. Once it's done we'll confirm your caregiver and share their profile. Let me know if you have any questions."],
+  ["Consult reminder", "Hi {name}, a reminder about your consult with our care team. We'll talk through your baby's routine, your recovery and the right plan. Reply here if you need to reschedule."],
+].map(([name, text], i) => ({ id: `qr${i + 1}`, name, text }));
+// What the CRM uses right now: kept in step with Settings by CRMApp
+const QUICK_REPLIES = DEFAULT_QUICK_REPLIES.map((r) => ({ ...r }));
+const QUICK_REPLY_TOKENS = [
+  ["{name}", "first name"],
+  ["{care plan}", "e.g. \"Together care plan\", or \"care plan\""],
+  ["{price}", "package price, or \"the agreed amount\""],
+  ["{care start}", "care start date, or \"the date we agreed\""],
+  ["{services}", "services, or \"newborn and mother care\""],
+  ["{shifts}", "e.g. \"night shifts of 12 hrs\", or \"flexible shifts\""],
+];
+const fillQuickReply = (text, l) => {
+  const lead = l || { name: "" };
+  const values = {
+    name: firstName({ name: lead.name || "" }) || "there",
+    "care plan": lead.package ? `${lead.package} care plan` : "care plan",
+    price: packageValue(lead) ? fmtINR(packageValue(lead)) : "the agreed amount",
+    "care start": lead.careStart ? fmtShortDate(lead.careStart) : "the date we agreed",
+    services: (lead.services || []).join(", ").toLowerCase() || "newborn and mother care",
+    shifts: lead.shiftType ? `${lead.shiftType.toLowerCase()} shifts of ${lead.shiftHours} hrs` : "flexible shifts",
+  };
+  return String(text || "").replace(/\{\s*([a-z ]+?)\s*\}/gi, (m, k) => values[k.toLowerCase()] ?? m);
 };
+// Replies whose name contains what's typed after "/"
+const quickRepliesFor = (q) => QUICK_REPLIES.filter((r) => r.name.trim() && r.text.trim() && r.name.toLowerCase().includes(q));
+const CONSULT_REMINDER = DEFAULT_QUICK_REPLIES.find((r) => r.name === "Consult reminder").text;
 
 const firstName = (l) => l.name.split(" ")[0];
 const uid = () => `e${Date.now()}${Math.random().toString(36).slice(2, 7)}`;
@@ -2689,12 +2712,12 @@ function Composer({ lead, tab, setTab, focusKey, onWhatsApp, onNote, onCall, onF
     }
   }, [prefill]);
 
-  const slash = tab === "whatsapp" && /^\/[\w ]*$/.test(text);
+  const slash = tab === "whatsapp" && /^\/[^\n/]*$/.test(text);
   const q = slash ? text.slice(1).toLowerCase() : "";
-  const templates = Object.keys(WA_TEMPLATE_TEXT).filter((t) => t.toLowerCase().includes(q));
+  const templates = quickRepliesFor(q);
 
   const pickTemplate = (t) => {
-    setText(WA_TEMPLATE_TEXT[t](lead));
+    setText(fillQuickReply(t.text, lead));
     setTplIdx(0);
     setTimeout(() => ref.current?.focus(), 0);
   };
@@ -2718,17 +2741,17 @@ function Composer({ lead, tab, setTab, focusKey, onWhatsApp, onNote, onCall, onF
       <div className="relative rounded-xl border border-line-control focus-within:border-line-heavy transition-colors duration-150">
         {slash && templates.length > 0 && (
           <div className="absolute left-2 bottom-full mb-2 w-72 rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
-            <MenuHeading>WhatsApp templates</MenuHeading>
+            <MenuHeading>Quick replies</MenuHeading>
             {templates.map((t, i) => (
               <button
-                key={t}
+                key={t.id}
                 onMouseEnter={() => setTplIdx(i)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pickTemplate(t)}
                 className={`w-full flex items-center gap-2 h-8 px-2 rounded-md text-body text-left ${i === tplIdx ? "bg-surface-hover" : ""}`}
               >
                 <Slash className="h-3 w-3 text-ink-4" />
-                {t}
+                {t.name}
               </button>
             ))}
           </div>
@@ -3770,7 +3793,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
         </div>
       </div>
       <button
-        onClick={() => { actions.sendWhatsApp(WA_TEMPLATE_TEXT["Consult reminder"](lead)); showToast("WhatsApp opened with the reminder · press send there"); }}
+        onClick={() => { actions.sendWhatsApp(fillQuickReply(QUICK_REPLIES.find((r) => r.name === "Consult reminder")?.text || CONSULT_REMINDER, lead)); showToast("WhatsApp opened with the reminder · press send there"); }}
         className="h-8 rounded-md border border-line-control bg-white px-2.5 text-small text-ink-2 hover:bg-surface-subtle"
       >
         Send reminder
@@ -5684,11 +5707,11 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
     if (error?.text) setText(error.text); // a failed message comes back to the box
   }, [error]);
   const composerLead = lead || { name, package: null, services: [], careStart: null, shiftType: null };
-  const slash = /^\/[\w ]*$/.test(text);
+  const slash = /^\/[^\n/]*$/.test(text);
   const q = slash ? text.slice(1).toLowerCase() : "";
-  const quick = Object.keys(WA_TEMPLATE_TEXT).filter((t) => t.toLowerCase().includes(q));
+  const quick = quickRepliesFor(q);
   const pickQuick = (t) => {
-    setText(WA_TEMPLATE_TEXT[t](composerLead));
+    setText(fillQuickReply(t.text, composerLead));
     setTplIdx(0);
     setTimeout(() => ref.current?.focus(), 0);
   };
@@ -5719,9 +5742,9 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
             <div className="absolute left-2 bottom-full mb-2 w-72 rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
               <MenuHeading>Quick replies</MenuHeading>
               {quick.map((t, i) => (
-                <button key={t} onMouseEnter={() => setTplIdx(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickQuick(t)} className={`w-full flex items-center gap-2 h-8 px-2 rounded-md text-body text-left ${i === tplIdx ? "bg-surface-hover" : ""}`}>
+                <button key={t.id} onMouseEnter={() => setTplIdx(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickQuick(t)} className={`w-full flex items-center gap-2 h-8 px-2 rounded-md text-body text-left ${i === tplIdx ? "bg-surface-hover" : ""}`}>
                   <Slash className="h-3 w-3 text-ink-4" />
-                  {t}
+                  {t.name}
                 </button>
               ))}
             </div>
@@ -9178,6 +9201,7 @@ const SETTINGS_MENU = [
       // this version of the CRM; their pages changed nothing, so they're hidden.
       ["stages", "Pipeline stages", CircleDot],
       ["reasons", "Lost reasons", CircleX],
+      ["quick-replies", "Quick replies", MessageSquare],
       ["targets", "Targets", BarChart3],
     ],
   },
@@ -9237,6 +9261,7 @@ function buildSettings() {
       ["Payment pending", "#10B981", 2], ["Won", "#065F46", null], ["Deferred", "#A8A29E", null], ["Lost", "#EF4444", null],
     ].map(([name, color, stuck]) => ({ id: sid(), name, color, stuck })),
     lostReasons: LOST_REASONS.map((name) => ({ id: sid(), name })),
+    quickReplies: DEFAULT_QUICK_REPLIES.map((r) => ({ ...r })),
     deferReasons: ["Baby not born yet", "Family visiting for now", "Budget next month", "Travelling", "Still deciding", "Other"].map((name) => ({ id: sid(), name })),
     fields: [
       { id: "customerId", label: "Customer ID", type: "Auto ID", shown: true, required: true, auto: true, icon: IdCard },
@@ -9454,6 +9479,66 @@ function ReasonSettings(props) {
   );
 }
 
+/* ----- Quick replies ----- */
+
+const QUICK_REPLY_SAMPLE = { name: "Priya Sharma", package: "Together", quoted: 120000, services: ["Night care", "Lactation support"], shiftType: "Night", shiftHours: 12, careStart: new Date(2026, 11, 15) };
+
+function QuickReplySettings({ s, upd, patch, remove }) {
+  const list = s.quickReplies || [];
+  const add = () => upd("quickReplies", (l) => [...(l || []), { id: sid(), name: "", text: "" }]);
+  const names = list.map((r) => r.name.trim().toLowerCase()).filter(Boolean);
+  return (
+    <>
+      <SHeader
+        title="Quick replies"
+        desc={'Ready-made WhatsApp messages. Type "/" in a WhatsApp reply box (Inbox or a lead\'s record) and pick one by name. Changes are saved for the whole team.'}
+        action={<NewButton onClick={add} />}
+      />
+      <div className="max-w-[720px] space-y-3">
+        {list.length === 0 && <div className="rounded-lg border border-line px-4 py-6 text-center text-body text-ink-3">No quick replies yet. Click New to add one.</div>}
+        {list.map((r) => {
+          const dup = r.name.trim() && names.filter((n) => n === r.name.trim().toLowerCase()).length > 1;
+          return (
+            <div key={r.id} className="group rounded-lg border border-line bg-white p-3">
+              <div className="flex items-center gap-2">
+                <Slash className="h-3.5 w-3.5 text-ink-4 shrink-0" />
+                <InlineInput autoFocus={!r.name} placeholder="Name, e.g. Welcome" aria-label="Quick reply name" value={r.name} onChange={(v) => patch("quickReplies", r.id, { name: v })} className="flex-1 font-medium" />
+                <RowDelete onClick={() => remove("quickReplies", r.id, "Quick reply removed")} />
+              </div>
+              {dup && <div className="mt-1 text-small text-amber-700">Another quick reply has this name. Give each a different name so the right one is picked.</div>}
+              <textarea
+                value={r.text}
+                onChange={(e) => patch("quickReplies", r.id, { text: e.target.value })}
+                placeholder="Message text. Use {name} for the customer's first name."
+                aria-label={`Message for ${r.name || "this quick reply"}`}
+                rows={3}
+                className="mt-2 w-full resize-y rounded-md border border-line-control px-2.5 py-2 text-body text-ink outline-none focus:border-line-heavy"
+              />
+              {r.text.trim() && (
+                <div className="mt-1.5 text-small text-ink-4">
+                  <span className="font-medium text-ink-3">Example: </span>
+                  {fillQuickReply(r.text, QUICK_REPLY_SAMPLE)}
+                </div>
+              )}
+              {!r.name.trim() || !r.text.trim() ? <div className="mt-1 text-small text-ink-4">Needs a name and a message before it shows after &quot;/&quot;.</div> : null}
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-6 max-w-[720px] rounded-lg border border-line bg-surface-subtle px-4 py-3">
+        <div className="text-body font-medium mb-1.5">Placeholders</div>
+        <div className="text-small text-ink-3 mb-2">Filled in from the lead when you pick the reply. When the lead doesn&apos;t have that detail, the wording in brackets is used.</div>
+        <ul className="grid gap-1 sm:grid-cols-2 text-small">
+          {QUICK_REPLY_TOKENS.map(([tok, what]) => (
+            <li key={tok}><code className="rounded bg-white px-1 py-0.5 text-ink">{tok}</code> <span className="text-ink-3">{what}</span></li>
+          ))}
+        </ul>
+        <div className="mt-2 text-small text-ink-4">The example under each reply uses a sample lead, Priya Sharma.</div>
+      </div>
+    </>
+  );
+}
+
 /* ----- Auto follow-ups ----- */
 
 /* ---------- Shell ---------- */
@@ -9497,6 +9582,7 @@ function SettingsPage({ settings, setSettings, showToast, leads, pageRequest }) 
         <div className="px-5 md:px-10 pt-8 md:pt-10 pb-16 max-w-[980px]" key={page}>
           {page === "stages" && <StageSettings {...props} />}
           {page === "reasons" && <ReasonSettings {...props} />}
+          {page === "quick-replies" && <QuickReplySettings {...props} />}
           {page === "targets" && <TargetSettings {...props} />}
         </div>
       </div>
@@ -10404,6 +10490,10 @@ function CRMApp({ initial }) {
     const names = settings.lostReasons.map((r) => r.name.trim()).filter(Boolean);
     if (names.length) LOST_REASONS.splice(0, LOST_REASONS.length, ...names);
   }, [settings.stages, settings.lostReasons]);
+  // Quick replies ("/" in WhatsApp boxes) follow Settings → Quick replies
+  useEffect(() => {
+    if (Array.isArray(settings.quickReplies)) QUICK_REPLIES.splice(0, QUICK_REPLIES.length, ...settings.quickReplies.map((r) => ({ ...r })));
+  }, [settings.quickReplies]);
   // Expert prices, modes and package inclusions (Settings → Packages and services)
   settings.experts.forEach(({ id, single, pack4, pack8, home, video, included }) => Object.assign(EXPERT_CFG[id], { single, pack4, pack8, home, video, included }));
   const expertsKey = JSON.stringify(settings.experts);
