@@ -32,13 +32,13 @@ const nextConfig = {
   // Pin the workspace root — a stray lockfile above this folder otherwise makes
   // Turbopack resolve modules against the wrong node_modules.
   turbopack: { root: __dirname },
-  // The CRM is one app at /crm now; old sub-pages go there.
+  // Old CRM sub-pages that are no longer tabs go to the CRM. (/crm/leads,
+  // /crm/pipeline, /crm/reports etc. are real tab addresses now.)
   async redirects() {
-    return ['leads', 'followups', 'pipeline', 'reports', 'quotations', 'invoice', 'nearby-staff'].map((p) => ({
-      source: `/crm/${p}`,
-      destination: '/crm',
-      permanent: false,
-    }));
+    return [
+      { source: '/crm/followups', destination: '/crm/follow-ups', permanent: false },
+      ...['quotations', 'invoice', 'nearby-staff'].map((p) => ({ source: `/crm/${p}`, destination: '/crm', permanent: false })),
+    ];
   },
   async headers() {
     return [

@@ -10222,7 +10222,15 @@ const waHref = (phone, text) => {
 const openCall = (phone) => { if (phone) window.location.href = telHref(phone); };
 const openWhatsApp = (phone, text) => { if (phone) window.open(waHref(phone, text), "_blank", "noopener"); };
 
+// Keep in step with SECTIONS in src/app/crm/[section]/page.tsx
 const CRM_SECTIONS = ["my-day", "leads", "customers", "pipeline", "consultations", "follow-ups", "reports", "inbox", "settings"];
+// The section in the address: /leads or /crm/leads, or an old #leads link
+const sectionFromUrl = () => {
+  const hash = decodeURIComponent(window.location.hash.slice(1));
+  const seg = window.location.pathname.replace(/\/+$/, "").split("/").pop();
+  const id = CRM_SECTIONS.includes(hash) ? hash : seg;
+  return CRM_SECTIONS.includes(id) ? id : "my-day";
+};
 
 function CRMApp({ initial }) {
   const [now, setNow] = useState(() => new Date());
@@ -10235,23 +10243,19 @@ function CRMApp({ initial }) {
     return () => { clearInterval(t); window.removeEventListener("focus", onFocus); };
   }, []);
 
-  // The open section lives in the address (/crm#follow-ups), so a refresh or a
-  // shared link opens the same section instead of going back to My day.
-  const [activeNav, setActiveNav] = useState(() => {
-    const id = typeof window === "undefined" ? "" : decodeURIComponent(window.location.hash.slice(1));
-    return CRM_SECTIONS.includes(id) ? id : "my-day";
-  });
+  // The open section lives in the address (crm.cradlewell.com/follow-ups, or
+  // /crm/follow-ups elsewhere), so a refresh or a shared link opens the same
+  // section instead of going back to My day. Old #follow-ups links still work.
+  const [activeNav, setActiveNav] = useState(() => (typeof window === "undefined" ? "my-day" : sectionFromUrl()));
   useEffect(() => {
-    const hash = activeNav === "my-day" ? "" : `#${activeNav}`;
-    if (window.location.hash !== hash) window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}${hash}`);
+    const path = crmPath(activeNav === "my-day" ? "/crm" : `/crm/${activeNav}`);
+    if (window.location.pathname !== path || window.location.hash) window.history.replaceState(window.history.state, "", `${path}${window.location.search}`);
   }, [activeNav]);
   useEffect(() => {
-    const onHash = () => {
-      const id = decodeURIComponent(window.location.hash.slice(1));
-      setActiveNav(CRM_SECTIONS.includes(id) ? id : "my-day");
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    const onNav = () => setActiveNav(sectionFromUrl());
+    window.addEventListener("hashchange", onNav);
+    window.addEventListener("popstate", onNav);
+    return () => { window.removeEventListener("hashchange", onNav); window.removeEventListener("popstate", onNav); };
   }, []);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
