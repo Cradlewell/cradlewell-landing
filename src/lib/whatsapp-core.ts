@@ -62,6 +62,34 @@ export interface StatusUpdate {
 
 const caption = (label: string, c?: string) => (c && c.trim() ? `${label} · ${c.trim()}` : label);
 
+// A WhatsApp Flow form reply, as readable lines: "Submitted a form" then one
+// "Field: answer" per line. Meta sends the answers as a JSON string keyed by the
+// form's field names (e.g. "screen_0_Baby_stage_0") with option ids as values
+// (e.g. "0_Baby_at_home"); both are tidied into plain words.
+const tidyKey = (k: string) => {
+  const words = k.replace(/^screen_\d+_/i, "").replace(/_\d+$/, "").replace(/[_-]+/g, " ").trim();
+  return words ? words[0].toUpperCase() + words.slice(1) : k;
+};
+const tidyValue = (v: unknown): string => {
+  if (Array.isArray(v)) return v.map(tidyValue).filter(Boolean).join(", ");
+  if (v && typeof v === "object") return JSON.stringify(v);
+  return String(v ?? "").replace(/^\d+_(?=\D)/, "").replace(/_/g, " ").trim();
+};
+export function formAnswers(responseJson: unknown): string {
+  let data: Json = {};
+  try {
+    data = typeof responseJson === "string" ? JSON.parse(responseJson) : (responseJson as Json) ?? {};
+  } catch {
+    return "Submitted a form";
+  }
+  const lines = Object.entries(data ?? {})
+    .filter(([k]) => k !== "flow_token")
+    .map(([k, v]) => [tidyKey(k), tidyValue(v)])
+    .filter(([, v]) => v)
+    .map(([k, v]) => `${k}: ${v}`);
+  return ["Submitted a form", ...lines].join("\n");
+}
+
 export function messageText(m: Json): { text: string; wantsReply: boolean } {
   switch (m?.type) {
     case "text":
@@ -72,7 +100,7 @@ export function messageText(m: Json): { text: string; wantsReply: boolean } {
       const i = m.interactive ?? {};
       if (i.type === "button_reply") return { text: i.button_reply?.title ?? i.button_reply?.id ?? "Button reply", wantsReply: true };
       if (i.type === "list_reply") return { text: i.list_reply?.title ?? i.list_reply?.id ?? "List reply", wantsReply: true };
-      if (i.type === "nfm_reply") return { text: "Submitted a form", wantsReply: true };
+      if (i.type === "nfm_reply") return { text: formAnswers(i.nfm_reply?.response_json), wantsReply: true };
       return { text: "Interactive reply", wantsReply: true };
     }
     case "image":

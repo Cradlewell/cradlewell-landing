@@ -3083,7 +3083,7 @@ function WhatsAppConversation({ lead, timeline, now, onSend, showToast, maxWidth
                         {mine ? "You" : it.sender}
                       </div>
                     )}
-                    <div className={`rounded-2xl px-3.5 py-2 text-body leading-relaxed ${tone}`}>
+                    <div className={`rounded-2xl px-3.5 py-2 text-body leading-relaxed whitespace-pre-line break-words ${tone}`}>
                       {it.text}
                       <span className="ml-2 align-bottom text-micro text-ink-4 tabular-nums">{fmtTime(it.at)}</span>
                     </div>
@@ -5399,7 +5399,7 @@ function ChatThread({ chat, lead, name, now, scrollKey }) {
                   {showSender && mine && (
                     <div className="mb-1 text-right text-caption text-ink-4">{sender}</div>
                   )}
-                  <div className={`rounded-2xl px-3.5 py-2 text-body leading-relaxed ${tone}`}>
+                  <div className={`rounded-2xl px-3.5 py-2 text-body leading-relaxed whitespace-pre-line break-words ${tone}`}>
                     <MessageBody m={m} />
                     <div className="mt-0.5 flex items-center justify-end gap-1 text-micro text-ink-3 tabular-nums">
                       {fmtTime(m.at)}

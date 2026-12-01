@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
   parseWebhook, signatureValid, windowOpen, isOptOut, isOptIn, last10, toWaNumber,
-  summarizeTemplate, fillTemplate, templateComponents, linkValue, WINDOW_MS,
+  summarizeTemplate, fillTemplate, templateComponents, linkValue, formAnswers, WINDOW_MS,
 } from "../src/lib/whatsapp-core.ts";
 
 const hook = (value, field = "messages") => ({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field, value }] }] });
@@ -125,4 +125,14 @@ test("templates with a link button (Google Meet) can be sent: the link's end goe
   const nudge = summarizeTemplate({ name: "nudge", components: [{ type: "HEADER", format: "VIDEO" }, { type: "BODY", text: "Hi {{1}}" }, { type: "BUTTONS", buttons: [{ type: "URL", text: "Book", url: "https://cal.com/x/30min" }] }] });
   assert.deepEqual(nudge.links, []);
   assert.match(nudge.reason, /video header/);
+});
+
+test("form replies keep their answers, in plain words", () => {
+  const json = JSON.stringify({ flow_token: "abc", screen_0_Baby_stage_0: "0_Baby_at_home", screen_0_Baby_age_1: "3_Month_4", screen_1_Due_date_0: "2026-12-20", screen_1_Services_2: ["0_Night_care", "1_Lactation"] });
+  assert.equal(formAnswers(json), "Submitted a form\nBaby stage: Baby at home\nBaby age: Month 4\nDue date: 2026-12-20\nServices: Night care, Lactation");
+  const [m] = parseWebhook(hook({ messages: [{ from: "919800000001", id: "wamid.F", timestamp: "1764590000", type: "interactive", interactive: { type: "nfm_reply", nfm_reply: { name: "flow", body: "Sent", response_json: json } } }] })).messages;
+  assert.match(m.text, /^Submitted a form\nBaby stage: Baby at home/);
+  // Unreadable answers fall back to the old wording
+  assert.equal(formAnswers("not json"), "Submitted a form");
+  assert.equal(formAnswers(undefined), "Submitted a form");
 });
