@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
   parseWebhook, signatureValid, windowOpen, isOptOut, isOptIn, last10, toWaNumber,
-  summarizeTemplate, fillTemplate, templateComponents, WINDOW_MS,
+  summarizeTemplate, fillTemplate, templateComponents, linkValue, WINDOW_MS,
 } from "../src/lib/whatsapp-core.ts";
 
 const hook = (value, field = "messages") => ({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field, value }] }] });
@@ -97,4 +97,32 @@ test("templates: values are counted and filled; ones the CRM can't fill are mark
   const img = summarizeTemplate({ name: "promo", components: [{ type: "HEADER", format: "IMAGE" }, { type: "BODY", text: "Hello" }] });
   assert.equal(img.supported, false);
   assert.match(img.reason, /image header/);
+});
+
+test("templates with a link button (Google Meet) can be sent: the link's end goes in the button", () => {
+  const t = summarizeTemplate({
+    name: "booking_confirmation_msg",
+    language: "en",
+    components: [
+      { type: "BODY", text: "Hi {{1}}, see you {{2}}.", example: { body_text: [["Lokesh", "Friday, 6 November at 2:30 pm"]] } },
+      { type: "BUTTONS", buttons: [{ type: "URL", text: "Join Google Meet", url: "https://meet.google.com/{{1}}", example: ["https://meet.google.com/aa-bb-cc"] }] },
+    ],
+  });
+  assert.equal(t.supported, true);
+  assert.deepEqual(t.examples, ["Lokesh", "Friday, 6 November at 2:30 pm"]);
+  assert.deepEqual(t.buttons, ["Join Google Meet"]);
+  const [link] = t.links;
+  assert.deepEqual(link, { index: 0, text: "Join Google Meet", prefix: "https://meet.google.com/", example: "https://meet.google.com/aa-bb-cc" });
+  // A pasted full link and just the code give the same value
+  assert.equal(linkValue(link, "https://meet.google.com/abc-defg-hij"), "abc-defg-hij");
+  assert.equal(linkValue(link, "meet.google.com/abc-defg-hij"), "abc-defg-hij");
+  assert.equal(linkValue(link, " abc-defg-hij "), "abc-defg-hij");
+  assert.deepEqual(templateComponents(["Asha", "Friday"], [{ index: 0, value: "abc-defg-hij" }]), [
+    { type: "body", parameters: [{ type: "text", text: "Asha" }, { type: "text", text: "Friday" }] },
+    { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: "abc-defg-hij" }] },
+  ]);
+  // A fixed link (no value) needs nothing; a video header still can't be sent
+  const nudge = summarizeTemplate({ name: "nudge", components: [{ type: "HEADER", format: "VIDEO" }, { type: "BODY", text: "Hi {{1}}" }, { type: "BUTTONS", buttons: [{ type: "URL", text: "Book", url: "https://cal.com/x/30min" }] }] });
+  assert.deepEqual(nudge.links, []);
+  assert.match(nudge.reason, /video header/);
 });

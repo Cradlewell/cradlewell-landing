@@ -5519,10 +5519,8 @@ const needsHumanReply = (c) => {
 };
 
 const INBOX_FILTERS = [
-  { id: "unread", label: "Unread", fn: (c) => c.status !== "resolved" && c.unread },
-  { id: "needs", label: "Needs reply", fn: needsHumanReply },
-  { id: "all", label: "All", fn: (c) => c.status !== "resolved" },
-  { id: "resolved", label: "Resolved", fn: (c) => c.status === "resolved" },
+  { id: "all", label: "All", fn: () => true },
+  { id: "unread", label: "Unread", fn: (c) => c.unread },
 ];
 
 // Sends through /api/crm/whatsapp. Errors carry the server's own wording.
@@ -5542,38 +5540,47 @@ async function postWa(body) {
 }
 
 const fillTpl = (body, vars) => String(body || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => (vars[Number(n) - 1] || "").trim() || `{{${n}}}`);
-let templatesCache = null; // approved templates, loaded once per page load
+let templatesCache = null; // shown at once while the latest list loads
 
 function TemplateDialog({ chat, lead, name, onClose, onSent }) {
-  const [state, setState] = useState(() => (templatesCache ? { list: templatesCache, error: null } : null));
+  const [state, setState] = useState(() => (templatesCache ? { list: templatesCache, error: null, fresh: false } : null));
   const [pick, setPick] = useState(null);
   const [vars, setVars] = useState([]);
+  const [links, setLinks] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // Always ask for the current list, so a template approved since the last open shows up
   useEffect(() => {
-    if (state) return;
+    let live = true;
     fetch("/api/crm/whatsapp?templates=1", { cache: "no-store" })
       .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
       .then(({ ok, j }) => {
+        if (!live) return;
         if (ok) templatesCache = j.templates || [];
-        setState({ list: j.templates || [], error: ok ? null : j.error || "Couldn't load templates." });
+        setState((s) => (ok ? { list: j.templates || [], error: null, fresh: true } : { list: s?.list || [], error: j.error || "Couldn't load templates.", fresh: true }));
       })
-      .catch(() => setState({ list: [], error: "Couldn't load templates. Check your connection and try again." }));
-  }, [state]);
+      .catch(() => live && setState((s) => ({ list: s?.list || [], error: "Couldn't load templates. Check your connection and try again.", fresh: true })));
+    return () => { live = false; };
+  }, []);
   const choose = (t) => {
     setPick(t);
     setError(null);
-    setVars(Array.from({ length: t.params }, (_, i) => (i === 0 ? firstName({ name }) : "")));
+    // {{1}} is the customer's first name, unless the chat only has a phone number
+    const first = /^[+\d]/.test(String(name || "").trim()) ? "" : firstName({ name });
+    setVars(Array.from({ length: t.params }, (_, i) => (i === 0 ? first : "")));
+    setLinks((t.links || []).map(() => ""));
   };
   const send = async (e) => {
     e.preventDefault();
     if (!pick || busy) return;
     if (vars.some((v) => !v.trim())) return setError(`Fill in all ${pick.params} value${pick.params === 1 ? "" : "s"}.`);
+    const noLink = (pick.links || []).find((_, i) => !(links[i] || "").trim());
+    if (noLink) return setError(`Add the link for the "${noLink.text}" button.`);
     setBusy(true);
     setError(null);
     try {
-      const j = await postWa({ action: "template", phone: chat.phone, name: pick.name, language: pick.language, vars });
-      onSent(j, fillTpl(pick.body, vars));
+      const j = await postWa({ action: "template", phone: chat.phone, name: pick.name, language: pick.language, vars, links });
+      onSent(j, j.message?.message || fillTpl(pick.body, vars));
       onClose();
     } catch (err) {
       setError(err.message);
@@ -5582,58 +5589,83 @@ function TemplateDialog({ chat, lead, name, onClose, onSent }) {
   };
   const usable = (state?.list || []).filter((t) => t.supported);
   const unusable = (state?.list || []).filter((t) => !t.supported);
+  const label = (t) => t.name.replace(/_/g, " ");
   return (
-    <Modal title={`Send a template · ${name}`} onClose={busy ? null : onClose} width={560}>
-      <form onSubmit={send} className="p-5 space-y-4" aria-busy={busy}>
+    <Modal title={`Send a template · ${name}`} onClose={busy ? null : onClose} width={600}>
+      <form onSubmit={send} className="flex flex-col max-h-[calc(88vh-5rem)]" aria-busy={busy}>
+        <div className="p-5 space-y-4 overflow-y-auto min-h-0">
         <p className="text-body text-ink-3">
           {chat.windowOpen ? "Templates are approved messages from WhatsApp Manager." : `It's been more than 24 hours since ${firstName({ name })}'s last message, so WhatsApp only allows an approved template. Once they reply you can write freely again.`}
         </p>
         {!state ? (
           <div className="text-body text-ink-4">Loading approved templates…</div>
-        ) : state.error ? (
-          <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small text-red-800">{state.error}</div>
-        ) : usable.length === 0 ? (
-          <div className="rounded-md border border-line px-3 py-3 text-body text-ink-3">
-            No approved templates the CRM can send. Create one in WhatsApp Manager (Message templates) and wait for approval.
-            {unusable.length > 0 && <div className="mt-1 text-small text-ink-4">{unusable.length} approved template{unusable.length === 1 ? " needs" : "s need"} a photo, video or link value the CRM can&apos;t add yet.</div>}
-          </div>
         ) : (
-          <div role="radiogroup" aria-label="Template" className="max-h-56 overflow-y-auto rounded-lg border border-line divide-y divide-line-subtle">
-            {usable.map((t) => {
-              const on = pick?.name === t.name && pick?.language === t.language;
-              return (
-                <button type="button" role="radio" aria-checked={on} key={`${t.name}-${t.language}`} onClick={() => choose(t)} className={`w-full text-left px-3 py-2.5 ${on ? "bg-surface-hover" : "hover:bg-surface-subtle"}`}>
-                  <div className="flex items-center gap-2 text-body font-medium">
-                    {on && <Check className="h-3.5 w-3.5" />}
-                    {t.name.replace(/_/g, " ")}
-                    <span className="text-caption font-normal text-ink-4">{t.language} · {t.category.toLowerCase()}</span>
+          <>
+            {state.error && <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small text-red-800">{state.error}</div>}
+            {usable.length === 0 && !state.error && state.fresh && (
+              <div className="rounded-md border border-line px-3 py-3 text-body text-ink-3">No approved templates the CRM can send. Create one in WhatsApp Manager (Message templates) and wait for approval.</div>
+            )}
+            {(usable.length > 0 || unusable.length > 0) && (
+              <div role="radiogroup" aria-label="Template" className="max-h-56 overflow-y-auto rounded-lg border border-line divide-y divide-line-subtle">
+                {usable.map((t) => {
+                  const on = pick?.name === t.name && pick?.language === t.language;
+                  return (
+                    <button type="button" role="radio" aria-checked={on} key={`${t.name}-${t.language}`} onClick={() => choose(t)} className={`w-full text-left px-3 py-2.5 ${on ? "bg-surface-hover" : "hover:bg-surface-subtle"}`}>
+                      <div className="flex items-center gap-2 text-body font-medium">
+                        {on && <Check className="h-3.5 w-3.5" />}
+                        {label(t)}
+                        <span className="text-caption font-normal text-ink-4">{t.language} · {t.category.toLowerCase()}{t.params ? ` · ${t.params} value${t.params === 1 ? "" : "s"}` : ""}{t.links?.length ? " · link" : ""}</span>
+                      </div>
+                      <div className="mt-0.5 text-small text-ink-3 line-clamp-2">{t.body}</div>
+                    </button>
+                  );
+                })}
+                {unusable.map((t) => (
+                  <div key={`${t.name}-${t.language}`} aria-disabled="true" className="px-3 py-2.5 opacity-60">
+                    <div className="flex flex-wrap items-center gap-x-2 text-body font-medium text-ink-3">
+                      {label(t)}
+                      <span className="text-caption font-normal text-ink-4">Can&apos;t send from the CRM: {String(t.reason || "").toLowerCase()}</span>
+                    </div>
+                    <div className="mt-0.5 text-small text-ink-4 line-clamp-1">{t.body}</div>
                   </div>
-                  <div className="mt-0.5 text-small text-ink-3 line-clamp-2">{t.body}</div>
-                </button>
-              );
-            })}
-          </div>
+                ))}
+              </div>
+            )}
+          </>
         )}
         {pick && (
           <>
-            {pick.params > 0 && (
+            {(pick.params > 0 || pick.links?.length > 0) && (
               <div className="grid gap-2 sm:grid-cols-2">
                 {vars.map((v, i) => (
-                  <label key={i} className="block text-small text-ink-4">
-                    Value {`{{${i + 1}}}`}
-                    <input value={v} onChange={(e) => setVars((vs) => vs.map((x, j) => (j === i ? e.target.value : x)))} className="mt-1 w-full h-8 rounded-md border border-line-control px-2 text-body text-ink outline-none focus:border-line-heavy" />
+                  <label key={`v${i}`} className="block text-small text-ink-4">
+                    {`{{${i + 1}}}`}{pick.examples?.[i] ? ` · e.g. ${pick.examples[i]}` : ""}
+                    <input value={v} placeholder={pick.examples?.[i] || ""} onChange={(e) => setVars((vs) => vs.map((x, j) => (j === i ? e.target.value : x)))} className="mt-1 w-full h-8 rounded-md border border-line-control px-2 text-body text-ink outline-none focus:border-line-heavy" />
+                  </label>
+                ))}
+                {(pick.links || []).map((l, i) => (
+                  <label key={`l${i}`} className="block text-small text-ink-4 sm:col-span-2">
+                    &quot;{l.text}&quot; button link
+                    <input value={links[i] || ""} placeholder={l.example || `${l.prefix}…`} onChange={(e) => setLinks((ls) => ls.map((x, j) => (j === i ? e.target.value : x)))} className="mt-1 w-full h-8 rounded-md border border-line-control px-2 text-body text-ink outline-none focus:border-line-heavy" />
+                    <span className="mt-0.5 block text-caption text-ink-4">Paste the full link, or just the part after {l.prefix}</span>
                   </label>
                 ))}
               </div>
             )}
             <div>
               <div className="text-small text-ink-4 mb-1">Preview</div>
-              <div className="rounded-2xl rounded-br-md bg-[#DCF3E3] px-3.5 py-2 text-body text-[#173A26] whitespace-pre-line">{fillTpl(pick.body, vars)}</div>
+              <div className="max-h-48 overflow-y-auto rounded-2xl rounded-br-md bg-[#DCF3E3] px-3.5 py-2 text-body text-[#173A26] whitespace-pre-line">{fillTpl(pick.body, vars)}</div>
+              {pick.buttons?.length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {pick.buttons.map((b) => <span key={b} className="rounded-md border border-line bg-white px-2 py-1 text-small text-[#1D7A4C]">{b}</span>)}
+                </div>
+              )}
             </div>
           </>
         )}
         {error && <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small text-red-800">{error}</div>}
-        <div className="flex justify-end gap-2">
+        </div>
+        <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
           <SecondaryButton type="button" onClick={onClose} disabled={busy}>Cancel</SecondaryButton>
           <PrimaryButton type="submit" disabled={!pick || busy}>{busy ? "Sending…" : "Send template"}</PrimaryButton>
         </div>
@@ -5727,17 +5759,27 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
   );
 }
 
+// The chat with the newest message
+const latestChatId = (chats) => chats.reduce((best, c) => (!best || (lastMessage(c)?.at || 0) > (lastMessage(best)?.at || 0) ? c : best), null)?.id;
+
 function InboxPage({ chats, wa, leads, setLeads, setFollowups, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey, onSent, onReload }) {
-  const [filter, setFilter] = useState("needs");
-  // Clicking Inbox in the sidebar always lands on Needs reply
+  const [filter, setFilter] = useState("all");
+  // Clicking Inbox in the sidebar always lands on All, with the latest chat open
   useEffect(() => {
     if (!resetKey) return;
-    setFilter("needs");
-    setSelectedId((id) => (chats.some((c) => c.id === id && needsHumanReply(c)) ? id : chats.find(needsHumanReply)?.id));
+    setFilter("all");
+    setSelectedId((id) => (chats.some((c) => c.id === id) ? id : latestChatId(chats)));
   }, [resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState(() => chats.find(needsHumanReply)?.id);
+  const [selectedId, setSelectedId] = useState(() => latestChatId(chats));
+  // Opened before the messages finished loading: open the newest chat once they arrive
+  const autoPicked = useRef(chats.length > 0);
+  useEffect(() => {
+    if (autoPicked.current || !chats.length) return;
+    autoPicked.current = true;
+    setSelectedId((id) => id || latestChatId(chats));
+  }, [chats]);
   const [pendingStage, setPendingStage] = useState(null);
   const [mobileShowChat, setMobileShowChat] = useState(false);
   const [sending, setSending] = useState(null); // { chatId, text, at }
@@ -5756,7 +5798,7 @@ function InboxPage({ chats, wa, leads, setLeads, setFollowups, now, showToast, d
       return l ? leadMatchesSearch(l, q) : c.phone.includes(q.replace(/\D/g, "") || "~");
     })
     .sort((a, b) => {
-      if (filter === "needs" || filter === "unread") return (a.waitingSince || Infinity) - (b.waitingSince || Infinity) || (lastMessage(b)?.at || 0) - (lastMessage(a)?.at || 0);
+      if (filter === "unread") return (a.waitingSince || Infinity) - (b.waitingSince || Infinity) || (lastMessage(b)?.at || 0) - (lastMessage(a)?.at || 0);
       return (lastMessage(b)?.at || 0) - (lastMessage(a)?.at || 0);
     });
 
@@ -5888,7 +5930,7 @@ function InboxPage({ chats, wa, leads, setLeads, setFollowups, now, showToast, d
           {INBOX_FILTERS.map((f) => (
             <button key={f.id} onClick={() => { setFilter(f.id); setListLimit(60); }} className={`h-7 shrink-0 rounded-full px-[7px] text-small inline-flex items-center gap-1 transition-colors duration-150 ${filter === f.id ? "bg-ink text-white" : "text-ink-3 hover:bg-surface-active hover:text-ink"}`}>
               {f.label}
-              {["unread", "needs"].includes(f.id) && <span className={`tabular-nums ${filter === f.id ? "text-white/70" : "text-ink-4"}`}>{counts[f.id]}</span>}
+              {f.id === "unread" && <span className={`tabular-nums ${filter === f.id ? "text-white/70" : "text-ink-4"}`}>{counts[f.id]}</span>}
             </button>
           ))}
         </div>
@@ -5925,7 +5967,7 @@ function InboxPage({ chats, wa, leads, setLeads, setFollowups, now, showToast, d
           {list.length > listLimit && (
             <button onClick={() => setListLimit((n) => n + 100)} className="w-full h-9 rounded-md text-small text-ink-3 hover:bg-surface-active">Show {Math.min(100, list.length - listLimit)} more of {list.length - listLimit}</button>
           )}
-          {wa.loaded && list.length === 0 && <div className="px-3 py-10 text-center text-small text-ink-4">{q ? "No chats match" : filter === "needs" || filter === "unread" ? "All caught up" : "No chats here"}</div>}
+          {wa.loaded && list.length === 0 && <div className="px-3 py-10 text-center text-small text-ink-4">{q ? "No chats match" : filter === "unread" ? "All caught up" : "No chats here"}</div>}
         </div>
       </div>
 
@@ -10383,7 +10425,7 @@ function CRMApp({ initial }) {
     setSell(null);
     showToast(`Sold ${EXPERT[expert].name.toLowerCase()}${pack > 1 ? ` pack of ${pack}` : ""} to ${lead.name}${sendLink ? " · payment link sent" : ""}`);
   };
-  const needsReplyCount = chats.filter(needsHumanReply).length;
+  const unreadChats = chats.filter((c) => c.unread).length; // the Inbox badge, same as its Unread filter
   const [followups, setFollowups] = useState(() => initial.followups);
   // Won, Lost and Deferred settle the lead's open tasks wherever the stage was
   // changed from (record, list, pipeline, bulk edit), so it's watched here.
@@ -10645,7 +10687,7 @@ function CRMApp({ initial }) {
       title: "Workspace",
       items: [
         { id: "my-day", label: "My day", icon: Home },
-        { id: "inbox", label: "Inbox", icon: MessageSquare, badge: { text: needsReplyCount ? String(needsReplyCount) : "", tone: "red" } },
+        { id: "inbox", label: "Inbox", icon: MessageSquare, badge: { text: unreadChats ? String(unreadChats) : "", tone: "red" } },
         { id: "leads", label: "Leads", icon: Users, badge: { text: String(openLeadsTotal(leads)), tone: "muted" } },
         { id: "customers", label: "Paid customers", icon: HeartHandshake, badge: { text: String(leads.filter((l) => l.stage === "Won").length), tone: "muted" } },
         { id: "pipeline", label: "Pipeline", icon: Kanban },

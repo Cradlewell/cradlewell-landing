@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase, fetchAllPages } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
-import { GRAPH, fillTemplate, last10, summarizeTemplate, templateComponents, toWaNumber, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
+import { GRAPH, fillTemplate, last10, linkValue, summarizeTemplate, templateComponents, toWaNumber, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
 
 /* ==========================================================================
    CRM WhatsApp inbox (signed-in team only).
@@ -9,7 +9,8 @@ import { GRAPH, fillTemplate, last10, summarizeTemplate, templateComponents, toW
                           first load), opted-out numbers, and whether sending works.
    GET  ?templates=1    → approved message templates from Meta.
    POST { action: "send", phone, text }                       → reply in the 24-hour window
-   POST { action: "template", phone, name, language, vars }   → approved template (any time)
+   POST { action: "template", phone, name, language, vars, links } → approved template (any time);
+        links: one value per link button (a full link or just its end)
    ========================================================================== */
 
 const TOKEN = process.env.WHATSAPP_ACCESS_TOKEN;
@@ -110,11 +111,14 @@ export async function POST(req: NextRequest) {
     if (!tpl) return NextResponse.json({ error: "That template isn't approved in WhatsApp Manager." }, { status: 400 });
     if (!tpl.supported) return NextResponse.json({ error: `This template can't be sent from the CRM: ${tpl.reason}.` }, { status: 400 });
     if (vars.length !== tpl.params || vars.some((v) => !v)) return NextResponse.json({ error: `Fill in all ${tpl.params} template value${tpl.params === 1 ? "" : "s"}.` }, { status: 400 });
-    return deliver(
-      to,
-      { type: "template", template: { name, language: { code: language }, ...(vars.length ? { components: templateComponents(vars) } : {}) } },
-      fillTemplate(tpl.body, vars) || `[Template] ${name}`
-    );
+    // Link buttons (e.g. "Join Google Meet"): the end of each link, in button order
+    const linkInputs = Array.isArray(body.links) ? body.links.map((v) => String(v ?? "")) : [];
+    const links = tpl.links.map((l, i) => ({ index: l.index, text: l.text, value: linkValue(l, linkInputs[i] ?? "") }));
+    const missing = links.find((l) => !l.value);
+    if (missing) return NextResponse.json({ error: `Add the link for the "${missing.text}" button.` }, { status: 400 });
+    const components = templateComponents(vars, links);
+    const shown = (fillTemplate(tpl.body, vars) || `[Template] ${name}`) + links.map((l) => `\n[${l.text}] ${tpl.links.find((x) => x.index === l.index)?.prefix ?? ""}${l.value}`).join("");
+    return deliver(to, { type: "template", template: { name, language: { code: language }, ...(components.length ? { components } : {}) } }, shown);
   }
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
 }

@@ -152,8 +152,19 @@ export interface TemplateInfo {
   category: string;
   body: string;
   params: number; // {{1}}..{{n}} in the body
-  supported: boolean; // false when it needs a media header or button values the CRM can't fill
+  examples: string[]; // Meta's sample value for each {{n}}, to label the fields
+  // URL buttons whose link ends in a value, e.g. "Join Google Meet" -> https://meet.google.com/{{1}}
+  links: TemplateLink[];
+  buttons: string[]; // every button's text, for the preview
+  supported: boolean; // false when it needs a media header or a code the CRM can't fill
   reason: string | null;
+}
+
+export interface TemplateLink {
+  index: number; // the button's position, as Meta needs it when sending
+  text: string; // the button's label
+  prefix: string; // the fixed start of the link, e.g. https://meet.google.com/
+  example: string; // a full sample link
 }
 
 const countParams = (text: string) => {
@@ -163,19 +174,49 @@ const countParams = (text: string) => {
 
 export function summarizeTemplate(t: Json): TemplateInfo {
   const comps: Json[] = t?.components ?? [];
-  const body = comps.find((c) => c.type === "BODY")?.text ?? "";
+  const bodyComp = comps.find((c) => c.type === "BODY");
+  const body = bodyComp?.text ?? "";
   const header = comps.find((c) => c.type === "HEADER");
   const buttons: Json[] = comps.find((c) => c.type === "BUTTONS")?.buttons ?? [];
+  const links: TemplateLink[] = [];
+  buttons.forEach((b, index) => {
+    const url = String(b.url ?? "");
+    if (b.type !== "URL" || !/\{\{\s*\d+\s*\}\}/.test(url)) return;
+    links.push({ index, text: String(b.text ?? "Link"), prefix: url.replace(/\{\{\s*\d+\s*\}\}.*$/, ""), example: String(b.example?.[0] ?? "") });
+  });
   let reason: string | null = null;
   if (header && header.format && header.format !== "TEXT") reason = `Needs a ${String(header.format).toLowerCase()} header`;
   else if (header && countParams(header.text) > 0) reason = "Needs a header value";
-  else if (buttons.some((b) => b.type === "URL" && /\{\{\s*\d+\s*\}\}/.test(b.url ?? ""))) reason = "Needs a button link value";
   else if (buttons.some((b) => b.type === "COPY_CODE" || b.type === "OTP")) reason = "Needs a code value";
-  return { name: String(t?.name ?? ""), language: String(t?.language ?? "en"), category: String(t?.category ?? ""), body, params: countParams(body), supported: !reason, reason };
+  const params = countParams(body);
+  const sample: unknown[] = bodyComp?.example?.body_text?.[0] ?? [];
+  return {
+    name: String(t?.name ?? ""),
+    language: String(t?.language ?? "en"),
+    category: String(t?.category ?? ""),
+    body,
+    params,
+    examples: Array.from({ length: params }, (_, i) => String(sample[i] ?? "")),
+    links,
+    buttons: buttons.map((b) => String(b.text ?? "")).filter(Boolean),
+    supported: !reason,
+    reason,
+  };
 }
 
 export const fillTemplate = (body: string, vars: string[]): string =>
   String(body || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => (vars[Number(n) - 1] ?? "").trim() || `{{${n}}}`);
 
-export const templateComponents = (vars: string[]) =>
-  vars.length ? [{ type: "body", parameters: vars.map((text) => ({ type: "text", text: String(text) })) }] : [];
+// What goes into a link button: the part after its fixed start. A pasted full link
+// (https://meet.google.com/abc-defg-hij) and just the end (abc-defg-hij) both work.
+export function linkValue(link: TemplateLink, input: string): string {
+  const v = String(input ?? "").trim();
+  const prefix = link.prefix.replace(/^https?:\/\//i, "").toLowerCase();
+  const bare = v.replace(/^https?:\/\//i, "");
+  return (prefix && bare.toLowerCase().startsWith(prefix) ? bare.slice(prefix.length) : v).replace(/^\/+/, "");
+}
+
+export const templateComponents = (vars: string[], links: { index: number; value: string }[] = []) => [
+  ...(vars.length ? [{ type: "body", parameters: vars.map((text) => ({ type: "text", text: String(text) })) }] : []),
+  ...links.map((l) => ({ type: "button", sub_type: "url", index: String(l.index), parameters: [{ type: "text", text: l.value }] })),
+];
