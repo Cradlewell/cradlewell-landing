@@ -5785,7 +5785,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
 // The chat with the newest message
 const latestChatId = (chats) => chats.reduce((best, c) => (!best || (lastMessage(c)?.at || 0) > (lastMessage(best)?.at || 0) ? c : best), null)?.id;
 
-function InboxPage({ chats, wa, leads, setLeads, setFollowups, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey, onSent, onReload }) {
+function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey, onSent, onReload }) {
   const [filter, setFilter] = useState("all");
   // Clicking Inbox in the sidebar always lands on All, with the latest chat open
   useEffect(() => {
@@ -5848,11 +5848,16 @@ function InboxPage({ chats, wa, leads, setLeads, setFollowups, now, showToast, d
     setMobileShowChat(true);
     const c = chats.find((x) => x.id === id);
     const l = c && leadOf(c);
-    if (l && c.unread) updateLead(l.id, { inboxReadAt: new Date() });
+    if (c?.unread) {
+      if (l) updateLead(l.id, { inboxReadAt: new Date() });
+      else onContactRead(c.phone); // no lead to save it on
+    }
   };
   useEffect(() => {
     // A new message arriving in the open conversation is read already
-    if (baseChat?.unread && lead) updateLead(lead.id, { inboxReadAt: new Date() });
+    if (!baseChat?.unread) return;
+    if (lead) updateLead(lead.id, { inboxReadAt: new Date() });
+    else onContactRead(baseChat.phone);
   }, [baseChat?.lastInboundAt?.getTime?.()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const afterSent = (c, j, shown) => {
@@ -10464,7 +10469,17 @@ function CRMApp({ initial }) {
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
   }, [activeNav, loadWa]);
   const addWaMessage = useCallback((row) => row && setWa((s) => mergeWa(s, { messages: [row], canSend: s.canSend, sendBlockedReason: s.sendBlockedReason })), []);
-  const chats = useMemo(() => buildChats({ wa, leads, now }), [wa, leads, now]);
+  // Read times for chats from numbers with no lead (saved for the team like settings)
+  const [inboxReads, setInboxReads] = useState(() => initial.inboxReads || {});
+  const markContactRead = useCallback((phone) => {
+    setInboxReads((cur) => {
+      const cutoff = Date.now() - RECENT_MS; // older chats never count as unread, so their times can go
+      const next = Object.fromEntries(Object.entries(cur).filter(([, at]) => Date.parse(at) > cutoff));
+      next[phone] = new Date().toISOString();
+      return next;
+    });
+  }, []);
+  const chats = useMemo(() => buildChats({ wa, leads, now, contactReads: inboxReads }), [wa, leads, now, inboxReads]);
   const [recordRequest, setRecordRequest] = useState(null);
   const [leadsFilterRequest, setLeadsFilterRequest] = useState(null);
   const [leadsViewRequest, setLeadsViewRequest] = useState(null);
@@ -10560,7 +10575,7 @@ function CRMApp({ initial }) {
   const bookConsult = (b) => setConsults((cs) => [...cs, { id: uid(), duration: 30, status: "scheduled", bookedAt: new Date(), ...b }]);
 
   /* ---------- Saving: every change to leads / follow-ups / consults / timelines / settings is diffed and queued ---------- */
-  const saved = useRef({ leads, followups, consults, timelines, settings, customViews });
+  const saved = useRef({ leads, followups, consults, timelines, settings, customViews, inboxReads });
   const deletedLeads = useRef(new Map()); // id → the lead object as it was when deleted
   const remoteGone = useRef(new Set()); // "coll:id" a refresh removed because it was deleted elsewhere
   useEffect(() => {
@@ -10573,7 +10588,8 @@ function CRMApp({ initial }) {
     if (prev.timelines !== timelines) ops.push(...diffTimelines(prev.timelines, timelines, new Set(leads.map((l) => l.id))));
     if (prev.settings !== settings) ops.push({ coll: "settings", op: "upsert", id: "settings", row: { data: pack(settings) } });
     if (prev.customViews !== customViews) ops.push({ coll: "settings", op: "upsert", id: "views", row: { data: pack(customViews) } });
-    saved.current = { leads, followups, consults, timelines, settings, customViews };
+    if (prev.inboxReads !== inboxReads) ops.push({ coll: "settings", op: "upsert", id: "inbox-reads", row: { data: inboxReads } });
+    saved.current = { leads, followups, consults, timelines, settings, customViews, inboxReads };
     // Leads must exist before rows that point at them; deletes go last
     const order = { leads: 0, followups: 1, consults: 1, timelines: 1, settings: 2 };
     ops.sort((a, b) => (a.op === "delete") - (b.op === "delete") || order[a.coll] - order[b.coll]);
@@ -10596,7 +10612,7 @@ function CRMApp({ initial }) {
       out.push(o);
     }
     if (out.length) enqueue(out);
-  }, [leads, followups, consults, timelines, settings, customViews]);
+  }, [leads, followups, consults, timelines, settings, customViews, inboxReads]);
 
   // Pick up new website/WhatsApp leads and other people's edits without a
   // reload: when the tab is opened again after a minute away, and every 3
@@ -10987,6 +11003,7 @@ function CRMApp({ initial }) {
             <InboxPage
               chats={chats}
               wa={wa}
+              onContactRead={markContactRead}
               onSent={addWaMessage}
               onReload={loadWa}
               leads={leads}

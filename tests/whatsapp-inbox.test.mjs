@@ -73,3 +73,15 @@ test("the inbox can tell how long it's been since any customer message", () => {
   assert.equal(Math.round(quietFor(wa, NOW) / 3600000), 30);
   assert.equal(quietFor(EMPTY_WA, NOW), null);
 });
+
+test("a number with no lead stays read once opened (saved by phone)", () => {
+  const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 3, "Hi")] }, NOW);
+  assert.equal(buildChats({ wa, leads: [], now: NOW })[0].unread, true);
+  const contactReads = { "9800000001": ago(2) };
+  assert.equal(buildChats({ wa, leads: [], now: NOW, contactReads })[0].unread, false);
+  // A newer message makes it unread again
+  const again = mergeWa(wa, { messages: [msg("2", "inbound", 1, "Hello?")] }, NOW);
+  assert.equal(buildChats({ wa: again, leads: [], now: NOW, contactReads })[0].unread, true);
+  // Once the number has a lead, the lead's own read time is used
+  assert.equal(buildChats({ wa, leads: [lead], now: NOW, contactReads })[0].unread, true);
+});

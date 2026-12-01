@@ -36,7 +36,8 @@ export function mergeWa(state, payload, now = new Date()) {
 
 const toDate = (v) => (v instanceof Date ? v : v ? new Date(v) : null);
 
-export function buildChats({ wa, leads, now = new Date() }) {
+// contactReads: { phone: ISO time } for numbers with no lead, where read can't be saved on a lead
+export function buildChats({ wa, leads, now = new Date(), contactReads = {} }) {
   const leadByPhone = new Map();
   // The oldest lead for a number is the real one (the same rule the server uses)
   [...leads].sort((a, b) => (toDate(a.createdAt)?.getTime() || 0) - (toDate(b.createdAt)?.getTime() || 0)).forEach((l) => {
@@ -71,7 +72,7 @@ export function buildChats({ wa, leads, now = new Date() }) {
     let waitingSince = null;
     for (let i = messages.length - 1; i >= 0 && messages[i].from === "lead"; i--) waitingSince = messages[i].at;
     const resolvedAt = toDate(lead?.inboxResolvedAt);
-    const readAt = toDate(lead?.inboxReadAt);
+    const readAt = toDate(lead ? lead.inboxReadAt : contactReads[phone]);
     chats.push({
       id: phone,
       phone,

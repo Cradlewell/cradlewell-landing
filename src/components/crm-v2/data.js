@@ -453,6 +453,8 @@ export async function loadCRM({ quiet = false } = {}) {
     seededTimelines,
     settings: settingsRows.settings || null,
     views: settingsRows.views || [],
+    // When a chat from a number with no lead was last opened, by phone (last 10 digits)
+    inboxReads: settingsRows["inbox-reads"] || {},
   };
 }
 
