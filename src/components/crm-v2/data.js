@@ -368,10 +368,13 @@ function activityToEvent(a) {
 
 /* ---------- Load everything ---------- */
 
+// The sign-in page: "/login" on crm.cradlewell.com (no /crm prefix there), "/crm/login" elsewhere
+const loginUrl = (query = "") => (/^crm\./i.test(window.location.hostname) ? "/login" : "/crm/login") + query;
+
 export async function loadCRM({ quiet = false } = {}) {
   const res = await fetch("/api/crm/v2", { cache: "no-store" });
   if (res.status === 401) {
-    if (!quiet) window.location.href = "/crm/login";
+    if (!quiet) window.location.href = loginUrl();
     throw new Error("Signed out");
   }
   if (!res.ok) throw new Error(`Could not load CRM data (${res.status})`);
@@ -666,7 +669,7 @@ async function send(ops, attempt = 0) {
       queue = new Map();
       for (const h of later.values()) clearTimeout(h.timer);
       later.clear();
-      window.location.href = "/crm/login?expired=1";
+      window.location.href = loginUrl("?expired=1");
       return;
     }
     const body = await res.json().catch(() => ({}));

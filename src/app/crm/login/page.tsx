@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { crmPath } from "@/lib/crm-host";
 
 export default function CRMLoginPage() {
   const router = useRouter();
@@ -26,7 +27,7 @@ export default function CRMLoginPage() {
         body: JSON.stringify({ email, password }),
       });
       if (res.ok) {
-        router.push("/crm");
+        router.push(crmPath("/crm"));
         router.refresh();
       } else {
         setError("Invalid email or password.");

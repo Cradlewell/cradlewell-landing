@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
 import { EMPTY_WA, mergeWa, buildChats, quietFor, RECENT_MS } from "./whatsapp-inbox";
+import { crmPath } from "@/lib/crm-host";
 import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, setSaveStatusHandler, settleTasks, stageKey, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, isStashed } from "./data";
 import {
   buildMyDay, applyOutcome, outcomeProblem, snoozeTask, reconcileTasks, followUpDatesToTasks, taskVisible, balanceOf,
@@ -293,7 +294,7 @@ function Sidebar({ sections, activeNav, setActiveNav, onSearch, open, onClose, s
             onClick={async () => {
               await flush();
               await fetch("/api/crm/auth", { method: "DELETE" }).catch(() => {});
-              window.location.href = "/crm/login";
+              window.location.href = crmPath("/crm/login");
             }}
           />
         </div>
@@ -5529,7 +5530,7 @@ async function postWa(body) {
   const res = await fetch("/api/crm/whatsapp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await res.json().catch(() => ({}));
   if (res.status === 401) {
-    window.location.href = "/crm/login";
+    window.location.href = crmPath("/crm/login");
     throw new Error("Signed out");
   }
   if (!res.ok) {
@@ -10306,7 +10307,7 @@ function CRMApp({ initial }) {
     try {
       const since = waCursor.current ? `?since=${encodeURIComponent(waCursor.current)}` : "";
       const res = await fetch(`/api/crm/whatsapp${since}`, { cache: "no-store" });
-      if (res.status === 401) return void (window.location.href = "/crm/login");
+      if (res.status === 401) return void (window.location.href = crmPath("/crm/login"));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const j = await res.json();
       waCursor.current = j.cursor || waCursor.current;
