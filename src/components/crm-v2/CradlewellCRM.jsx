@@ -10224,10 +10224,15 @@ const openWhatsApp = (phone, text) => { if (phone) window.open(waHref(phone, tex
 
 // Keep in step with SECTIONS in src/app/crm/[section]/page.tsx
 const CRM_SECTIONS = ["my-day", "leads", "customers", "pipeline", "consultations", "follow-ups", "reports", "inbox", "settings"];
-// The section in the address: /leads or /crm/leads, or an old #leads link
+// Sections whose address differs from their id (Paid customers -> /paid-customers)
+const SECTION_SLUG = { customers: "paid-customers" };
+const sectionPath = (id) => (id === "my-day" ? "/crm" : `/crm/${SECTION_SLUG[id] || id}`);
+// The section in the address: /leads or /crm/leads, or an old #leads link.
+// Older addresses (/customers) still open their section.
 const sectionFromUrl = () => {
-  const hash = decodeURIComponent(window.location.hash.slice(1));
-  const seg = window.location.pathname.replace(/\/+$/, "").split("/").pop();
+  const toId = (s) => Object.keys(SECTION_SLUG).find((id) => SECTION_SLUG[id] === s) || s;
+  const hash = toId(decodeURIComponent(window.location.hash.slice(1)));
+  const seg = toId(window.location.pathname.replace(/\/+$/, "").split("/").pop());
   const id = CRM_SECTIONS.includes(hash) ? hash : seg;
   return CRM_SECTIONS.includes(id) ? id : "my-day";
 };
@@ -10248,7 +10253,7 @@ function CRMApp({ initial }) {
   // section instead of going back to My day. Old #follow-ups links still work.
   const [activeNav, setActiveNav] = useState(() => (typeof window === "undefined" ? "my-day" : sectionFromUrl()));
   useEffect(() => {
-    const path = crmPath(activeNav === "my-day" ? "/crm" : `/crm/${activeNav}`);
+    const path = crmPath(sectionPath(activeNav));
     if (window.location.pathname !== path || window.location.hash) window.history.replaceState(window.history.state, "", `${path}${window.location.search}`);
   }, [activeNav]);
   useEffect(() => {
