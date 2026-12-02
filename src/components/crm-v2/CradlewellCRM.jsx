@@ -3613,7 +3613,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
     if (el) setInd({ left: el.offsetLeft, width: el.offsetWidth });
   }, [tab, tabs.length]);
 
-  /* ----- Keyboard: same keys as My day (J/K move, C call, W WhatsApp, S snooze, E done, Esc back) ----- */
+  /* ----- Keyboard: same keys as My day (J/K move, W WhatsApp, S snooze, E done, Esc back) ----- */
   const snoozeRef = useRef(null);
   const doneRef = useRef(null);
   useEffect(() => {
@@ -3626,7 +3626,6 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
       if (key === "j" && nav?.next) nav.next();
       else if (key === "k" && nav?.prev) nav.prev();
       else if (key === "w") setTab("whatsapp");
-      else if (key === "c") openCall(lead.phone);
       else if (key === "s" && snoozeRef.current) setMenu({ type: "snooze", anchor: snoozeRef.current });
       else if (key === "e" && doneRef.current) setMenu({ type: "done", anchor: doneRef.current });
       else if (e.key === "Escape") onBack("all");
@@ -3664,7 +3663,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
     ? { label: "Reply", Icon: MessageCircle, run: () => setTab("whatsapp") }
     : lead.stage === "Payment pending" || /link/i.test(actionText || "")
       ? { label: "Send link", Icon: Send, run: () => { openWhatsApp(lead.phone); actions.setPayment("Link sent"); showToast("WhatsApp opened · paste the payment link. Marked as link sent"); } }
-      : { label: "Call", Icon: Phone, run: () => openCall(lead.phone) };
+      : { label: "WhatsApp", Icon: MessageCircle, run: () => setTab("whatsapp") };
   const ActionIcon = primary.Icon;
   const snoozeTo = (k) => {
     const d = new Date();
@@ -3792,9 +3791,9 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
       >
         Send reminder
       </button>
-      <button onClick={() => (consult.mode === "Video" ? openWhatsApp(lead.phone) : openCall(lead.phone))} className="h-8 rounded-md border border-line-control bg-white px-3 text-small font-medium text-ink hover:bg-surface-subtle">
-        {consult.mode === "Video" ? "Join" : "Call"}
-      </button>
+      {consult.mode === "Video" && (
+        <button onClick={() => openWhatsApp(lead.phone)} className="h-8 rounded-md border border-line-control bg-white px-3 text-small font-medium text-ink hover:bg-surface-subtle">Join</button>
+      )}
     </div>
   ) : (
     <div className="mb-4 rounded-lg bg-surface-sidebar p-3 flex items-center gap-3 text-body text-ink-4">
@@ -3842,7 +3841,6 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
             </div>
             <div className="cw-rise hidden sm:flex shrink-0 items-center gap-2" style={{ animationDelay: "90ms" }}>
               <button onClick={() => setTab("whatsapp")} title="WhatsApp (W)" aria-keyshortcuts="W" className="inline-flex flex-none justify-center h-8 rounded-md px-3 inline-flex items-center gap-1.5 text-small font-medium text-white bg-ink hover:bg-black"><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</button>
-              <a href={telHref(lead.phone)} title="Call (C)" aria-keyshortcuts="C" className="inline-flex flex-none justify-center h-8 rounded-md border border-line-control px-2.5 inline-flex items-center gap-1.5 text-small text-ink-2 hover:bg-surface-subtle"><Phone className="h-3.5 w-3.5" /> Call</a>
               <button onClick={(e) => setMenu(menu?.type === "more" ? null : { type: "more", anchor: e.currentTarget })} aria-label="More" className={`h-9 w-9 sm:h-8 sm:w-8 rounded-lg border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle ${menu?.type === "more" ? "bg-surface-hover" : ""}`}><MoreHorizontal className="h-4 w-4" /></button>
             </div>
           </div>
@@ -3987,7 +3985,6 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
       {/* Phones: the main actions sit at the bottom, in thumb reach */}
       <div className="sm:hidden shrink-0 border-t border-line bg-white px-4 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom))] flex items-center gap-2">
         <button onClick={() => setTab("whatsapp")} className="flex-1 h-11 rounded-md inline-flex items-center justify-center gap-1.5 text-body font-medium text-white bg-ink hover:bg-black"><WhatsAppIcon className="h-4 w-4" /> WhatsApp</button>
-        <a href={telHref(lead.phone)} className="flex-1 h-11 rounded-md border border-line-control inline-flex items-center justify-center gap-1.5 text-body font-medium text-ink"><Phone className="h-4 w-4" /> Call</a>
         <button onClick={(e) => setMenu(menu?.type === "more" ? null : { type: "more", anchor: e.currentTarget })} aria-label="More" className="h-11 w-11 shrink-0 rounded-md border border-line-control flex items-center justify-center text-ink-3"><MoreHorizontal className="h-4 w-4" /></button>
       </div>
 
