@@ -532,7 +532,7 @@ const QUEUE_TABS = [
   { id: "scheduling", label: "Needs scheduling", empty: "Every open lead has a next step" },
 ];
 const KIND_FILTERS = { followups: { label: "Follow-ups only", test: (r) => !!r.taskId } };
-const QUEUE_PAGE = 25;
+const QUEUE_PREVIEW = 4; // rows each list shows until "Show all" is clicked
 const KIND_ICON = { reply: MessageCircle, consultOutcome: CalendarCheck, newLead: UserPlus, payment: IndianRupee, booking: CalendarPlus, postConsult: CalendarCheck, contact: Phone, review: Clock, schedule: CalendarClock };
 const WAIT_REASONS = ["Discussing with family", "Waiting for the baby's arrival", "Comparing options", "Will confirm after hospital discharge"];
 const ACTION_DEFAULT = { contact: "Call back", newLead: "Follow-up call", postConsult: "Follow up on the plan", reply: "Follow-up call", review: "Check in", booking: "Call to book a consultation", payment: "Payment follow-up", schedule: "Follow-up call" };
@@ -880,7 +880,7 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
   const { queue, cards, consultations } = day;
   const [tab, setTab] = useState(() => (queue.overdue.length && !queue.today.length ? "overdue" : "today"));
   const [kindFilter, setKindFilter] = useState(null);
-  const [shownBy, setShownBy] = useState({}); // group id → rows shown
+  const [shownBy, setShownBy] = useState({}); // group id → true when opened to show every row
   const [olderOpen, setOlderOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [dialog, setDialog] = useState(null); // { type: "outcome" | "schedule" | "snooze", row }
@@ -900,7 +900,7 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
           { id: "older", label: `Older backlog · nothing happened for ${recentDays}+ days`, rows: rows.filter((r) => !r.recent), folded: !olderOpen },
         ].filter((g) => g.rows.length)
       : [{ id: "all", label: null, rows }];
-  const shownIn = (g) => g.rows.slice(0, shownBy[g.id] || QUEUE_PAGE);
+  const shownIn = (g) => (shownBy[g.id] ? g.rows : g.rows.slice(0, QUEUE_PREVIEW));
   const visible = groups.flatMap((g) => (g.folded ? [] : shownIn(g)));
   const leadOf = (id) => leads.find((l) => l.id === id);
   useEffect(() => setShownBy({}), [tab, kindFilter]);
@@ -1142,9 +1142,10 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
                           />
                         ))}
                       </ul>
-                      {g.rows.length > list.length && (
-                        <button type="button" onClick={() => setShownBy((m) => ({ ...m, [g.id]: list.length + QUEUE_PAGE }))} className="mt-1 w-full h-9 rounded-md text-small text-ink-3 hover:bg-surface-hover hover:text-ink transition-colors duration-150">
-                          Show {Math.min(QUEUE_PAGE, g.rows.length - list.length)} more · {g.rows.length - list.length} not shown
+                      {g.rows.length > QUEUE_PREVIEW && (
+                        <button type="button" onClick={() => setShownBy((m) => ({ ...m, [g.id]: !m[g.id] }))} aria-expanded={!!shownBy[g.id]} className="mt-1 w-full h-9 inline-flex items-center justify-center gap-1.5 rounded-md text-small text-ink-3 hover:bg-surface-hover hover:text-ink transition-colors duration-150">
+                          {shownBy[g.id] ? "Show less" : `Show all ${g.rows.length}`}
+                          <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-150 ${shownBy[g.id] ? "rotate-180" : ""}`} />
                         </button>
                       )}
                     </>
