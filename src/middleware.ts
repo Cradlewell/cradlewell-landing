@@ -9,7 +9,7 @@ import {
   tokenValid,
   type RefreshedSession,
 } from "@/lib/session";
-import { CRM_ORIGIN, SITE_HOSTS, isCrmHost } from "@/lib/crm-host";
+import { CRM_ORIGIN, SITE_HOSTS, isCrmHost, withoutCrmPrefix } from "@/lib/crm-host";
 
 const cookieOpts = {
   httpOnly: true,
@@ -87,7 +87,7 @@ export async function middleware(request: NextRequest) {
   // ---- crm.cradlewell.com: only the CRM, without the /crm prefix ----
   if (isCrmHost(host)) {
     // Old /crm addresses (bookmarks, links) -> the same page without the prefix
-    if (isCrmPage) return NextResponse.redirect(new URL((pathname.slice(4) || "/") + search, request.url), 308);
+    if (isCrmPage) return NextResponse.redirect(withoutCrmPrefix(new URL(request.url)), 308);
     if (pathname === "/robots.txt") {
       return new NextResponse("User-agent: *\nDisallow: /\n", { headers: { "content-type": "text/plain", "x-robots-tag": NO_INDEX } });
     }

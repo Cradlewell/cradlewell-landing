@@ -14,7 +14,7 @@ import {
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
 import { EMPTY_WA, mergeWa, buildChats, quietFor, RECENT_MS } from "./whatsapp-inbox";
 import { crmPath } from "@/lib/crm-host";
-import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, setSaveStatusHandler, settleTasks, stageKey, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, isStashed } from "./data";
+import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, isStashed } from "./data";
 import {
   buildMyDay, applyOutcome, outcomeProblem, snoozeTask, reconcileTasks, followUpDatesToTasks, taskVisible, balanceOf,
   OUTCOMES_FOR, CLOSING_OUTCOMES, MYDAY_RULES, istDayDiff, istParts, istAt, fromIstInput, toIstInput, laterToday, tomorrowAt, inDaysAt,
@@ -293,6 +293,8 @@ function Sidebar({ sections, activeNav, setActiveNav, onSearch, open, onClose, s
             active={false}
             onClick={async () => {
               await flush();
+              if (hasPending() && !window.confirm("Some changes couldn't be saved yet and will be lost if you log out. Log out anyway?")) return;
+              discardStash();
               await fetch("/api/crm/auth", { method: "DELETE" }).catch(() => {});
               window.location.href = crmPath("/crm/login");
             }}

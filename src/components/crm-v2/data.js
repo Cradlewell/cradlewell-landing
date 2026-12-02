@@ -641,6 +641,12 @@ export function restoreStash() {
   return stash.size;
 }
 
+// Log out: unsaved customer data must not stay on a shared computer for the next person
+export function discardStash() {
+  stash.clear();
+  persistStash();
+}
+
 // Put kept writes back in the queue (under any newer edit of the same record) and send them.
 export function retryStash() {
   if (!stash.size) return inflight;

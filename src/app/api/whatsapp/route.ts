@@ -72,9 +72,23 @@ async function storeInbound(m: InboundMessage) {
   // last time, so run them again (each is safe to repeat).
   if (error && error.code !== "23505") throw new Error(`message insert: ${error.message}`);
 
-  if (isOptOut(m.text)) await setOptOut(m.waPhone, true);
-  else if (isOptIn(m.text)) await setOptOut(m.waPhone, false);
+  const out = isOptOut(m.text);
+  if ((out || isOptIn(m.text)) && !(await newerOptKeyword(m))) await setOptOut(m.waPhone, out);
   await touchLead(m);
+}
+
+// A STOP/START that Meta re-sends or delivers late must not undo a newer one the
+// customer already sent (each message is stored before this runs, so it's there).
+async function newerOptKeyword(m: InboundMessage) {
+  const { data, error } = await supabase
+    .from("whatsapp_messages")
+    .select("message")
+    .eq("wa_phone", m.waPhone)
+    .eq("direction", "inbound")
+    .gt("created_at", m.at)
+    .limit(200);
+  if (error) throw new Error(`opt-out order check: ${error.message}`);
+  return (data ?? []).some((r) => isOptOut(r.message) || isOptIn(r.message));
 }
 
 // Opt-outs live in whatsapp_sessions.step, as they did with the old bot, so

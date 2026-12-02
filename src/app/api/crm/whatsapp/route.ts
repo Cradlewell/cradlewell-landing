@@ -88,8 +88,10 @@ export async function POST(req: NextRequest) {
 
   const to = toWaNumber(phone);
   const numbers = [to, phone];
-  const { data: session } = await supabase.from("whatsapp_sessions").select("step").in("wa_phone", numbers).limit(1);
-  if (session?.[0]?.step === "opted_out") return NextResponse.json({ error: "This customer replied STOP, so WhatsApp messages to them are blocked." }, { status: 403 });
+  // Both number forms may have a row; any opt-out blocks, and a failed check blocks too
+  const { data: sessions, error: optErr } = await supabase.from("whatsapp_sessions").select("step").in("wa_phone", numbers);
+  if (optErr) return NextResponse.json({ error: "Couldn't check whether this customer opted out. Try again." }, { status: 503 });
+  if (sessions?.some((s) => s.step === "opted_out")) return NextResponse.json({ error: "This customer replied STOP, so WhatsApp messages to them are blocked." }, { status: 403 });
 
   if (body.action === "send") {
     const text = String(body.text ?? "").trim();

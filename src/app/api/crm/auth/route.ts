@@ -30,7 +30,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: "Invalid credentials" }, { status: 401 });
   }
 
-  const { data, error } = await authClient().auth.signInWithPassword({ email, password });
+  const client = authClient();
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
   if (error || !data.session) {
     return NextResponse.json({ success: false, error: "Invalid credentials" }, { status: 401 });
   }
@@ -38,7 +39,9 @@ export async function POST(req: NextRequest) {
   // app_metadata only: user_metadata is user-editable, so it cannot grant access.
   const portalRole = data.user?.app_metadata?.portal_role;
   if (portalRole !== "crm" && portalRole !== "admin") {
-    return NextResponse.json({ success: false, error: "Access denied for this portal" }, { status: 403 });
+    // Same answer as a wrong password, so it doesn't confirm the password; end the session it opened
+    await client.auth.signOut({ scope: "local" }).catch(() => {});
+    return NextResponse.json({ success: false, error: "Invalid credentials" }, { status: 401 });
   }
 
   const res = NextResponse.json({ success: true });

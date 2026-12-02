@@ -50,3 +50,12 @@ test("writes from another site are refused", () => {
   assert.equal(crossSiteWrite(req("POST", { origin: "https://crm.cradlewell.com", "content-type": "text/plain" })), true);
   assert.equal(crossSiteWrite(req("GET", { origin: "https://evil.example" })), false);
 });
+
+test("an old /crm address redirects on the same host, never to another site", async () => {
+  const { withoutCrmPrefix } = await import("../src/lib/crm-host.ts");
+  const go = (p) => withoutCrmPrefix(new URL("https://crm.cradlewell.com" + p)).href;
+  assert.equal(go("/crm"), "https://crm.cradlewell.com/");
+  assert.equal(go("/crm/login?next=1"), "https://crm.cradlewell.com/login?next=1");
+  assert.equal(go("/crm//evil.example/login"), "https://crm.cradlewell.com/evil.example/login");
+  assert.equal(go("/crm/%5C%5Cevil.example"), "https://crm.cradlewell.com/%5C%5Cevil.example");
+});
