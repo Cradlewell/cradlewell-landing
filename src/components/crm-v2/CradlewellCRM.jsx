@@ -5741,7 +5741,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
           <PrimaryButton onClick={onTemplate} className="inline-flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" /> Send a template</PrimaryButton>
         </div>
       ) : (
-        <div className="relative rounded-xl border border-transparent bg-white focus-within:border-[#00a884]/40 transition-colors duration-150">
+        <div className="relative rounded-xl border border-transparent bg-white focus-within:border-[#00a884] transition-colors duration-150">
           {slash && quick.length > 0 && (
             <div className="absolute left-2 bottom-full mb-2 w-72 rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
               <MenuHeading>Quick replies</MenuHeading>
@@ -5770,7 +5770,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
                 if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
               }}
               placeholder="Reply on WhatsApp… type / for quick replies"
-              className="flex-1 resize-none bg-transparent text-body leading-relaxed outline-none placeholder:text-ink-placeholder"
+              className="flex-1 resize-none bg-transparent text-body leading-relaxed outline-none focus-visible:outline-none placeholder:text-ink-placeholder"
             />
             <button onClick={onTemplate} title="Send an approved template" aria-label="Send an approved template" className="h-8 w-8 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink">
               <FileText className="h-4 w-4" />
