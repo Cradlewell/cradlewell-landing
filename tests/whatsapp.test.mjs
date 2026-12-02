@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
   parseWebhook, signatureValid, windowOpen, isOptOut, isOptIn, last10, toWaNumber,
-  summarizeTemplate, fillTemplate, templateComponents, linkValue, formAnswers, WINDOW_MS,
+  summarizeTemplate, fillTemplate, templateComponents, linkValue, formAnswers, babyStageFromText, WINDOW_MS,
 } from "../src/lib/whatsapp-core.ts";
 
 const hook = (value, field = "messages") => ({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field, value }] }] });
@@ -135,4 +135,35 @@ test("form replies keep their answers, in plain words", () => {
   // Unreadable answers fall back to the old wording
   assert.equal(formAnswers("not json"), "Submitted a form");
   assert.equal(formAnswers(undefined), "Submitted a form");
+});
+
+test("messages the CRM can't fully show still say what they are", () => {
+  const one = (m) => parseWebhook(hook({ messages: [{ from: "919800000001", id: "wamid.X" + m.type, timestamp: "1764590000", ...m }] })).messages[0].text;
+  assert.match(one({ type: "unsupported", errors: [{ code: 131051, title: "Message type unknown", error_data: { details: "Message type is currently not supported." } }] }), /poll, view-once photo.*WhatsApp says: Message type is currently not supported/);
+  assert.equal(one({ type: "order", order: { product_items: [{ quantity: "2" }, { quantity: 1 }] } }), "🛒 Placed an order (3 items)");
+  assert.equal(one({ type: "system", system: { body: "User A changed from 91 98000 00001 to 91 98000 00002" } }), "ℹ️ User A changed from 91 98000 00001 to 91 98000 00002");
+  assert.match(one({ type: "something_new" }), /type "something_new"/);
+});
+
+test("care stage from what the customer wrote: born, expecting, or not said", () => {
+  const born = [
+    "Hi, my baby was born on 20th Nov and we need a night nurse from next week. We live in Whitefield and my mother is also with us but she is old",
+    "Hello, I delivered last week through c-section, looking for japa maid",
+    "My daughter is 2 weeks old",
+    "We just had our baby, need help with feeding",
+    "baby is home now since yesterday",
+    "Submitted a form\nBaby stage: Baby at home\nBaby age: Month 1",
+    "She was born early, her due date was 20 Dec",
+  ];
+  for (const t of born) assert.equal(babyStageFromText(t), "B", t);
+  const expecting = [
+    "I'm 7 months pregnant and need a nanny after the baby is born",
+    "Due date is 15 January, want to book care",
+    "I am expecting twins, in my third trimester",
+    "The baby is not born yet, planning ahead",
+    "Looking for help after my delivery, it's in March",
+  ];
+  for (const t of expecting) assert.notEqual(babyStageFromText(t), "B", t);
+  for (const t of expecting.slice(0, 4)) assert.equal(babyStageFromText(t), "P", t);
+  for (const t of ["Hi", "What is the price?", "Please call me", "Month 4", ""]) assert.equal(babyStageFromText(t), null, t);
 });

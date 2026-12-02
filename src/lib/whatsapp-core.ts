@@ -62,6 +62,37 @@ export interface StatusUpdate {
 
 const caption = (label: string, c?: string) => (c && c.trim() ? `${label} · ${c.trim()}` : label);
 
+// Whether a customer's message says the baby is already born ("B") or they're
+// still expecting ("P"); null when it doesn't say. Talk about a future birth
+// ("will be born", "not born yet", "before the baby is born") counts as expecting.
+const FUTURE_BIRTH = /\b(will be born|is not born|isn'?t born|not (yet )?born|yet to (be born|deliver)|(before|when|once|after) (the |my |our )?baby('?s)? (is |gets )?(born|arrives?|comes?)|due (date|on|in|next|this)|edd)\b/i;
+const BORN = new RegExp(
+  [
+    String.raw`\b(baby|son|daughter|she|he|boy|girl|twins?) (is|was|were) (born|delivered)`,
+    String.raw`\b(was|were|got) born\b`,
+    String.raw`\bborn (on|last|yesterday|today|this|in the|at)\b`,
+    String.raw`\b(i|we|wife|she) (have |has )?(delivered|gave birth)\b`,
+    String.raw`\bgot delivered\b`,
+    String.raw`\bgave birth\b`,
+    String.raw`\bjust had (a|my|our|the) (baby|boy|girl|son|daughter|twins)\b`,
+    String.raw`\bbaby (is|came|has come|at) home\b`,
+    String.raw`\b(new ?born|baby) (is|of) (\d+|one|two|three|four|five|six|seven|eight|nine|ten)[\s-]*(days?|weeks?|months?)\b`,
+    String.raw`\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)[\s-]*(days?|weeks?|months?)[\s-]*old\b`,
+    String.raw`\bbaby stage: (baby )?(at home|born)\b`,
+  ].join("|"),
+  "i"
+);
+const EXPECTING = /\b(pregnan\w*|expecting|trimester|weeks? pregnant|months? pregnant|still expecting|baby stage: expecting)\b/i;
+export function babyStageFromText(text: string | null | undefined): "B" | "P" | null {
+  const t = String(text ?? "");
+  if (!t.trim()) return null;
+  const born = BORN.test(t);
+  if (FUTURE_BIRTH.test(t) && !/\b(was|were|got) born\b|\bgave birth\b|\bdelivered (on|last|yesterday|today)\b/i.test(t)) return "P";
+  if (born) return "B";
+  if (EXPECTING.test(t)) return "P";
+  return null;
+}
+
 // A WhatsApp Flow form reply, as readable lines: "Submitted a form" then one
 // "Field: answer" per line. Meta sends the answers as a JSON string keyed by the
 // form's field names (e.g. "screen_0_Baby_stage_0") with option ids as values
@@ -123,8 +154,22 @@ export function messageText(m: Json): { text: string; wantsReply: boolean } {
       return { text: "Shared a contact", wantsReply: true };
     case "reaction":
       return { text: m.reaction?.emoji ? `Reacted ${m.reaction.emoji}` : "Removed a reaction", wantsReply: false };
+    case "order": {
+      const items = m.order?.product_items ?? [];
+      const count = items.reduce((n: number, it: Json) => n + (Number(it.quantity) || 1), 0);
+      return { text: `🛒 Placed an order${count ? ` (${count} item${count === 1 ? "" : "s"})` : ""}${m.order?.text ? ` · ${m.order.text}` : ""}`, wantsReply: true };
+    }
+    case "system":
+      return { text: `ℹ️ ${m.system?.body || "WhatsApp system notice"}`, wantsReply: false };
+    case "request_welcome":
+      return { text: "Opened a chat with the business", wantsReply: true };
+    case "unsupported": {
+      // Meta itself doesn't pass these on: polls, view-once media, edited or deleted messages, etc.
+      const why = m.errors?.[0]?.error_data?.details || m.errors?.[0]?.title;
+      return { text: `Sent something WhatsApp doesn't share with the CRM (e.g. a poll, view-once photo, or an edited or deleted message)${why ? `. WhatsApp says: ${why}` : ""}. Open WhatsApp on the business phone to see it.`, wantsReply: true };
+    }
     default:
-      return { text: "Message type not supported in the CRM, open WhatsApp to see it", wantsReply: true };
+      return { text: `Sent a message of type "${String(m?.type ?? "unknown")}" that the CRM can't show yet. Open WhatsApp on the business phone to see it.`, wantsReply: true };
   }
 }
 
