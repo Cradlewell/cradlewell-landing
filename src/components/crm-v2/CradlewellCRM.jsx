@@ -805,7 +805,7 @@ function SummaryCard({ label, icon: Icon, onClick, ariaLabel, children }) {
   );
 }
 
-function ActionRow({ row, now, selected, called, onSelect, onOpenLead, onCall, onWhatsApp, onRecord, onSnooze, onSchedule, onRecordConsult }) {
+function ActionRow({ row, now, selected, called, onSelect, onOpenLead, onWhatsApp, onRecord, onSnooze, onSchedule, onRecordConsult }) {
   const Icon = KIND_ICON[row.kind] || Phone;
   const late = row.overdueBy > 0;
   const ref = useRef(null);
@@ -861,10 +861,7 @@ function ActionRow({ row, now, selected, called, onSelect, onOpenLead, onCall, o
       </div>
       <div className="flex flex-wrap items-center gap-1.5 pl-10 sm:pl-0 sm:justify-end sm:self-center" onClick={(e) => e.stopPropagation()}>
         {row.phone && row.kind !== "schedule" && (
-          <>
-            <button type="button" onClick={onWhatsApp} className={mdBtn()} aria-label={`WhatsApp ${row.name}`}><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</button>
-            <button type="button" onClick={onCall} className={mdBtn()} aria-label={`Call ${row.name}`}><Phone className="h-3.5 w-3.5" /> Call</button>
-          </>
+          <button type="button" onClick={onWhatsApp} className={mdBtn()} aria-label={`WhatsApp ${row.name}`}><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</button>
         )}
         {row.kind === "schedule" && <button type="button" onClick={onOpenLead} className={mdBtn()}>Review lead</button>}
         {canSnooze && <button type="button" onClick={onSnooze} className={mdBtn("ghost")} aria-label={`Snooze ${row.name}`}><AlarmClock className="h-3.5 w-3.5" /> Snooze</button>}
@@ -934,7 +931,6 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
       return { ...t, [lead.id]: [...events.filter((e) => !have.has(e.id)), ...cur] };
     });
 
-  const call = (row) => { openCall(row.phone); setCalled((s) => new Set(s).add(row.id)); };
   const whatsapp = (row) => { openWhatsApp(row.phone); setCalled((s) => new Set(s).add(row.id)); };
 
   const submitAction = async (row, { outcome, note, next, payment, ids, closing }) => {
@@ -983,7 +979,7 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
     return { ok: true };
   };
 
-  // Keyboard: J/K move, Enter opens the lead, C call, W WhatsApp, E record outcome, S snooze
+  // Keyboard: J/K move, Enter opens the lead, W WhatsApp, E record outcome, S snooze
   useEffect(() => {
     const onKey = (e) => {
       if (dialog || paymentsOpen || isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1000,7 +996,6 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
       const row = visible[idx];
       if (!row) return;
       if (e.key === "Enter") onOpenLead(row.leadId);
-      else if (key === "c" && row.phone) call(row);
       else if (key === "w" && row.phone) whatsapp(row);
       else if (key === "e") row.kind === "consultOutcome" ? onOpenConsult(row.consultId, "outcome") : setDialog({ type: row.kind === "schedule" ? "schedule" : "outcome", row });
       else if (key === "s" && row.taskId) setDialog({ type: "snooze", row });
@@ -1139,7 +1134,6 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
                             called={called.has(row.id)}
                             onSelect={setSelectedId}
                             onOpenLead={() => onOpenLead(row.leadId)}
-                            onCall={() => call(row)}
                             onWhatsApp={() => whatsapp(row)}
                             onRecord={() => setDialog({ type: "outcome", row })}
                             onSchedule={() => setDialog({ type: "schedule", row })}
@@ -1192,10 +1186,8 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 sm:justify-end sm:self-center">
-                    {(c.status === "upcoming" || c.status === "live") && c.phone && (
-                      c.mode === "video"
-                        ? <button type="button" onClick={() => openWhatsApp(c.phone)} className={mdBtn()} aria-label={`Join meeting with ${c.name} on WhatsApp`}><Video className="h-3.5 w-3.5" /> Join meeting</button>
-                        : <button type="button" onClick={() => openCall(c.phone)} className={mdBtn()} aria-label={`Call ${c.name}`}><Phone className="h-3.5 w-3.5" /> Call</button>
+                    {(c.status === "upcoming" || c.status === "live") && c.phone && c.mode === "video" && (
+                      <button type="button" onClick={() => openWhatsApp(c.phone)} className={mdBtn()} aria-label={`Join meeting with ${c.name} on WhatsApp`}><Video className="h-3.5 w-3.5" /> Join meeting</button>
                     )}
                     <button type="button" onClick={() => onOpenLead(c.leadId)} className={mdBtn()}>Open lead</button>
                     {(c.status === "upcoming" || c.status === "live" || c.status === "needsOutcome") && (
@@ -1226,7 +1218,6 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
                   <button type="button" onClick={() => onOpenLead(lead.id)} className="font-medium text-ink hover:underline underline-offset-2 decoration-line-heavy">{lead.name}</button>
                   <div className="text-small text-ink-4">Care ends in {plan.left} day{plan.left === 1 ? "" : "s"}{lead.careEnd ? ` · ${fmtIstDay(lead.careEnd, now)}` : ""} · ask about extending</div>
                 </div>
-                {lead.phone && <button type="button" onClick={() => openCall(lead.phone)} className={mdBtn()}><Phone className="h-3.5 w-3.5" /> Call</button>}
                 <button type="button" onClick={() => onOpenLead(lead.id)} className={mdBtn()}>Open</button>
               </li>
             ))}
