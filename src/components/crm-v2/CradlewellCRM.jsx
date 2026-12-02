@@ -5373,8 +5373,17 @@ function MessageBody({ m }) {
   return <span className="whitespace-pre-line">{m.text}</span>;
 }
 
-// WhatsApp's look for the inbox chat: beige wallpaper with a faint dot pattern, white date chips
-const WA_WALLPAPER = { backgroundImage: "radial-gradient(rgba(84,101,111,0.08) 1px, transparent 1px)", backgroundSize: "16px 16px" };
+// WhatsApp's look for the inbox chat: beige wallpaper with faint line drawings
+// (heart, moon, star, cloud, rattle), white date chips
+const WA_DOODLES = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" fill="none" stroke="#cfc6b8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" opacity="0.55">
+<path d="M28 34c-4-6-14-3-11 5 2 5 11 11 11 11s9-6 11-11c3-8-7-11-11-5z"/>
+<path d="M118 20a12 12 0 1 0 12 16 9 9 0 1 1-12-16z"/>
+<path d="M40 104l3.5 7.5 8 1-6 5.5 1.5 8-7-4-7 4 1.5-8-6-5.5 8-1z"/>
+<path d="M98 86a7 7 0 0 1 13-3 6 6 0 0 1 5 10H99a5 5 0 0 1-1-7z"/>
+<circle cx="128" cy="132" r="6"/><path d="M123 137l-9 9"/>
+<circle cx="76" cy="40" r="1.5"/><circle cx="14" cy="150" r="1.5"/><circle cx="150" cy="70" r="1.5"/>
+</svg>`;
+const WA_WALLPAPER = { backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(WA_DOODLES)}")`, backgroundSize: "160px 160px" };
 function WaDay({ label }) {
   return (
     <div className="my-3 flex justify-center">
