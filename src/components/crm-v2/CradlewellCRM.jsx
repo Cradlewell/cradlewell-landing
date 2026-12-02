@@ -5898,22 +5898,6 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
     }
   };
 
-  const resolve = () => {
-    if (!lead) return;
-    const before = { inboxResolvedAt: lead.inboxResolvedAt || null, needsReply: lead.needsReply };
-    const idx = list.findIndex((c) => c.id === chat.id);
-    const next = list[idx + 1] || list[idx - 1];
-    updateLead(lead.id, { inboxResolvedAt: new Date(), needsReply: false });
-    setSelectedId(next?.id || null);
-    const id = lead.id;
-    const back = chat.id;
-    showToast("Conversation resolved", () => {
-      updateLead(id, before);
-      setSelectedId(back);
-      dismissToast();
-    });
-  };
-
   // A number with messages but no lead (its lead was deleted): add it properly
   const createLead = () => {
     const t = Date.now();
@@ -6010,16 +5994,13 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
       <div className={`flex-1 min-w-0 flex-col ${mobileShowChat ? "flex" : "hidden md:flex"}`}>
         {chat ? (
           <>
-            <div className="h-14 shrink-0 px-4 md:px-6 flex items-center gap-3 border-b border-line bg-[#f0f2f5]">
-              <button onClick={() => setMobileShowChat(false)} className="md:hidden h-8 w-8 -ml-1 rounded-md flex items-center justify-center hover:bg-surface-hover" aria-label="Back"><ArrowLeft className="h-4 w-4" /></button>
-              <Avatar name={name} />
+            <div className="h-[60px] shrink-0 px-4 flex items-center gap-3 bg-[#f0f2f5]">
+              <button onClick={() => setMobileShowChat(false)} className="md:hidden h-8 w-8 -ml-1 rounded-full flex items-center justify-center text-[#54656f] hover:bg-black/5" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
+              <span className="h-10 w-10 shrink-0 rounded-full bg-[#dfe5e7] text-[#54656f] flex items-center justify-center text-small font-medium tracking-wide">{initials(name)}</span>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-body-lg font-medium">{name}</div>
-                <div className="text-small text-ink-4 tabular-nums truncate">{careLine}</div>
+                <div className="truncate text-body-lg text-[#111b21]">{name}</div>
+                <div className="text-small text-[#667781] tabular-nums truncate">{careLine}</div>
               </div>
-              <a href={`tel:+91${chat.phone}`} className="h-8 w-8 rounded-md border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle hover:text-ink" aria-label={`Call ${name}`} title="Call">
-                <Phone className="h-3.5 w-3.5" />
-              </a>
             </div>
 
             <ChatThread chat={chat} lead={lead} name={name} now={now} scrollKey={chat.messages.length} />
@@ -6037,11 +6018,6 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
                 onSend={send}
                 onTemplate={() => setTplOpen(true)}
               />
-              <div className="px-5 md:px-8 pb-3 -mt-1 flex items-center justify-end">
-                <button onClick={resolve} disabled={chat.status === "resolved" || !lead} className="inline-flex items-center gap-1.5 text-small text-ink-3 hover:text-emerald-700 disabled:opacity-35">
-                  <CircleCheck className="h-3.5 w-3.5" /> {chat.status === "resolved" ? "Resolved" : "Mark resolved"}
-                </button>
-              </div>
             </div>
           </>
         ) : (
