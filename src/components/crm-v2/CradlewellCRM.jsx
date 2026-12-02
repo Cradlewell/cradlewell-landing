@@ -5798,7 +5798,6 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
     setSelectedId((id) => (chats.some((c) => c.id === id) ? id : latestChatId(chats)));
   }, [resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [query, setQuery] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
   const [selectedId, setSelectedId] = useState(() => latestChatId(chats));
   // Opened before the messages finished loading: open the newest chat once they arrive
   const autoPicked = useRef(chats.length > 0);
@@ -5940,20 +5939,14 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
   return (
     <div className="flex h-[calc(100dvh-48px)] md:h-[100dvh]">
       {/* ---------- Pane 1: list ---------- */}
-      <div className={`w-full md:w-[300px] shrink-0 flex-col border-r border-line bg-white ${mobileShowChat ? "hidden md:flex" : "flex"}`}>
-        <div className="h-14 shrink-0 px-4 flex items-center gap-2">
-          {searchOpen ? (
-            <label className="flex-1 h-8 inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-white px-2 text-body">
-              <Search className="h-3.5 w-3.5 text-ink-4" />
-              <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); setSearchOpen(false); } }} placeholder="Name, phone or ID" className="flex-1 min-w-0 bg-transparent outline-none placeholder:text-ink-placeholder" />
-              <button onClick={() => { setQuery(""); setSearchOpen(false); }} className="text-ink-4 hover:text-ink" aria-label="Close search"><X className="h-3 w-3" /></button>
-            </label>
-          ) : (
-            <>
-              <h1 className="flex-1 text-title-sm font-semibold tracking-[-0.01em]">Inbox</h1>
-              <button onClick={() => setSearchOpen(true)} className="h-8 w-8 rounded-md flex items-center justify-center text-ink-3 hover:bg-surface-active hover:text-ink" aria-label="Search chats"><Search className="h-4 w-4" /></button>
-            </>
-          )}
+      <div className={`w-full md:w-[340px] shrink-0 flex-col border-r border-line bg-white ${mobileShowChat ? "hidden md:flex" : "flex"}`}>
+        <div className="shrink-0 px-3 pt-3 pb-2">
+          <h1 className="px-1 text-title-sm font-semibold tracking-[-0.01em] text-[#111b21]">Inbox</h1>
+          <label className="mt-2.5 h-9 flex items-center gap-2.5 rounded-lg bg-[#f0f2f5] px-3 text-body">
+            <Search className="h-4 w-4 shrink-0 text-[#54656f]" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); } }} placeholder="Search name, phone or ID" aria-label="Search chats" className="flex-1 min-w-0 bg-transparent text-[#111b21] outline-none focus-visible:outline-none placeholder:text-[#667781]" />
+            {query && <button onClick={() => setQuery("")} className="text-[#54656f] hover:text-[#111b21]" aria-label="Clear search"><X className="h-3.5 w-3.5" /></button>}
+          </label>
         </div>
         {wa.error && (
           <div role="alert" className="mx-2.5 mb-2 rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-small text-red-800">
@@ -5975,7 +5968,7 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
           ))}
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-2 pb-2">
+        <div className="flex-1 min-h-0 overflow-y-auto pb-2">
           {!wa.loaded && !wa.error && <div className="px-3 py-10 text-center text-small text-ink-4">Loading conversations…</div>}
           {list.slice(0, listLimit).map((c) => {
             const nm = chatName(c, leads);
@@ -5985,27 +5978,29 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
             const right = waiting ? (
               <span className={`tabular-nums ${waitTone(now - c.waitingSince)}`}>{shortAgo(now - c.waitingSince)}</span>
             ) : (
-              <span className="tabular-nums text-ink-4">{last ? shortAgo(now - last.at) : ""}</span>
+              <span className={`tabular-nums ${c.unread ? "text-[#1fa855] font-medium" : "text-[#667781]"}`}>{last ? shortAgo(now - last.at) : ""}</span>
             );
             return (
-              <button key={c.id} onClick={() => select(c.id)} className={`relative w-full text-left rounded-lg px-2.5 py-2.5 mb-0.5 flex gap-2.5 transition-colors duration-150 ${sel ? "bg-[#f0f2f5]" : "hover:bg-[#f5f6f6]"}`}>
-                {c.unread && <span className="absolute left-0.5 top-[18px] h-1.5 w-1.5 rounded-full bg-[#25d366]" />}
-                <Avatar name={nm} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-2">
-                    <span className="flex-1 truncate text-body font-medium text-ink">{nm}</span>
+              <button key={c.id} onClick={() => select(c.id)} className={`w-full text-left pl-3 flex items-center gap-3 transition-colors duration-150 ${sel ? "bg-[#f0f2f5]" : "hover:bg-[#f5f6f6]"}`}>
+                <span className="h-12 w-12 shrink-0 rounded-full bg-[#dfe5e7] text-[#54656f] flex items-center justify-center text-body font-medium tracking-wide">{initials(nm)}</span>
+                <span className="min-w-0 flex-1 py-3 pr-3 border-b border-[#e9edef]">
+                  <span className="flex items-baseline gap-2">
+                    <span className="flex-1 truncate text-body-lg text-[#111b21]">{nm}</span>
                     <span className="text-caption">{right}</span>
                   </span>
-                  <span className={`mt-0.5 block truncate text-small ${c.unread ? "text-ink font-medium" : "text-ink-4"}`}>
-                    {last?.from === "agent" ? "You: " : ""}
-                    {last?.text}
+                  <span className="mt-0.5 flex items-center gap-2">
+                    <span className={`flex-1 truncate text-body ${c.unread ? "text-[#111b21] font-medium" : "text-[#667781]"}`}>
+                      {last?.from === "agent" ? "You: " : ""}
+                      {last?.text}
+                    </span>
+                    {c.unread && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#25d366]" aria-label="Unread" />}
                   </span>
                 </span>
               </button>
             );
           })}
           {list.length > listLimit && (
-            <button onClick={() => setListLimit((n) => n + 100)} className="w-full h-9 rounded-md text-small text-ink-3 hover:bg-surface-active">Show {Math.min(100, list.length - listLimit)} more of {list.length - listLimit}</button>
+            <button onClick={() => setListLimit((n) => n + 100)} className="mt-1 w-full h-9 rounded-md text-small text-ink-3 hover:bg-surface-active">Show {Math.min(100, list.length - listLimit)} more of {list.length - listLimit}</button>
           )}
           {wa.loaded && list.length === 0 && <div className="px-3 py-10 text-center text-small text-ink-4">{q ? "No chats match" : filter === "unread" ? "All caught up" : "No chats here"}</div>}
         </div>
