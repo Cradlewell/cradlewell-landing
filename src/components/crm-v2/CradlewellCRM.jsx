@@ -5332,7 +5332,7 @@ function Ticks({ state }) {
   if (state === "sending") return <Clock className="inline h-3 w-3 text-ink-4" aria-label="Sending" />;
   if (state === "failed") return <AlertCircle className="inline h-3 w-3 text-red-600" aria-label="Not delivered" />;
   if (state === "sent") return <Check className="inline h-3 w-3 text-ink-4" />;
-  return <CheckCheck className={`inline h-3 w-3 ${state === "read" ? "text-sky-500" : "text-ink-4"}`} />;
+  return <CheckCheck className={`inline h-3 w-3 ${state === "read" ? "text-[#53bdeb]" : "text-ink-4"}`} />;
 }
 
 function MessageBody({ m }) {
@@ -5373,6 +5373,16 @@ function MessageBody({ m }) {
   return <span className="whitespace-pre-line">{m.text}</span>;
 }
 
+// WhatsApp's look for the inbox chat: beige wallpaper with a faint dot pattern, white date chips
+const WA_WALLPAPER = { backgroundImage: "radial-gradient(rgba(84,101,111,0.08) 1px, transparent 1px)", backgroundSize: "16px 16px" };
+function WaDay({ label }) {
+  return (
+    <div className="my-3 flex justify-center">
+      <span className="rounded-md bg-white px-3 py-1 text-caption text-[#54656f] shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">{label}</span>
+    </div>
+  );
+}
+
 function ChatThread({ chat, lead, name, now, scrollKey }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -5381,7 +5391,7 @@ function ChatThread({ chat, lead, name, now, scrollKey }) {
   let lastDay = null;
   let lastSender = null;
   return (
-    <div ref={ref} className="flex-1 min-h-0 overflow-y-auto bg-surface-subtle">
+    <div ref={ref} className="flex-1 min-h-0 overflow-y-auto bg-[#efeae2]" style={WA_WALLPAPER}>
       <div className="mx-auto max-w-[760px] px-5 md:px-8 py-5">
         {chat.messages.map((m) => {
           const day = dayLabel(m.at, now);
@@ -5392,9 +5402,9 @@ function ChatThread({ chat, lead, name, now, scrollKey }) {
             const Icon = { missed: PhoneMissed, call: PhoneCall, stage: ArrowRightLeft, resolved: CircleCheck }[m.icon] || Clock;
             return (
               <React.Fragment key={m.id}>
-                {showDay && <DaySep label={day} />}
+                {showDay && <WaDay label={day} />}
                 <div className="flex justify-center py-1.5">
-                  <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption tabular-nums ${m.icon === "missed" ? "border-red-100 bg-red-50/60 text-red-700" : "border-line bg-white text-ink-3"}`}>
+                  <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption tabular-nums ${m.icon === "missed" ? "border-red-100 bg-red-50/60 text-red-700" : "border-transparent bg-white text-[#54656f] shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]"}`}>
                     <Icon className="h-3 w-3" />
                     {m.text}
                     <span className="opacity-60">· {fmtTime(m.at)}</span>
@@ -5407,18 +5417,18 @@ function ChatThread({ chat, lead, name, now, scrollKey }) {
           const sender = m.from === "lead" ? firstName({ name }) : "You";
           const showSender = sender !== lastSender || showDay;
           lastSender = sender;
-          const tone = !mine ? "bg-surface-active text-ink rounded-bl-md" : "bg-[#DCF3E3] text-[#173A26] rounded-br-md";
+          const tone = !mine ? "bg-white text-[#111b21] rounded-tl-sm" : "bg-[#d9fdd3] text-[#111b21] rounded-tr-sm";
           return (
             <React.Fragment key={m.id}>
-              {showDay && <DaySep label={day} />}
+              {showDay && <WaDay label={day} />}
               <div className={`flex ${mine ? "justify-end" : "justify-start"} ${showSender ? "mt-3" : "mt-1"}`}>
                 <div className="max-w-[76%]">
                   {showSender && mine && (
                     <div className="mb-1 text-right text-caption text-ink-4">{sender}</div>
                   )}
-                  <div className={`rounded-2xl px-3.5 py-2 text-body leading-relaxed whitespace-pre-line break-words ${tone}`}>
+                  <div className={`rounded-lg px-3 py-1.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] text-body leading-relaxed whitespace-pre-line break-words ${tone}`}>
                     <MessageBody m={m} />
-                    <div className="mt-0.5 flex items-center justify-end gap-1 text-micro text-ink-3 tabular-nums">
+                    <div className="mt-0.5 flex items-center justify-end gap-1 text-micro text-[#667781] tabular-nums">
                       {fmtTime(m.at)}
                       {mine && <Ticks state={m.ticks} />}
                     </div>
@@ -5720,7 +5730,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
   else if (!canSend) notice = blockedReason || "Sending isn't available right now.";
   const closed = !chat.optedOut && canSend && !chat.windowOpen;
   return (
-    <div className="border-t border-line bg-white px-4 md:px-8 py-3">
+    <div className="bg-[#f0f2f5] px-4 md:px-8 py-3">
       {notice ? (
         <div role="status" className="rounded-lg border border-line bg-surface-subtle px-3 py-2.5 text-body text-ink-3">{notice}</div>
       ) : closed ? (
@@ -5731,7 +5741,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
           <PrimaryButton onClick={onTemplate} className="inline-flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" /> Send a template</PrimaryButton>
         </div>
       ) : (
-        <div className="relative rounded-xl border border-line-control focus-within:border-line-heavy transition-colors duration-150">
+        <div className="relative rounded-xl border border-transparent bg-white focus-within:border-[#00a884]/40 transition-colors duration-150">
           {slash && quick.length > 0 && (
             <div className="absolute left-2 bottom-full mb-2 w-72 rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
               <MenuHeading>Quick replies</MenuHeading>
@@ -5765,7 +5775,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
             <button onClick={onTemplate} title="Send an approved template" aria-label="Send an approved template" className="h-8 w-8 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink">
               <FileText className="h-4 w-4" />
             </button>
-            <button onClick={submit} disabled={!text.trim() || slash || sending} className="h-8 shrink-0 rounded-md px-3 text-small font-medium flex items-center gap-1.5 bg-ink text-white hover:bg-black transition-colors duration-150 disabled:opacity-35">
+            <button onClick={submit} disabled={!text.trim() || slash || sending} className="h-8 shrink-0 rounded-md px-3 text-small font-medium flex items-center gap-1.5 bg-[#00a884] text-white hover:bg-[#008f72] transition-colors duration-150 disabled:opacity-35">
               <Send className="h-3.5 w-3.5" /> {sending ? "Sending…" : "Send"}
             </button>
           </div>
@@ -5930,7 +5940,7 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
   return (
     <div className="flex h-[calc(100dvh-48px)] md:h-[100dvh]">
       {/* ---------- Pane 1: list ---------- */}
-      <div className={`w-full md:w-[300px] shrink-0 flex-col border-r border-line bg-surface-subtle ${mobileShowChat ? "hidden md:flex" : "flex"}`}>
+      <div className={`w-full md:w-[300px] shrink-0 flex-col border-r border-line bg-white ${mobileShowChat ? "hidden md:flex" : "flex"}`}>
         <div className="h-14 shrink-0 px-4 flex items-center gap-2">
           {searchOpen ? (
             <label className="flex-1 h-8 inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-white px-2 text-body">
@@ -5956,11 +5966,11 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
             No customer message for {Math.floor(quiet / DAY)} days. If that&apos;s unexpected, check the webhook in Meta&apos;s WhatsApp settings.
           </div>
         )}
-        <div className="px-2.5 pb-2 flex gap-0 overflow-x-auto [scrollbar-width:none]">
+        <div className="px-2.5 pb-2 flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
           {INBOX_FILTERS.map((f) => (
-            <button key={f.id} onClick={() => { setFilter(f.id); setListLimit(60); }} className={`h-7 shrink-0 rounded-full px-[7px] text-small inline-flex items-center gap-1 transition-colors duration-150 ${filter === f.id ? "bg-ink text-white" : "text-ink-3 hover:bg-surface-active hover:text-ink"}`}>
+            <button key={f.id} onClick={() => { setFilter(f.id); setListLimit(60); }} className={`h-7 shrink-0 rounded-full px-2.5 text-small inline-flex items-center gap-1 transition-colors duration-150 ${filter === f.id ? "bg-[#d9fdd3] text-[#008069] font-medium" : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"}`}>
               {f.label}
-              {f.id === "unread" && <span className={`tabular-nums ${filter === f.id ? "text-white/70" : "text-ink-4"}`}>{counts[f.id]}</span>}
+              {f.id === "unread" && <span className={`tabular-nums ${filter === f.id ? "text-[#008069]/70" : "text-[#667781]"}`}>{counts[f.id]}</span>}
             </button>
           ))}
         </div>
@@ -5978,8 +5988,8 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
               <span className="tabular-nums text-ink-4">{last ? shortAgo(now - last.at) : ""}</span>
             );
             return (
-              <button key={c.id} onClick={() => select(c.id)} className={`relative w-full text-left rounded-lg px-2.5 py-2.5 mb-0.5 flex gap-2.5 transition-colors duration-150 ${sel ? "bg-white shadow-ring-line" : "hover:bg-surface-active"}`}>
-                {c.unread && <span className="absolute left-0.5 top-[18px] h-1.5 w-1.5 rounded-full" style={{ backgroundColor: ACCENT }} />}
+              <button key={c.id} onClick={() => select(c.id)} className={`relative w-full text-left rounded-lg px-2.5 py-2.5 mb-0.5 flex gap-2.5 transition-colors duration-150 ${sel ? "bg-[#f0f2f5]" : "hover:bg-[#f5f6f6]"}`}>
+                {c.unread && <span className="absolute left-0.5 top-[18px] h-1.5 w-1.5 rounded-full bg-[#25d366]" />}
                 <Avatar name={nm} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2">
@@ -6005,7 +6015,7 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
       <div className={`flex-1 min-w-0 flex-col ${mobileShowChat ? "flex" : "hidden md:flex"}`}>
         {chat ? (
           <>
-            <div className="h-14 shrink-0 px-4 md:px-6 flex items-center gap-3 border-b border-line">
+            <div className="h-14 shrink-0 px-4 md:px-6 flex items-center gap-3 border-b border-line bg-[#f0f2f5]">
               <button onClick={() => setMobileShowChat(false)} className="md:hidden h-8 w-8 -ml-1 rounded-md flex items-center justify-center hover:bg-surface-hover" aria-label="Back"><ArrowLeft className="h-4 w-4" /></button>
               <Avatar name={name} />
               <div className="min-w-0 flex-1">
@@ -6019,7 +6029,7 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
 
             <ChatThread chat={chat} lead={lead} name={name} now={now} scrollKey={chat.messages.length} />
 
-            <div className="shrink-0 mx-auto w-full max-w-[824px]">
+            <div className="shrink-0 w-full bg-[#f0f2f5]">
               <InboxComposer
                 key={chat.id}
                 chat={chat}
