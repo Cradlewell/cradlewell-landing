@@ -1,4 +1,7 @@
 -- Cradlewell CRM — run this once in Supabase SQL Editor
+-- Every table keeps row level security ON with no policies: only the server, using
+-- the service role key, can read or write. Never grant these tables to anon or
+-- authenticated: the anon key is public, so that would publish all customer data.
 
 CREATE TABLE IF NOT EXISTS leads (
   id TEXT PRIMARY KEY,
@@ -34,7 +37,7 @@ CREATE TABLE IF NOT EXISTS leads (
   service_days INTEGER,
   whatsapp_stage TEXT
 );
-ALTER TABLE leads DISABLE ROW LEVEL SECURITY;
+ALTER TABLE leads ENABLE ROW LEVEL SECURITY;
 -- One lead per phone number (phones are normalized to last 10 digits in app code)
 CREATE UNIQUE INDEX IF NOT EXISTS leads_phone_unique ON leads (phone);
 
@@ -48,7 +51,7 @@ CREATE TABLE IF NOT EXISTS followups (
   completed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
-ALTER TABLE followups DISABLE ROW LEVEL SECURITY;
+ALTER TABLE followups ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS quotations (
   id TEXT PRIMARY KEY,
@@ -61,7 +64,7 @@ CREATE TABLE IF NOT EXISTS quotations (
   date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   notes TEXT DEFAULT ''
 );
-ALTER TABLE quotations DISABLE ROW LEVEL SECURITY;
+ALTER TABLE quotations ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS closures (
   id TEXT PRIMARY KEY,
@@ -77,7 +80,7 @@ CREATE TABLE IF NOT EXISTS closures (
   competitor_name TEXT,
   notes TEXT
 );
-ALTER TABLE closures DISABLE ROW LEVEL SECURITY;
+ALTER TABLE closures ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS activity_logs (
   id TEXT PRIMARY KEY,
@@ -86,13 +89,7 @@ CREATE TABLE IF NOT EXISTS activity_logs (
   message TEXT NOT NULL,
   at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-ALTER TABLE activity_logs DISABLE ROW LEVEL SECURITY;
-
-GRANT ALL ON leads TO anon, authenticated;
-GRANT ALL ON followups TO anon, authenticated;
-GRANT ALL ON quotations TO anon, authenticated;
-GRANT ALL ON closures TO anon, authenticated;
-GRANT ALL ON activity_logs TO anon, authenticated;
+ALTER TABLE activity_logs ENABLE ROW LEVEL SECURITY;
 
 -- ── WhatsApp bot ─────────────────────────────────────────────────────────────
 -- WhatsApp sessions table
@@ -143,3 +140,8 @@ ALTER TABLE whatsapp_sessions ADD COLUMN IF NOT EXISTS agent_active BOOLEAN DEFA
 
 -- Message deduplication column
 ALTER TABLE whatsapp_messages ADD COLUMN IF NOT EXISTS wa_message_id TEXT UNIQUE;
+
+-- Only the server touches these (see migrations/whatsapp-rls.sql)
+ALTER TABLE whatsapp_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE whatsapp_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE whatsapp_events ENABLE ROW LEVEL SECURITY;

@@ -1,10 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
 
+// The service role key only. Every table has row level security with no policies, so
+// with the public key every read comes back empty without an error: the CRM would look
+// wiped. Failing here names the missing setting instead.
+if (!process.env.SUPABASE_SERVICE_ROLE_KEY) throw new Error("SUPABASE_SERVICE_ROLE_KEY is not set");
 export const supabase = createClient(
   (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL)!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY ??
-    process.env.SUPABASE_ANON_KEY ??
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
 // ─── Paged reads ──────────────────────────────────────────────────────────────

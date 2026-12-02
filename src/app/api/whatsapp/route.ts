@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase-server";
-import { isOptIn, isOptOut, last10, parseWebhook, signatureValid, type InboundMessage } from "@/lib/whatsapp-core";
+import { babyStageFromText, isOptIn, isOptOut, last10, parseWebhook, signatureValid, type InboundMessage } from "@/lib/whatsapp-core";
 
 /* ==========================================================================
    WhatsApp Cloud API webhook (Meta calls this; set it as the callback URL).
@@ -68,8 +68,9 @@ async function storeInbound(m: InboundMessage) {
     wa_message_id: m.waMessageId,
     created_at: m.at,
   });
-  if (error?.code === "23505") return; // already stored: Meta delivered it twice
-  if (error) throw new Error(`message insert: ${error.message}`);
+  // 23505 = already stored. Meta is retrying, often because a step below failed
+  // last time, so run them again (each is safe to repeat).
+  if (error && error.code !== "23505") throw new Error(`message insert: ${error.message}`);
 
   if (isOptOut(m.text)) await setOptOut(m.waPhone, true);
   else if (isOptIn(m.text)) await setOptOut(m.waPhone, false);
@@ -79,10 +80,15 @@ async function storeInbound(m: InboundMessage) {
 // Opt-outs live in whatsapp_sessions.step, as they did with the old bot, so
 // existing opt-outs keep working. The CRM refuses to message an opted-out number.
 async function setOptOut(waPhone: string, out: boolean) {
-  const { data } = await supabase.from("whatsapp_sessions").select("id").eq("wa_phone", waPhone).limit(1);
+  // A failure throws, so Meta retries: a STOP that isn't recorded would let the team message them.
+  const { data, error } = await supabase.from("whatsapp_sessions").select("id").eq("wa_phone", waPhone).limit(1);
+  if (error) throw new Error(`opt-out lookup: ${error.message}`);
   const step = out ? "opted_out" : "resumed";
-  if (data?.[0]) await supabase.from("whatsapp_sessions").update({ step, updated_at: new Date().toISOString() }).eq("id", data[0].id);
-  else await supabase.from("whatsapp_sessions").insert({ id: crypto.randomUUID(), wa_phone: waPhone, step, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+  const now = new Date().toISOString();
+  const { error: saveErr } = data?.[0]
+    ? await supabase.from("whatsapp_sessions").update({ step, updated_at: now }).eq("id", data[0].id)
+    : await supabase.from("whatsapp_sessions").insert({ id: crypto.randomUUID(), wa_phone: waPhone, step, created_at: now, updated_at: now });
+  if (saveErr) throw new Error(`opt-out save: ${saveErr.message}`);
 }
 
 // The message moves the lead's last interaction and asks the team for a reply.
@@ -92,15 +98,32 @@ async function touchLead(m: InboundMessage) {
   if (!phone) return;
   const { data: matches, error } = await supabase
     .from("leads")
-    .select("id, meta, name")
+    .select("id, meta, name, baby_status")
     .eq("phone", phone)
     .order("created_at", { ascending: true })
     .limit(1);
   if (error) throw new Error(`lead lookup: ${error.message}`);
-  const lead = matches?.[0] as { id: string; meta: Record<string, unknown> | null; name: string | null } | undefined;
+  const lead = matches?.[0] as { id: string; meta: Record<string, unknown> | null; name: string | null; baby_status: string | null } | undefined;
+  // "My baby was born…" / "I'm 7 months pregnant…": the care stage the message states
+  const said = babyStageFromText(m.text);
   if (lead) {
     const patch: Record<string, unknown> = { last_activity_at: m.at };
-    if (m.wantsReply) patch.meta = { ...(lead.meta ?? {}), needsReply: true };
+    // Only the meta keys to set; merged in the database so a CRM edit saved at the same moment isn't overwritten
+    const metaSet: Record<string, unknown> = {};
+    if (m.wantsReply) metaSet.needsReply = true;
+    // The CRM keeps the care stage in meta.careKind, falling back to baby_status
+    const bs = String(lead.baby_status ?? "").toLowerCase();
+    const current = lead.meta?.careKind ?? (/born/.test(bs) ? "B" : /expect|due/.test(bs) ? "P" : null);
+    // A birth moves an Expecting lead to Born; "expecting" only fills in an unknown
+    // stage, so a born baby is never moved back to Expecting
+    if ((said === "B" && current !== "B") || (said === "P" && current == null)) {
+      Object.assign(metaSet, { careKind: said, careKindFrom: { source: "WhatsApp message", at: m.at } });
+      patch.baby_status = said === "B" ? "Born" : "Expecting";
+    }
+    if (Object.keys(metaSet).length) {
+      const { error: metaErr } = await supabase.rpc("merge_lead_meta", { p_id: lead.id, p_set: metaSet, p_unset: [] });
+      if (metaErr) throw new Error(`lead meta: ${metaErr.message}`);
+    }
     if ((!lead.name || lead.name === "WhatsApp User") && m.profileName) patch.name = m.profileName;
     const { error: upErr } = await supabase.from("leads").update(patch).eq("id", lead.id);
     if (upErr) throw new Error(`lead update: ${upErr.message}`);
@@ -115,12 +138,12 @@ async function touchLead(m: InboundMessage) {
     stage: "New",
     owner: "Unassigned",
     temperature: "Cold",
-    baby_status: "",
+    baby_status: said === "B" ? "Born" : said === "P" ? "Expecting" : "",
     service_required: "",
     lead_date: m.at,
     last_activity_at: m.at,
     created_at: m.at,
-    meta: { needsReply: m.wantsReply },
+    meta: { needsReply: m.wantsReply, ...(said ? { careKind: said, careKindFrom: { source: "WhatsApp message", at: m.at } } : {}) },
   });
   // Two messages from a new number at once: the other call created the lead
   if (insErr && insErr.code !== "23505") throw new Error(`lead insert: ${insErr.message}`);

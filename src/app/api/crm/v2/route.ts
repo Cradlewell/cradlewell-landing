@@ -153,18 +153,14 @@ export async function POST(req: NextRequest) {
           delete cols.meta;
           const set = (o.meta?.set && typeof o.meta.set === "object" ? o.meta.set : {}) as Row;
           const unset = Array.isArray(o.meta?.unset) ? o.meta.unset.filter((k) => typeof k === "string") : [];
-          if (Object.keys(set).length || unset.length) {
-            const cur = await supabase.from("leads").select("meta").eq("id", o.id).maybeSingle();
-            error = cur.error;
-            if (!error && cur.data) {
-              const meta: Row = { ...((cur.data.meta ?? {}) as Row), ...set };
-              for (const k of unset) delete meta[k];
-              cols.meta = meta;
-            }
-          }
-          if (!error && Object.keys(cols).length) {
+          const metaChanged = Object.keys(set).length > 0 || unset.length > 0;
+          // Merged inside the database, so a webhook write landing at the same moment is kept
+          if (metaChanged) ({ error } = await supabase.rpc("merge_lead_meta", { p_id: o.id, p_set: set, p_unset: unset }));
+          if (!error && (metaChanged || Object.keys(cols).length)) {
             // A lead deleted elsewhere matches no row: nothing left to update, not a failure
-            const upd = await supabase.from("leads").update(cols).eq("id", o.id).select("*");
+            const upd = Object.keys(cols).length
+              ? await supabase.from("leads").update(cols).eq("id", o.id).select("*")
+              : await supabase.from("leads").select("*").eq("id", o.id);
             error = upd.error;
             const saved = upd.data?.[0];
             if (!error && saved && saved.stage === "Won") await ensureWonClosure(saved);

@@ -14,8 +14,8 @@ CREATE TABLE IF NOT EXISTS crm_staff (
   home_lng DOUBLE PRECISION,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
-ALTER TABLE crm_staff DISABLE ROW LEVEL SECURITY;
-GRANT ALL ON crm_staff TO anon, authenticated;
+-- Server only (service role key); never grant to anon: that key is public.
+ALTER TABLE crm_staff ENABLE ROW LEVEL SECURITY;
 
 -- Optional: seed the CRM roster from staff who already have coordinates on the
 -- ops board. Copies values only — the two tables stay independent afterwards.

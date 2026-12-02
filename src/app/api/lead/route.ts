@@ -52,6 +52,7 @@ async function sendFacebookCAPIEvent(events: object[]) {
         const res = await fetch(`https://graph.facebook.com/v21.0/${pixelId}/events`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(5000),
             body: JSON.stringify({
                 data: events,
                 access_token: accessToken,
@@ -129,8 +130,10 @@ export async function POST(req: NextRequest) {
         const limited = await rateLimit(`lead:${clientIp(req)}`, 20, 10 * 60_000);
         if (limited) return limited;
 
-        const body = await req.json();
-        const lead = LeadSchema.parse(body);
+        // Junk from bots is the sender's mistake (400), not a server error to log
+        const parsed = LeadSchema.safeParse(await req.json().catch(() => null));
+        if (!parsed.success) return NextResponse.json({ success: false, error: "Please check the form and try again" }, { status: 400 });
+        const lead = parsed.data;
 
         const now = new Date();
 
@@ -294,11 +297,12 @@ export async function POST(req: NextRequest) {
 
         // Same event_id on both names is safe — Meta deduplicates on the
         // (event_name, event_id) pair, and each name is reported once per side.
+        // Sent after the response: the lead is saved, so the visitor shouldn't wait on Meta.
         const dedupe = lead.eventId ? { event_id: lead.eventId } : {};
-        await sendFacebookCAPIEvent([
+        after(() => sendFacebookCAPIEvent([
             { event_name: "Schedule", event_time: eventTime, action_source: "website", event_source_url: eventSourceUrl, user_data: userData, ...dedupe },
             { event_name: "Lead",     event_time: eventTime, action_source: "website", event_source_url: eventSourceUrl, user_data: userData, ...dedupe },
-        ]);
+        ]));
 
         return NextResponse.json({ success: true });
     } catch (error) {

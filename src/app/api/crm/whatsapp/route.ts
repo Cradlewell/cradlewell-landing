@@ -24,7 +24,8 @@ const sendingEnabled = () => configured() && (process.env.VERCEL_ENV === "produc
 const sendBlockedReason = () =>
   !configured() ? "WhatsApp isn't set up on the server (access token or phone number id missing)." : "Sending is turned off on this copy of the CRM. It only works on the live site.";
 
-type MsgRow = { id: string; wa_phone: string; direction: string; message: string; created_at: string; wa_message_id: string | null };
+// created_at: when the customer sent it (can be hours before it reaches us). received_at: when it was stored.
+type MsgRow = { id: string; wa_phone: string; direction: string; message: string; created_at: string; received_at: string; wa_message_id: string | null };
 type EventRow = { payload: { wamid?: string; status?: string; errors?: { title?: string; message?: string }[] | null } | null; created_at: string };
 
 export async function GET(req: NextRequest) {
@@ -35,16 +36,19 @@ export async function GET(req: NextRequest) {
 
   const since = p.get("since");
   const sinceIso = since && !Number.isNaN(Date.parse(since)) ? new Date(since).toISOString() : null;
+  // Look back a minute past the cursor: a row stamped just before it can commit just after
+  // the last poll read. The inbox keys rows by id, so repeats are dropped.
+  const fromIso = sinceIso ? new Date(Date.parse(sinceIso) - 60_000).toISOString() : null;
   try {
     const [messages, events, optedOut] = await Promise.all([
       fetchAllPages<MsgRow>((from, to) => {
-        let q = supabase.from("whatsapp_messages").select("id, wa_phone, direction, message, created_at, wa_message_id");
-        if (sinceIso) q = q.gt("created_at", sinceIso);
-        return q.order("created_at", { ascending: true }).range(from, to);
+        let q = supabase.from("whatsapp_messages").select("id, wa_phone, direction, message, created_at, received_at, wa_message_id");
+        if (fromIso) q = q.gt("received_at", fromIso);
+        return q.order("received_at", { ascending: true }).range(from, to);
       }),
       fetchAllPages<EventRow>((from, to) => {
         let q = supabase.from("whatsapp_events").select("payload, created_at").eq("event_type", "message_status");
-        if (sinceIso) q = q.gt("created_at", sinceIso);
+        if (fromIso) q = q.gt("created_at", fromIso);
         return q.order("created_at", { ascending: true }).range(from, to);
       }),
       supabase.from("whatsapp_sessions").select("wa_phone").eq("step", "opted_out"),
@@ -53,7 +57,8 @@ export async function GET(req: NextRequest) {
     const statuses = events
       .filter((e) => e.payload?.wamid && e.payload?.status)
       .map((e) => [e.payload!.wamid, e.payload!.status, e.created_at, e.payload!.errors?.[0]?.title || e.payload!.errors?.[0]?.message || null]);
-    const cursor = [messages.at(-1)?.created_at, events.at(-1)?.created_at, sinceIso].filter(Boolean).sort().at(-1) ?? null;
+    // Both are server times (event created_at is set when the webhook stores it)
+    const cursor = [messages.at(-1)?.received_at, events.at(-1)?.created_at, sinceIso].filter(Boolean).sort().at(-1) ?? null;
     return NextResponse.json({
       messages,
       statuses,
