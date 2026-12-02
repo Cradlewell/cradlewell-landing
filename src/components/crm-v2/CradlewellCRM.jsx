@@ -1463,7 +1463,8 @@ const SORT_FIELDS = [
   { id: "priority", label: "Priority", dir: "asc", val: (l) => ["High", "Medium", "Low"].indexOf(leadPriority(l)) },
   { id: "deferred", label: "Deferred until", dir: "asc", val: (l) => (l.deferredUntil ? l.deferredUntil.getTime() : Infinity) },
 ];
-const DEFAULT_SORT = { field: "next", dir: "asc" };
+// Newest leads first, so a customer messaging on WhatsApp doesn't move a lead up the list
+const DEFAULT_SORT = { field: "created", dir: "desc" };
 // Undo toast shows for 5 s; the delete reaches the server just after it closes
 const LEAD_DELETE_DELAY = 6000;
 
@@ -1516,18 +1517,18 @@ const LEAD_COLUMNS = [
   { id: "address", label: "Full address", width: 300, icon: MapPin },
   { id: "interactionAt", label: "Last interaction at", width: 200, icon: Clock },
   { id: "interactionType", label: "Last interaction type", width: 185, icon: MessageCircle },
-  { id: "created", label: "Created", width: 120, icon: CalendarPlus },
+  { id: "created", label: "Lead created", width: 175, icon: CalendarPlus },
 ];
 const COLUMN = Object.fromEntries(LEAD_COLUMNS.map((c) => [c.id, c]));
-const LEAD_COLS_KEY = "cw-crm-lead-columns";
+const LEAD_COLS_KEY = "cw-crm-lead-columns-2"; // -2: adds "Lead created" to choices saved before it
 
 // Default visible columns. Order here = order in the table (after the frozen Customer ID and Name).
 // Each tab has its own set; the Columns menu changes them and the choice is remembered per tab.
 const DEFAULT_COLS = {
   // All uses the Baby born order
-  default: ["phone", "stage", "interactionAt", "source", "address", "zone", "care", "hospital", "babies", "dob", "babyAge", "birthWeight", "currentWeight", "programs", "next", "amount", "booking", "reason"],
-  born:["phone", "stage", "interactionAt", "source", "address", "zone", "care", "hospital", "babies", "dob", "babyAge", "birthWeight", "currentWeight", "programs", "next", "amount", "booking", "reason"],
-  pregnancy: ["phone", "stage", "interactionAt", "source", "address", "zone", "care", "due", "hospital", "pregWeek", "trimester", "prenatal", "next", "amount", "booking", "reason"],
+  default: ["phone", "created", "stage", "interactionAt", "source", "address", "zone", "care", "hospital", "babies", "dob", "babyAge", "birthWeight", "currentWeight", "programs", "next", "amount", "booking", "reason"],
+  born:["phone", "created", "stage", "interactionAt", "source", "address", "zone", "care", "hospital", "babies", "dob", "babyAge", "birthWeight", "currentWeight", "programs", "next", "amount", "booking", "reason"],
+  pregnancy: ["phone", "created", "stage", "interactionAt", "source", "address", "zone", "care", "due", "hospital", "pregWeek", "trimester", "prenatal", "next", "amount", "booking", "reason"],
 };
 // Columns that only apply to the other kind of lead aren't offered on a tab
 const TAB_EXCLUDED_COLS = {
@@ -4139,7 +4140,11 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
   // Shown columns per tab, from the Columns menu. Remembered on this device, so they survive a refresh.
   const [colsByKey, setColsByKey] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(LEAD_COLS_KEY) || "{}");
+      let saved = JSON.parse(localStorage.getItem(LEAD_COLS_KEY) || "null");
+      if (!saved) {
+        saved = JSON.parse(localStorage.getItem("cw-crm-lead-columns") || "{}");
+        for (const k in saved) if (Array.isArray(saved[k]) && !saved[k].includes("created")) saved[k].splice(Math.max(saved[k].indexOf("phone") + 1, 0), 0, "created");
+      }
       const out = { ...DEFAULT_COLS };
       Object.keys(DEFAULT_COLS).forEach((k) => {
         if (Array.isArray(saved[k])) out[k] = saved[k].filter((id) => COLUMN[id]);
@@ -4454,7 +4459,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
       case "phone":
         return <span className="text-ink-3 whitespace-nowrap tabular-nums">{l.phone}</span>;
       case "created":
-        return dateCell(l.createdAt);
+        return <span className="text-ink-3 whitespace-nowrap tabular-nums">{fmtShortDateY(l.createdAt)}, {fmtTime(l.createdAt)}</span>;
       case "stage":
         return editableCell("stage", l, <StageLabel lead={l} />);
       case "care":
@@ -4821,7 +4826,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
                             <span aria-hidden="true">·</span>
                             <span className="truncate">Next: <FollowUp lead={l} now={now} /></span>
                           </span>
-                          {l.phone && <span className="mt-0.5 block text-small text-ink-4 tabular-nums">{l.phone}</span>}
+                          <span className="mt-0.5 block text-small text-ink-4 tabular-nums">{l.phone ? `${l.phone} · ` : ""}Created {fmtShortDateY(l.createdAt)}, {fmtTime(l.createdAt)}</span>
                         </span>
                       </button>
                       {l.phone && (
