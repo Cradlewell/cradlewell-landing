@@ -874,7 +874,7 @@ function ActionRow({ row, now, selected, called, onSelect, onOpenLead, onWhatsAp
 }
 
 
-function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dataStatus, opportunities, setFollowups, setLeads, setTimelines, showToast, onOpenLead, onOpenConsult, onOpenNewLeads, onRequestStage, onEditTarget }) {
+function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dataStatus, opportunities, setFollowups, setLeads, setTimelines, showToast, onOpenLead, onOpenConsult, onOpenChat, onOpenNewLeads, onRequestStage, onEditTarget }) {
   const minute = Math.floor(now / 60000);
   const day = useMemo(() => buildMyDay({ leads, followups, consults, timelines, now, rules }), [leads, followups, consults, timelines, rules, minute]); // eslint-disable-line react-hooks/exhaustive-deps
   const { queue, cards, consultations } = day;
@@ -931,7 +931,7 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
       return { ...t, [lead.id]: [...events.filter((e) => !have.has(e.id)), ...cur] };
     });
 
-  const whatsapp = (row) => { openWhatsApp(row.phone); setCalled((s) => new Set(s).add(row.id)); };
+  const whatsapp = (row) => { onOpenChat(row.phone); setCalled((s) => new Set(s).add(row.id)); };
 
   const submitAction = async (row, { outcome, note, next, payment, ids, closing }) => {
     const lead = leadOf(row.leadId);
@@ -5779,7 +5779,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
 // The chat with the newest message
 const latestChatId = (chats) => chats.reduce((best, c) => (!best || (lastMessage(c)?.at || 0) > (lastMessage(best)?.at || 0) ? c : best), null)?.id;
 
-function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey, onSent, onReload }) {
+function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey, openRequest, onSent, onReload }) {
   const [filter, setFilter] = useState("all");
   // Clicking Inbox in the sidebar always lands on All, with the latest chat open
   useEffect(() => {
@@ -5799,6 +5799,14 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
   }, [chats]);
   const [pendingStage, setPendingStage] = useState(null);
   const [mobileShowChat, setMobileShowChat] = useState(false);
+  // Sent here from My day: open that customer's chat, ready to reply
+  useEffect(() => {
+    if (!openRequest) return;
+    setFilter("all");
+    setQuery("");
+    setSelectedId(openRequest.id);
+    setMobileShowChat(true);
+  }, [openRequest?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sending, setSending] = useState(null); // { chatId, text, at }
   const [sendError, setSendError] = useState(null); // { chatId, text, message }
   const [tplOpen, setTplOpen] = useState(false);
@@ -10481,6 +10489,7 @@ function CRMApp({ initial }) {
   const [customViews, setCustomViews] = useState(() => (initial.views || []).map((v) => ({ ...v, icon: ListFilter })));
   const [newViewOpen, setNewViewOpen] = useState(false);
   const [inboxResetKey, setInboxResetKey] = useState(0);
+  const [inboxOpenRequest, setInboxOpenRequest] = useState(null); // { id: chat id, key }
   const [newLeadRequest, setNewLeadRequest] = useState(null);
   const leadsStateRef = useRef({ tab: "all", filters: {}, viewId: null });
   const [settingsPageRequest, setSettingsPageRequest] = useState(null);
@@ -10768,8 +10777,16 @@ function CRMApp({ initial }) {
     setLeadsViewRequest({ view: v, key: Date.now() });
     setActiveNav("leads");
   };
+  // My day's WhatsApp button: open the customer's chat in the inbox to reply there.
+  // No chat with them yet (they never wrote in): WhatsApp opens as before.
+  const openChat = (phone) => {
+    const id = digits(phone);
+    if (!chats.some((c) => c.id === id)) return openWhatsApp(phone);
+    setInboxOpenRequest({ id, key: Date.now() });
+    setActiveNav("inbox");
+  };
   const navigate = (id) => {
-    if (id === "inbox") setInboxResetKey(Date.now());
+    if (id === "inbox") { setInboxResetKey(Date.now()); setInboxOpenRequest(null); }
     if (id === "leads") openView(null);
     else setActiveNav(id);
   };
@@ -10911,6 +10928,7 @@ function CRMApp({ initial }) {
               showToast={showToast}
               onOpenLead={openLeadRecord}
               onOpenConsult={openConsult}
+              onOpenChat={openChat}
               onOpenNewLeads={() => { setLeadsFilterRequest({ filters: { received: ["Today"] }, key: Date.now() }); setActiveNav("leads"); }}
               onRequestStage={(id, stage) => setPendingStage({ id, stage })}
               onEditTarget={() => { setSettingsPageRequest({ page: "targets", key: Date.now() }); setActiveNav("settings"); }}
@@ -11009,6 +11027,7 @@ function CRMApp({ initial }) {
               timelines={timelines}
               setTimelines={setTimelines}
               resetKey={inboxResetKey}
+              openRequest={inboxOpenRequest}
               onOpenRecord={(id) => {
                 setRecordRequest({ id, key: Date.now() });
                 setActiveNav("leads");
