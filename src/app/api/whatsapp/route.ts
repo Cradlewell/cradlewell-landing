@@ -143,6 +143,9 @@ async function touchLead(m: InboundMessage) {
     if (upErr) throw new Error(`lead update: ${upErr.message}`);
     return;
   }
+  // Created now, not at the message time: customer IDs are numbered in the order leads are
+  // saved, so a message Meta delivers late must not date its lead before earlier IDs
+  const created = new Date().toISOString();
   const { error: insErr } = await supabase.from("leads").insert({
     id: crypto.randomUUID(),
     name: m.profileName || "WhatsApp User",
@@ -154,9 +157,9 @@ async function touchLead(m: InboundMessage) {
     temperature: "Cold",
     baby_status: said === "B" ? "Born" : said === "P" ? "Expecting" : "",
     service_required: "",
-    lead_date: m.at,
+    lead_date: created,
     last_activity_at: m.at,
-    created_at: m.at,
+    created_at: created,
     meta: { needsReply: m.wantsReply, ...(said ? { careKind: said, careKindFrom: { source: "WhatsApp message", at: m.at } } : {}) },
   });
   // Two messages from a new number at once: the other call created the lead
