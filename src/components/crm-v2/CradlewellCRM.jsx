@@ -1438,6 +1438,8 @@ const LEAD_TABS = [
   // No tab button: only saved views and My day's "new leads" link use it
   { id: "all", label: "All", hidden: true, fn: (l) => l.stage !== "Won" },
 ];
+const DRAG_LEAD = "text/x-cw-lead";
+const CARE_DROP = { pregnancy: "P", born: "B" }; // tabs a lead can be dropped on, and the care stage they set
 const leadTab = (l) => (l.careUnknown ? "unknown" : l.careKind === "B" ? "born" : "pregnancy");
 // Leads and Pipeline search: name, phone number (spaces, dashes and a +91 / 0
 // prefix are ignored, 3+ digits) or customer ID (CW-C-0575, or just 575)
@@ -4224,6 +4226,17 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
       return { ...t, [id]: next };
     });
   const updateLead = (id, patch) => setLeads((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  // Lead rows dragged onto the Pregnancy / Baby born tab (all selected rows, if the dragged one is selected)
+  const [dropTab, setDropTab] = useState(null);
+  const moveCare = (id, toTab) => {
+    if (!id) return;
+    const ids = selected.has(id) ? [...selected] : [id];
+    const kind = CARE_DROP[toTab];
+    setLeads((prev) => prev.map((l) => (ids.includes(l.id) ? { ...l, careKind: kind, careUnknown: false } : l)));
+    setSelected(new Set());
+    const one = leads.find((l) => l.id === ids[0]);
+    showToast(`${ids.length > 1 ? `${ids.length} leads` : one?.name || "Lead"} moved to ${toTab === "born" ? "Baby born" : "Pregnancy"}`);
+  };
   const openRecord = (id) => {
     setPanelId(null);
     setRecordId(id);
@@ -4745,8 +4758,12 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
                 setTab(t.id);
                 setSelected(new Set());
               }}
+              // A lead row dropped here moves to Pregnancy / Baby born
+              onDragOver={CARE_DROP[t.id] ? (e) => { if (!e.dataTransfer.types.includes(DRAG_LEAD)) return; e.preventDefault(); setDropTab(t.id); } : undefined}
+              onDragLeave={CARE_DROP[t.id] ? () => setDropTab(null) : undefined}
+              onDrop={CARE_DROP[t.id] ? (e) => { e.preventDefault(); setDropTab(null); moveCare(e.dataTransfer.getData(DRAG_LEAD), t.id); } : undefined}
               className={`relative h-9 flex items-center gap-1.5 text-body whitespace-nowrap transition-colors duration-150 ${
-                tab === t.id ? "text-ink font-medium" : "text-ink-4 hover:text-ink"
+                dropTab === t.id ? "text-ink font-medium rounded-md bg-brand-tint px-2 -mx-2 ring-1 ring-brand-line" : tab === t.id ? "text-ink font-medium" : "text-ink-4 hover:text-ink"
               }`}
             >
               {t.label}
@@ -4896,7 +4913,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
                         const bg = rowBg(isSel, panelId === l.id);
                         const cell = `h-10 border-b border-line transition-colors duration-150 ${bg}`;
                         return (
-                          <tr key={l.id} onClick={() => setPanelId(l.id)} className="group cursor-default cw-row-in" style={{ animationDelay: `${80 + Math.min(rowIndex, 6) * 40}ms` }}>
+                          <tr key={l.id} onClick={() => setPanelId(l.id)} draggable onDragStart={(e) => { e.dataTransfer.setData(DRAG_LEAD, l.id); e.dataTransfer.effectAllowed = "move"; }} className="group cursor-default cw-row-in" style={{ animationDelay: `${80 + Math.min(rowIndex, 6) * 40}ms` }}>
                             {frozenPair(
                             <td key="n" className={`${cell} sticky z-[2] px-2 ${GRID} ${idFirst ? frozenShadow : ""}`} style={{ left: NAME_LEFT }}>
                               <span className="flex items-center gap-2 min-w-0">
