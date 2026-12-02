@@ -4130,8 +4130,10 @@ const firstTime = (req) => {
   return true;
 };
 
-function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRaised, timelines, setTimelines, recordRequest, filterRequest, viewRequest, viewRowMatch, onViewChange, onStateChange, onNewView, onSell, newLeadRequest, consults = [], followups = [], setFollowups, onBookConsult }) {
+function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRaised, timelines, setTimelines, recordRequest, filterRequest, viewRequest, viewRowMatch, onViewChange, onStateChange, onNewView, onSell, newLeadRequest, consults = [], followups = [], setFollowups, onBookConsult, onReturn }) {
   const [activeView, setActiveView] = useState(null);
+  // Opened from another section (the inbox): Back goes there, not to the Leads list
+  const [backTo, setBackTo] = useState(null); // { nav, label }
   const [tab, setTab] = useState("all");
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState({}); // field id -> [values]
@@ -4202,6 +4204,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
     if (firstTime(recordRequest)) {
       setTab("all");
       setRecordId(recordRequest.id);
+      setBackTo(recordRequest.back || null);
     }
   }, [recordRequest]);
 
@@ -4634,6 +4637,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
           tabLabel={LEAD_TABS.find((t) => t.id === tab)?.label || "All"}
           timeline={timelines[recordLead.id] || buildTimeline(recordLead)}
           onBack={(toTab) => {
+            if (backTo) { setBackTo(null); setRecordId(null); onReturn?.(backTo.nav, recordLead); return; }
             if (toTab) setTab(toTab);
             setRecordId(null);
           }}
@@ -4643,7 +4647,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
           dismissToast={dismissToast}
           onRequestStage={(id, stage) => setPendingStage({ ids: [id], stage })}
           onSell={(expert) => onSell?.(recordLead.id, expert)}
-          crumbRoot={recordLead.stage === "Won" ? "Paid customers" : "Leads"}
+          crumbRoot={backTo?.label || (recordLead.stage === "Won" ? "Paid customers" : "Leads")}
           consults={consults}
           followups={followups}
           setFollowups={setFollowups}
@@ -11018,13 +11022,17 @@ function CRMApp({ initial }) {
               resetKey={inboxResetKey}
               openRequest={inboxOpenRequest}
               onOpenRecord={(id) => {
-                setRecordRequest({ id, key: Date.now() });
+                setRecordRequest({ id, key: Date.now(), back: { nav: "inbox", label: "Inbox" } });
                 setActiveNav("leads");
               }}
             />
           ) : activeNav === "leads" ? (
             <LeadsPage
               onBookConsult={bookConsult}
+              onReturn={(nav, lead) => {
+                if (nav === "inbox") setInboxOpenRequest({ id: digits(lead.phone), key: Date.now() });
+                setActiveNav(nav);
+              }}
               leads={leads}
               setLeads={setLeads}
               now={now}
