@@ -73,6 +73,7 @@ const BORN = new RegExp(
     String.raw`\bborn (on|last|yesterday|today|this|in the|at)\b`,
     String.raw`\b(i|we|wife|she) (have |has )?(delivered|gave birth)\b`,
     String.raw`\bgot delivered\b`,
+    String.raw`\bbaby born\b`,
     String.raw`\bgave birth\b`,
     String.raw`\bjust had (a|my|our|the) (baby|boy|girl|son|daughter|twins)\b`,
     String.raw`\bbaby (is|came|has come|at) home\b`,

@@ -114,6 +114,8 @@ export function dbLeadToUi(row, ctx) {
   const lostClosure = ctx.lostClosure.get(row.id) || null;
   const bs = String(row.baby_status || "").toLowerCase();
   const careKind = m.careKind || (/born/.test(bs) ? "B" : /expect|due/.test(bs) ? "P" : row.baby_age ? "B" : "P");
+  // Nobody has said yet whether they're expecting or the baby is born: the Leads tab "Not known yet"
+  const careUnknown = !m.careKind && !/born|expect|due/.test(bs) && !row.baby_age;
   const createdAt = toDate(row.created_at) || toDate(row.lead_date) || new Date();
   const careStart = m.careStart !== undefined ? m.careStart : toDate(row.care_start_date);
   const careEnd =
@@ -125,6 +127,7 @@ export function dbLeadToUi(row, ctx) {
 
   const derived = {
     careKind,
+    careUnknown,
     dueDate: null,
     babyDob: null,
     babies: 1,
@@ -214,6 +217,8 @@ export function uiLeadToDb(l, { packageValue, serviceDays }) {
   delete meta.customerId; // recomputed from customerNo
   delete meta.enquiredAt; // read from the lead_date column
   delete meta.customerNo; // lives in the customer_no column, assigned by the database
+  delete meta.careUnknown; // worked out on load
+  if (l.careUnknown) delete meta.careKind; // the default "P" isn't something the customer said
   delete meta.wonDeals; // read from closures
   delete meta.deals;
   let pv = 0;
@@ -235,7 +240,7 @@ export function uiLeadToDb(l, { packageValue, serviceDays }) {
     owner: l.owner || "Unassigned",
     created_at: (l.createdAt instanceof Date ? l.createdAt : new Date()).toISOString(),
     last_activity_at: l.lastActivity?.at instanceof Date ? l.lastActivity.at.toISOString() : null,
-    baby_status: l.careKind === "B" ? "Born" : "Expecting",
+    baby_status: l.careUnknown ? "" : l.careKind === "B" ? "Born" : "Expecting",
     service_required: services.length ? services.join(", ") : l.legacy?.service || "",
     preferred_shift: l.shiftType || null,
     shift_hours_count: l.shiftHours || null,

@@ -1432,10 +1432,13 @@ const fieldMatches = (l, f, value) => [].concat(FIELD[f].get(l)).includes(value)
 
 // Won leads are customers: they leave the Leads tabs and live in Paid customers
 const LEAD_TABS = [
-  { id: "all", label: "All", fn: (l) => l.stage !== "Won" },
-  { id: "pregnancy", label: "Pregnancy", fn: (l) => l.stage !== "Won" && l.careKind === "P" },
-  { id: "born", label: "Baby born", fn: (l) => l.stage !== "Won" && l.careKind === "B" },
+  { id: "pregnancy", label: "Pregnancy", fn: (l) => l.stage !== "Won" && l.careKind === "P" && !l.careUnknown },
+  { id: "born", label: "Baby born", fn: (l) => l.stage !== "Won" && l.careKind === "B" && !l.careUnknown },
+  { id: "unknown", label: "Not known yet", fn: (l) => l.stage !== "Won" && !!l.careUnknown },
+  // No tab button: only saved views and My day's "new leads" link use it
+  { id: "all", label: "All", hidden: true, fn: (l) => l.stage !== "Won" },
 ];
+const leadTab = (l) => (l.careUnknown ? "unknown" : l.careKind === "B" ? "born" : "pregnancy");
 // Leads and Pipeline search: name, phone number (spaces, dashes and a +91 / 0
 // prefix are ignored, 3+ digits) or customer ID (CW-C-0575, or just 575)
 const leadMatchesSearch = (l, query) => {
@@ -3629,7 +3632,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
       else if (key === "w") setTab("whatsapp");
       else if (key === "s" && snoozeRef.current) setMenu({ type: "snooze", anchor: snoozeRef.current });
       else if (key === "e" && doneRef.current) setMenu({ type: "done", anchor: doneRef.current });
-      else if (e.key === "Escape") onBack("all");
+      else if (e.key === "Escape") onBack();
       else return;
       e.preventDefault();
     };
@@ -3707,7 +3710,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
 
   /* ----- Overview cards ----- */
   const customerFields = [
-    { key: "care", label: "Care stage", auto: true, view: careWeeks },
+    { key: "care", label: "Care stage", view: lead.careUnknown ? "Not known yet" : careWeeks, edit: { type: "select", value: lead.careUnknown ? "" : born ? "Baby born" : "Pregnancy", options: ["Pregnancy", "Baby born"], allowEmpty: lead.careUnknown } },
     born
       ? { key: "babyDob", label: "Baby born", view: fmtShortDateY(lead.babyDob), edit: { type: "date", value: dateInput(lead.babyDob) } }
       : { key: "dueDate", label: "Due date", view: fmtShortDateY(lead.dueDate), edit: { type: "date", value: dateInput(lead.dueDate) } },
@@ -3738,6 +3741,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
   const saveCustomer = (d) => {
     const ph = mobileDigits(d.phone);
     const patch = { hospital: d.hospital || null, babies: +d.babies, phone: ph, zone: d.zone || null, address: d.address.trim() || null };
+    if (d.care) Object.assign(patch, { careKind: d.care === "Baby born" ? "B" : "P", careUnknown: false });
     if (born) patch.babyDob = fromDateInput(d.babyDob) || lead.babyDob;
     else patch.dueDate = fromDateInput(d.dueDate) || lead.dueDate;
     edit(patch, born ? "Customer and baby details" : "Customer and pregnancy details");
@@ -3807,7 +3811,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
       <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="px-5 md:px-8 pt-4 pb-16 max-w-[1180px]">
           <div className="flex items-center gap-3">
-            <button onClick={() => onBack("all")} title="Back (Esc)" className="inline-flex items-center gap-1 text-small text-ink-4 hover:text-ink transition-colors duration-150">
+            <button onClick={() => onBack()} title="Back (Esc)" className="inline-flex items-center gap-1 text-small text-ink-4 hover:text-ink transition-colors duration-150">
               <ChevronLeft className="h-3.5 w-3.5" /> {crumbRoot}
             </button>
             {nav && (
@@ -4132,7 +4136,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
   const [activeView, setActiveView] = useState(null);
   // Opened from another section (the inbox): Back goes there, not to the Leads list
   const [backTo, setBackTo] = useState(null); // { nav, label }
-  const [tab, setTab] = useState("all");
+  const [tab, setTab] = useState("pregnancy");
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState({}); // field id -> [values]
   const [sort, setSort] = useState(DEFAULT_SORT);
@@ -4198,17 +4202,18 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
     if (activeView.sort) setSort(DEFAULT_SORT);
     if (activeView.custom) {
       setFilters({});
-      setTab("all");
+      setTab("pregnancy");
     }
     setActiveView(null);
   };
   useEffect(() => {
     if (firstTime(recordRequest)) {
-      setTab("all");
+      const rl = leads.find((x) => x.id === recordRequest.id);
+      setTab(rl ? leadTab(rl) : "pregnancy");
       setRecordId(recordRequest.id);
       setBackTo(recordRequest.back || null);
     }
-  }, [recordRequest]);
+  }, [recordRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Timeline events, built lazily per lead and kept in App state
   const logEvent = (id, ev, transform) =>
@@ -4733,7 +4738,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
 
         {/* View tabs */}
         <div className="cw-fade-in mt-6 flex items-center gap-5 border-b border-line overflow-x-auto" style={{ animationDelay: "70ms" }}>
-          {LEAD_TABS.map((t) => (
+          {LEAD_TABS.filter((t) => !t.hidden || tab === t.id).map((t) => (
             <button
               key={t.id}
               onClick={() => {

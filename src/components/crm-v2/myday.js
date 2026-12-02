@@ -122,7 +122,7 @@ const STAGE_ORDER = { "Payment pending": 1, "Consult done": 2, "Consult booked":
 // submission is a last interaction, but not contact from us.
 export const neverContacted = (l) => !l?.lastActivity || !!l.lastActivity.none || !!l.lastActivity.uncontacted;
 
-export const careLabel = (l) => (l?.careKind === "P" ? "Expecting parent" : l?.careKind === "B" ? "Baby born" : null);
+export const careLabel = (l) => (l?.careUnknown ? null : l?.careKind === "P" ? "Expecting parent" : l?.careKind === "B" ? "Baby born" : null);
 
 // Money still due on a lead or customer. `known` is false when no total was ever recorded:
 // that amount is unknown, not zero.

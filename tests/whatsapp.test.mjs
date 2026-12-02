@@ -154,12 +154,17 @@ test("care stage from what the customer wrote: born, expecting, or not said", ()
     "baby is home now since yesterday",
     "Submitted a form\nBaby stage: Baby at home\nBaby age: Month 1",
     "She was born early, her due date was 20 Dec",
+    "Baby at home",
+    "👶 Baby is Born",
+    "Baby born 10 days back, need japa care",
   ];
   for (const t of born) assert.equal(babyStageFromText(t), "B", t);
   const expecting = [
     "I'm 7 months pregnant and need a nanny after the baby is born",
     "Due date is 15 January, want to book care",
     "I am expecting twins, in my third trimester",
+    "Pregnancy",
+    "Need a nanny after baby born",
     "The baby is not born yet, planning ahead",
     "Looking for help after my delivery, it's in March",
   ];
