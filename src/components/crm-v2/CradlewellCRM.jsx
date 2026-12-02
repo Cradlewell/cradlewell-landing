@@ -5374,16 +5374,16 @@ function MessageBody({ m }) {
 }
 
 // WhatsApp's look for the inbox chat: beige wallpaper with faint line drawings
-// (heart, moon, star, cloud, rattle), white date chips
-const WA_DOODLES = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" fill="none" stroke="#cfc6b8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" opacity="0.55">
-<path d="M28 34c-4-6-14-3-11 5 2 5 11 11 11 11s9-6 11-11c3-8-7-11-11-5z"/>
-<path d="M118 20a12 12 0 1 0 12 16 9 9 0 1 1-12-16z"/>
-<path d="M40 104l3.5 7.5 8 1-6 5.5 1.5 8-7-4-7 4 1.5-8-6-5.5 8-1z"/>
-<path d="M98 86a7 7 0 0 1 13-3 6 6 0 0 1 5 10H99a5 5 0 0 1-1-7z"/>
-<circle cx="128" cy="132" r="6"/><path d="M123 137l-9 9"/>
-<circle cx="76" cy="40" r="1.5"/><circle cx="14" cy="150" r="1.5"/><circle cx="150" cy="70" r="1.5"/>
-</svg>`;
-const WA_WALLPAPER = { backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(WA_DOODLES)}")`, backgroundSize: "160px 160px" };
+// (baby cradles, small clouds and hearts), white date chips
+const WA_HEART = (x, y, s = 1) => `<path transform="translate(${x} ${y}) scale(${s})" d="M0 3c-2-3-7-1.5-5.5 2.5 1 2.5 5.5 5.5 5.5 5.5s4.5-3 5.5-5.5C7 1.5 2 0 0 3z"/>`;
+const WA_CLOUD = (x, y, s = 1) => `<path transform="translate(${x} ${y}) scale(${s})" d="M2 10a6 6 0 0 1 3-9 7 7 0 0 1 12 1 5 5 0 0 1 3 9H4a3 3 0 0 1-2-1z"/>`;
+const WA_CRADLE = (x, y, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})"><path d="M0 22h44c0 11-10 18-22 18S0 33 0 22z"/><path d="M0 22C0 10 9 2 20 2v20"/><path d="M8 38l-4 8M36 38l4 8"/><path d="M-4 46c12 6 40 6 52 0"/><path d="M26 22c0-3 3-5 6-5s6 2 6 5"/></g>`;
+const WA_DOODLES = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" fill="none" stroke="#cfc6b8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.6">${[
+  WA_CRADLE(24, 26), WA_CRADLE(140, 132, 0.8),
+  WA_CLOUD(130, 30), WA_CLOUD(40, 150, 0.8), WA_CLOUD(186, 92, 0.6), WA_CLOUD(92, 196, 0.55),
+  WA_HEART(100, 40), WA_HEART(176, 64, 0.7), WA_HEART(22, 108, 0.8), WA_HEART(104, 120), WA_HEART(200, 196, 0.7), WA_HEART(64, 196, 0.6),
+].join("")}</svg>`;
+const WA_WALLPAPER = { backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(WA_DOODLES)}")`, backgroundSize: "220px 220px" };
 function WaDay({ label }) {
   return (
     <div className="my-3 flex justify-center">
