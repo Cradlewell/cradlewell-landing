@@ -1375,7 +1375,35 @@ const careStage = (l, now) => {
 };
 
 // "Born · 3 weeks" / "Expecting · 32w", or just "Born" / "Expecting" when the date isn't known (never "· —")
+// Short chat sounds made with Web Audio (no sound files). Browsers stay silent until the page has been clicked once.
+let chatAudio = null;
+const playChatSound = (kind) => {
+  try {
+    chatAudio ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (chatAudio.state === "suspended") chatAudio.resume();
+    // sent: one quick rising blip; received: two soft notes
+    const notes = kind === "sent" ? [[880, 0, 0.08]] : [[660, 0, 0.12], [880, 0.14, 0.16]];
+    for (const [freq, start, len] of notes) {
+      const t = chatAudio.currentTime + start;
+      const osc = chatAudio.createOscillator();
+      const gain = chatAudio.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t);
+      if (kind === "sent") osc.frequency.exponentialRampToValueAtTime(1320, t + len);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.18, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      osc.connect(gain).connect(chatAudio.destination);
+      osc.start(t);
+      osc.stop(t + len + 0.02);
+    }
+  } catch {
+    /* no audio available: stay silent */
+  }
+};
+
 const careLabel = (l, now, expecting = "Expecting") => {
+  if (l.careUnknown) return "Not known yet";
   if (l.careKind === "B") {
     const age = babyAge(l, now);
     return age ? `Born · ${age}` : "Born";
@@ -4490,7 +4518,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
       case "stage":
         return editableCell("stage", l, <StageLabel lead={l} />);
       case "care":
-        return <span className="text-ink whitespace-nowrap tabular-nums">{born ? careLabel(l, now) : (careStage(l, now).split(" · ")[1] || <span className="text-ink-4">Expecting</span>)}</span>;
+        return <span className="text-ink whitespace-nowrap tabular-nums">{l.careUnknown ? <span className="text-ink-4">Not known yet</span> : born ? careLabel(l, now) : (careStage(l, now).split(" · ")[1] || <span className="text-ink-4">Expecting</span>)}</span>;
       case "value": {
         const v = packageValue(l);
         return v ? num(fmtINR(v)) : NA;
@@ -4853,7 +4881,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
                             <span className="ml-auto shrink-0 text-small"><StageLabel lead={l} /></span>
                           </span>
                           <span className="mt-1 flex items-center gap-1.5 text-small text-ink-4 min-w-0">
-                            <span className="whitespace-nowrap">{l.careKind === "B" ? careLabel(l, now) : (careStage(l, now).split(" · ")[1] || "Expecting")}</span>
+                            <span className="whitespace-nowrap">{l.careUnknown ? "Stage not known" : l.careKind === "B" ? careLabel(l, now) : (careStage(l, now).split(" · ")[1] || "Expecting")}</span>
                             <span aria-hidden="true">·</span>
                             <span className="truncate">Next: <FollowUp lead={l} now={now} /></span>
                           </span>
@@ -5917,6 +5945,7 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
   }, [baseChat?.lastInboundAt?.getTime?.()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const afterSent = (c, j, shown) => {
+    playChatSound("sent");
     onSent(j.message);
     const l = leadOf(c);
     const at = new Date(j.message.created_at);
@@ -5962,7 +5991,7 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
     showToast(`Added as a lead (${nl.customerId}). Open the record to add their name and details.`);
   };
 
-  const careLine = lead ? `${careLabel(lead, now)}${lead.babies > 1 ? " · twins" : ""} · ${lead.phone}` : `+91 ${chat?.phone || ""}`;
+  const careLine = lead ? [lead.careUnknown ? null : `${careLabel(lead, now)}${lead.babies > 1 ? " · twins" : ""}`, lead.phone].filter(Boolean).join(" · ") : `+91 ${chat?.phone || ""}`;
   const quiet = wa.loaded ? quietFor(wa, now) : null;
 
   return (
@@ -6161,7 +6190,7 @@ function FuTypeIcon({ type, size = "md" }) {
 }
 
 const leadCareLine = (l, now) =>
-  l ? [`${l.careKind === "B" ? (babyAge(l, now) ? `Baby ${babyAge(l, now)}` : "Baby born") : (careStage(l, now).split(" · ")[1] ? `Expecting ${careStage(l, now).split(" · ")[1]}` : "Expecting")}${l.babies > 1 ? " · twins" : ""}`, l.package].filter(Boolean).join(" · ") : "";
+  l ? [l.careUnknown ? (l.babies > 1 ? "Twins" : "") : `${l.careKind === "B" ? (babyAge(l, now) ? `Baby ${babyAge(l, now)}` : "Baby born") : (careStage(l, now).split(" · ")[1] ? `Expecting ${careStage(l, now).split(" · ")[1]}` : "Expecting")}${l.babies > 1 ? " · twins" : ""}`, l.package].filter(Boolean).join(" · ") : "";
 
 const fuDueLabel = (f, now, group) => {
   if (group === "overdue") return { text: dueText({ due: f.due, overdueBy: now - f.due }, now).replace(/ · was .*/, ""), late: true };
@@ -7599,7 +7628,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     const st = consultStatus(sel, now, nextId);
     const tl = (timelines[l.id] || buildTimeline(l)).filter((e) => e.type !== "edit").slice(0, 3);
     const born = l.careKind === "B";
-    const facts = [born ? (babyAge(l, now) ? `Baby ${babyAge(l, now)}` : "Baby born") : careStage(l, now).split(" · ")[1] ? `${careStage(l, now).split(" · ")[1].replace("w", " weeks")}` : "Expecting", NICU_DAYS[l.name] ? `NICU ${NICU_DAYS[l.name]} days` : null, l.babies > 1 ? "Twins" : null, l.hospital, l.zone].filter(Boolean).join(" · ");
+    const facts = [l.careUnknown ? null : born ? (babyAge(l, now) ? `Baby ${babyAge(l, now)}` : "Baby born") : careStage(l, now).split(" · ")[1] ? `${careStage(l, now).split(" · ")[1].replace("w", " weeks")}` : "Expecting", NICU_DAYS[l.name] ? `NICU ${NICU_DAYS[l.name]} days` : null, l.babies > 1 ? "Twins" : null, l.hospital, l.zone].filter(Boolean).join(" · ");
     const section = (title, children, icon) => (
       <div className="mt-4">
         <div className="flex items-center gap-1 text-small font-medium text-ink-4 mb-1">{icon}{title}</div>
@@ -7706,7 +7735,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
   // The family's journey as quiet text (the CRM's signature), not a coloured category chip
   const careChip = (l) => (
     <span className="inline-flex items-center gap-1 text-small text-ink-3 tabular-nums whitespace-nowrap">
-      {l.careKind === "B" ? <Baby className="h-3.5 w-3.5 text-ink-placeholder" strokeWidth={1.5} /> : <Sprout className="h-3.5 w-3.5 text-ink-placeholder" strokeWidth={1.5} />}
+      {l.careUnknown ? null : l.careKind === "B" ? <Baby className="h-3.5 w-3.5 text-ink-placeholder" strokeWidth={1.5} /> : <Sprout className="h-3.5 w-3.5 text-ink-placeholder" strokeWidth={1.5} />}
       {careLabel(l, now, "Pregnancy")}
     </span>
   );
@@ -10471,6 +10500,7 @@ function CRMApp({ initial }) {
   const [wa, setWa] = useState(EMPTY_WA);
   const waCursor = useRef(null);
   const waLoading = useRef(false);
+  const waSeen = useRef(new Set());
   const loadWa = useCallback(async () => {
     if (waLoading.current) return;
     waLoading.current = true;
@@ -10480,6 +10510,10 @@ function CRMApp({ initial }) {
       if (res.status === 401) return void (window.location.href = crmPath("/crm/login"));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const j = await res.json();
+      // A customer message we haven't seen yet (not on the first load) plays the receive sound
+      const fresh = (j.messages || []).filter((m) => m.direction === "inbound" && !waSeen.current.has(m.id));
+      for (const m of j.messages || []) waSeen.current.add(m.id);
+      if (waCursor.current && fresh.length) playChatSound("received");
       waCursor.current = j.cursor || waCursor.current;
       setWa((s) => mergeWa(s, j));
     } catch {
