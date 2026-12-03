@@ -2777,7 +2777,7 @@ function Composer({ lead, tab, setTab, focusKey, onWhatsApp, onNote, onCall, onF
     <div className="border-t border-line bg-white px-4 md:px-8 py-3">
       <div className="relative rounded-xl border border-line-control focus-within:border-line-heavy transition-colors duration-150">
         {slash && templates.length > 0 && (
-          <div className="absolute left-2 bottom-full mb-2 w-72 rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
+          <div className="absolute left-2 bottom-full mb-2 w-72 max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
             <MenuHeading>Quick replies</MenuHeading>
             {templates.map((t, i) => (
               <button
@@ -5780,9 +5780,23 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
   const [text, setText] = useState("");
   const [tplIdx, setTplIdx] = useState(0);
   const ref = useRef(null);
+  const fileRef = useRef(null);
+  const [photo, setPhoto] = useState(null); // { dataUrl, name }: sent as a WhatsApp photo with the text as caption
+  const [photoError, setPhotoError] = useState(null);
   useEffect(() => {
     if (error?.text) setText(error.text); // a failed message comes back to the box
+    if (error?.photo) setPhoto(error.photo);
   }, [error]);
+  const pickPhoto = (file) => {
+    setPhotoError(null);
+    if (!file) return;
+    if (!["image/jpeg", "image/png"].includes(file.type)) return setPhotoError("WhatsApp takes JPEG or PNG photos.");
+    if (file.size > 3 * 1024 * 1024) return setPhotoError("The photo must be under 3 MB.");
+    const reader = new FileReader();
+    reader.onload = () => { setPhoto({ dataUrl: reader.result, name: file.name }); ref.current?.focus(); };
+    reader.onerror = () => setPhotoError("Couldn't read that photo.");
+    reader.readAsDataURL(file);
+  };
   const composerLead = lead || { name, package: null, services: [], careStart: null, shiftType: null };
   const slash = /^\/[^\n/]*$/.test(text);
   const q = slash ? text.slice(1).toLowerCase() : "";
@@ -5794,9 +5808,12 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
   };
   const submit = () => {
     const v = text.trim();
-    if (!v || slash || sending) return;
-    onSend(v);
+    if ((!v && !photo) || slash || sending) return;
+    if (photo && v.length > 1024) return setPhotoError("With a photo, the message can be at most 1024 characters.");
+    onSend(v, photo);
     setText("");
+    setPhoto(null);
+    setPhotoError(null);
   };
   let notice = null;
   if (chat.optedOut) notice = `${firstName({ name })} replied STOP, so WhatsApp messages to this number are blocked. They can reply START to receive messages again.`;
@@ -5816,14 +5833,24 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
       ) : (
         <div className="relative rounded-xl border border-transparent bg-white focus-within:border-[#00a884] transition-colors duration-150">
           {slash && quick.length > 0 && (
-            <div className="absolute left-2 bottom-full mb-2 w-72 rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
+            <div className="absolute left-2 bottom-full mb-2 w-72 max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
               <MenuHeading>Quick replies</MenuHeading>
               {quick.map((t, i) => (
-                <button key={t.id} onMouseEnter={() => setTplIdx(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickQuick(t)} className={`w-full flex items-center gap-2 h-8 px-2 rounded-md text-body text-left ${i === tplIdx ? "bg-surface-hover" : ""}`}>
+                <button key={t.id} ref={i === tplIdx ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined} onMouseEnter={() => setTplIdx(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickQuick(t)} className={`w-full flex items-center gap-2 h-8 px-2 rounded-md text-body text-left ${i === tplIdx ? "bg-surface-hover" : ""}`}>
                   <Slash className="h-3 w-3 text-ink-4" />
                   {t.name}
                 </button>
               ))}
+            </div>
+          )}
+          {photo && (
+            <div className="flex items-center gap-2 px-3 pt-2.5">
+              {/* eslint-disable-next-line @next/next/no-img-element -- local data: preview */}
+              <img src={photo.dataUrl} alt="" className="h-14 w-14 rounded-md object-cover border border-line" />
+              <span className="flex-1 min-w-0 truncate text-small text-ink-3">{photo.name} · the message below goes as its caption</span>
+              <button onClick={() => setPhoto(null)} aria-label="Remove photo" className="h-7 w-7 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink">
+                <X className="h-4 w-4" />
+              </button>
             </div>
           )}
           <div className="flex items-end gap-2 px-3 pb-2.5 pt-2">
@@ -5845,15 +5872,20 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
               placeholder="Reply on WhatsApp… type / for quick replies"
               className="flex-1 resize-none bg-transparent text-body leading-relaxed outline-none focus-visible:outline-none placeholder:text-ink-placeholder"
             />
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => { pickPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+            <button onClick={() => fileRef.current?.click()} title="Attach a photo (e.g. payment QR code)" aria-label="Attach a photo" className="h-8 w-8 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink">
+              <ImageIcon className="h-4 w-4" />
+            </button>
             <button onClick={onTemplate} title="Send an approved template" aria-label="Send an approved template" className="h-8 w-8 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink">
               <FileText className="h-4 w-4" />
             </button>
-            <button onClick={submit} disabled={!text.trim() || slash || sending} className="h-8 shrink-0 rounded-md px-3 text-small font-medium flex items-center gap-1.5 bg-[#00a884] text-white hover:bg-[#008f72] transition-colors duration-150 disabled:opacity-35">
+            <button onClick={submit} disabled={(!text.trim() && !photo) || slash || sending} className="h-8 shrink-0 rounded-md px-3 text-small font-medium flex items-center gap-1.5 bg-[#00a884] text-white hover:bg-[#008f72] transition-colors duration-150 disabled:opacity-35">
               <Send className="h-3.5 w-3.5" /> {sending ? "Sending…" : "Send"}
             </button>
           </div>
         </div>
       )}
+      {photoError && <div role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small text-red-800">{photoError}</div>}
       {error && <div role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small text-red-800">Not sent. {error.message}</div>}
     </div>
   );
@@ -5956,16 +5988,17 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
     if (j.warning) showToast(j.warning);
   };
 
-  const send = async (text) => {
+  const send = async (text, photo) => {
     if (!chat || sending) return;
     const c = baseChat;
     setSendError(null);
-    setSending({ chatId: c.id, text, at: new Date() });
+    setSending({ chatId: c.id, text: photo ? (text ? `📷 Photo
+${text}` : "📷 Photo") : text, at: new Date() });
     try {
-      const j = await postWa({ action: "send", phone: c.phone, text });
-      afterSent(c, j, text);
+      const j = await postWa(photo ? { action: "image", phone: c.phone, text, image: photo.dataUrl } : { action: "send", phone: c.phone, text });
+      afterSent(c, j, j.message?.message || text);
     } catch (err) {
-      setSendError({ chatId: c.id, text, message: err.message });
+      setSendError({ chatId: c.id, text, photo, message: err.message });
       if (err.windowClosed) onReload();
     } finally {
       setSending(null);

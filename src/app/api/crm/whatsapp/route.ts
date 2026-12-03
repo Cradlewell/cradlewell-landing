@@ -9,6 +9,8 @@ import { GRAPH, fillTemplate, last10, linkValue, summarizeTemplate, templateComp
                           first load), opted-out numbers, and whether sending works.
    GET  ?templates=1    → approved message templates from Meta.
    POST { action: "send", phone, text }                       → reply in the 24-hour window
+   POST { action: "image", phone, image, text }               → a JPEG/PNG photo (data: URL) with an
+        optional caption, in the 24-hour window (e.g. the payment QR code)
    POST { action: "template", phone, name, language, vars, links } → approved template (any time);
         links: one value per link button (a full link or just its end)
    ========================================================================== */
@@ -16,6 +18,9 @@ import { GRAPH, fillTemplate, last10, linkValue, summarizeTemplate, templateComp
 const TOKEN = process.env.WHATSAPP_ACCESS_TOKEN;
 const PHONE_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
 const WABA_ID = process.env.WHATSAPP_WABA_ID ?? process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+
+// Stays under Vercel's 4.5 MB request limit once base64-encoded
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 
 const configured = () => !!(TOKEN && PHONE_ID);
 // Messages only go to customers from the live site. Local and preview copies
@@ -93,10 +98,7 @@ export async function POST(req: NextRequest) {
   if (optErr) return NextResponse.json({ error: "Couldn't check whether this customer opted out. Try again." }, { status: 503 });
   if (sessions?.some((s) => s.step === "opted_out")) return NextResponse.json({ error: "This customer replied STOP, so WhatsApp messages to them are blocked." }, { status: 403 });
 
-  if (body.action === "send") {
-    const text = String(body.text ?? "").trim();
-    if (!text) return NextResponse.json({ error: "Write a message first." }, { status: 400 });
-    if (text.length > 4096) return NextResponse.json({ error: "WhatsApp messages can be at most 4096 characters." }, { status: 400 });
+  const windowClosed = async () => {
     const { data: lastIn } = await supabase
       .from("whatsapp_messages")
       .select("created_at")
@@ -104,10 +106,41 @@ export async function POST(req: NextRequest) {
       .eq("direction", "inbound")
       .order("created_at", { ascending: false })
       .limit(1);
-    if (!windowOpen(lastIn?.[0]?.created_at)) {
-      return NextResponse.json({ error: "More than 24 hours since the customer's last message. WhatsApp only allows an approved template now.", windowClosed: true }, { status: 409 });
-    }
+    return windowOpen(lastIn?.[0]?.created_at)
+      ? null
+      : NextResponse.json({ error: "More than 24 hours since the customer's last message. WhatsApp only allows an approved template now.", windowClosed: true }, { status: 409 });
+  };
+
+  if (body.action === "send") {
+    const text = String(body.text ?? "").trim();
+    if (!text) return NextResponse.json({ error: "Write a message first." }, { status: 400 });
+    if (text.length > 4096) return NextResponse.json({ error: "WhatsApp messages can be at most 4096 characters." }, { status: 400 });
+    const closed = await windowClosed();
+    if (closed) return closed;
     return deliver(to, { type: "text", text: { body: text, preview_url: true } }, text);
+  }
+
+  if (body.action === "image") {
+    const caption = String(body.text ?? "").trim();
+    if (caption.length > 1024) return NextResponse.json({ error: "A photo's caption can be at most 1024 characters." }, { status: 400 });
+    const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(body.image ?? ""));
+    if (!m) return NextResponse.json({ error: "Attach a JPEG or PNG photo." }, { status: 400 });
+    const bytes = Buffer.from(m[2], "base64");
+    if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return NextResponse.json({ error: "The photo must be under 3 MB." }, { status: 400 });
+    const closed = await windowClosed();
+    if (closed) return closed;
+    // WhatsApp needs the file uploaded first; the message then points at its media id
+    const form = new FormData();
+    form.append("messaging_product", "whatsapp");
+    form.append("type", m[1]);
+    form.append("file", new Blob([bytes], { type: m[1] }), m[1] === "image/png" ? "photo.png" : "photo.jpg");
+    const up = await fetch(`${GRAPH}/${PHONE_ID}/media`, { method: "POST", headers: { Authorization: `Bearer ${TOKEN}` }, body: form });
+    const upJson = await up.json().catch(() => ({}));
+    if (!up.ok || !upJson?.id) {
+      console.error("[crm/whatsapp media] Meta error", up.status, JSON.stringify(upJson?.error ?? upJson));
+      return NextResponse.json({ error: `WhatsApp didn't accept the photo${upJson?.error?.message ? `: ${upJson.error.message}` : "."}` }, { status: 502 });
+    }
+    return deliver(to, { type: "image", image: { id: upJson.id, ...(caption ? { caption } : {}) } }, caption ? `📷 Photo\n${caption}` : "📷 Photo");
   }
 
   if (body.action === "template") {
