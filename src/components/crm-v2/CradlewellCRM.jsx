@@ -5803,6 +5803,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
   const quick = quickRepliesFor(q);
   const pickQuick = (t) => {
     setText(fillQuickReply(t.text, composerLead));
+    if (t.image) setPhoto({ dataUrl: t.image, name: `${t.name} image` });
     setTplIdx(0);
     setTimeout(() => ref.current?.focus(), 0);
   };
@@ -9578,8 +9579,42 @@ function ReasonSettings(props) {
 
 const QUICK_REPLY_SAMPLE = { name: "Priya Sharma", package: "Together", quoted: 120000, services: ["Night care", "Lactation support"], shiftType: "Night", shiftHours: 12, careStart: new Date(2026, 11, 15) };
 
+// An image as a data: URL scaled to fit max px, small enough to keep in the team's settings.
+// PNG keeps a QR code sharp; a big photo falls back to JPEG.
+const shrinkImage = (file, max = 800) =>
+  new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new window.Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k);
+      c.height = Math.round(img.height * k);
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      const png = c.toDataURL("image/png");
+      resolve(png.length < 400000 ? png : c.toDataURL("image/jpeg", 0.9));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read that image.")); };
+    img.src = url;
+  });
+
 function QuickReplySettings({ s, upd, patch, remove }) {
   const list = s.quickReplies || [];
+  const [imgError, setImgError] = useState(null); // { id, message }
+  const addImage = async (id, file) => {
+    setImgError(null);
+    if (!file) return;
+    if (!file.type.startsWith("image/")) return setImgError({ id, message: "Choose an image file (PNG or JPEG)." });
+    try {
+      patch("quickReplies", id, { image: await shrinkImage(file) });
+    } catch (e) {
+      setImgError({ id, message: e.message });
+    }
+  };
   const add = () => upd("quickReplies", (l) => [...(l || []), { id: sid(), name: "", text: "" }]);
   const names = list.map((r) => r.name.trim().toLowerCase()).filter(Boolean);
   return (
@@ -9609,6 +9644,22 @@ function QuickReplySettings({ s, upd, patch, remove }) {
                 rows={3}
                 className="mt-2 w-full resize-y rounded-md border border-line-control px-2.5 py-2 text-body text-ink outline-none focus:border-line-heavy"
               />
+              <div className="mt-2 flex items-center gap-2">
+                {r.image ? (
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- saved data: image */}
+                    <img src={r.image} alt={`Image sent with ${r.name || "this quick reply"}`} className="h-14 w-14 rounded-md object-contain border border-line bg-white" />
+                    <span className="text-small text-ink-3">Sent as a photo, with the message below it as the caption.</span>
+                    <button onClick={() => patch("quickReplies", r.id, { image: null })} className="ml-auto h-7 rounded-md px-2 text-small text-ink-3 hover:bg-surface-hover hover:text-ink">Remove image</button>
+                  </>
+                ) : (
+                  <label className="inline-flex items-center gap-1.5 h-7 rounded-md px-2 text-small text-ink-3 hover:bg-surface-hover hover:text-ink cursor-pointer">
+                    <ImageIcon className="h-3.5 w-3.5" /> Add image (e.g. payment QR code)
+                    <input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => { addImage(r.id, e.target.files?.[0]); e.target.value = ""; }} />
+                  </label>
+                )}
+              </div>
+              {imgError?.id === r.id && <div role="alert" className="mt-1 text-small text-red-700">{imgError.message}</div>}
               {r.text.trim() && (
                 <div className="mt-1.5 text-small text-ink-4">
                   <span className="font-medium text-ink-3">Example: </span>
