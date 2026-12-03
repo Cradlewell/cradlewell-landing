@@ -5797,6 +5797,13 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
     reader.onerror = () => setPhotoError("Couldn't read that photo.");
     reader.readAsDataURL(file);
   };
+  // The box grows with the message (up to about 12 lines), so a picked quick reply shows in full
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 288)}px`;
+  }, [text]);
   const composerLead = lead || { name, package: null, services: [], careStart: null, shiftType: null };
   const slash = /^\/[^\n/]*$/.test(text);
   const q = slash ? text.slice(1).toLowerCase() : "";
@@ -5834,12 +5841,15 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
       ) : (
         <div className="relative rounded-xl border border-transparent bg-white focus-within:border-[#00a884] transition-colors duration-150">
           {slash && quick.length > 0 && (
-            <div className="absolute left-2 bottom-full mb-2 w-72 max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
+            <div className="absolute left-2 bottom-full mb-2 w-96 max-w-[calc(100vw-3rem)] max-h-80 overflow-y-auto overscroll-contain rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
               <MenuHeading>Quick replies</MenuHeading>
               {quick.map((t, i) => (
-                <button key={t.id} ref={i === tplIdx ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined} onMouseEnter={() => setTplIdx(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickQuick(t)} className={`w-full flex items-center gap-2 h-8 px-2 rounded-md text-body text-left ${i === tplIdx ? "bg-surface-hover" : ""}`}>
-                  <Slash className="h-3 w-3 text-ink-4" />
-                  {t.name}
+                <button key={t.id} ref={i === tplIdx ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined} onMouseEnter={() => setTplIdx(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickQuick(t)} className={`w-full flex items-start gap-2 px-2 py-1.5 rounded-md text-body text-left ${i === tplIdx ? "bg-surface-hover" : ""}`}>
+                  <Slash className="h-3 w-3 mt-1 shrink-0 text-ink-4" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">{t.name}{t.image && <ImageIcon className="h-3 w-3 text-ink-4" aria-label="with image" />}</span>
+                    <span className="block truncate text-small text-ink-4">{fillQuickReply(t.text, composerLead)}</span>
+                  </span>
                 </button>
               ))}
             </div>
@@ -5871,7 +5881,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
                 if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
               }}
               placeholder="Reply on WhatsApp… type / for quick replies"
-              className="flex-1 resize-none bg-transparent text-body leading-relaxed outline-none focus-visible:outline-none placeholder:text-ink-placeholder"
+              className="flex-1 resize-none overflow-y-auto bg-transparent text-body leading-relaxed outline-none focus-visible:outline-none placeholder:text-ink-placeholder"
             />
             <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => { pickPhoto(e.target.files?.[0]); e.target.value = ""; }} />
             <button onClick={() => fileRef.current?.click()} title="Attach a photo (e.g. payment QR code)" aria-label="Attach a photo" className="h-8 w-8 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink">
