@@ -10595,9 +10595,11 @@ function CRMApp({ initial }) {
   const waCursor = useRef(null);
   const waLoading = useRef(false);
   const waSeen = useRef(new Set());
+  const lastWaPoll = useRef(0);
   const loadWa = useCallback(async () => {
     if (waLoading.current) return;
     waLoading.current = true;
+    lastWaPoll.current = Date.now();
     try {
       const since = waCursor.current ? `?since=${encodeURIComponent(waCursor.current)}` : "";
       const res = await fetch(`/api/crm/whatsapp${since}`, { cache: "no-store" });
@@ -10618,8 +10620,9 @@ function CRMApp({ initial }) {
   }, []);
   useEffect(() => {
     loadWa();
-    const every = activeNav === "inbox" ? 3000 : 15000;
-    const t = setInterval(() => { if (!document.hidden) loadWa(); }, every);
+    // Keeps checking while the tab is in the background (every 15 s; browsers may slow a hidden
+    // tab to about once a minute), so new messages still chime and show in the tab title
+    const t = setInterval(() => { if (!document.hidden || Date.now() - lastWaPoll.current >= 15000) loadWa(); }, activeNav === "inbox" ? 3000 : 15000);
     const onVisible = () => { if (!document.hidden) loadWa(); };
     document.addEventListener("visibilitychange", onVisible);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
@@ -10688,6 +10691,12 @@ function CRMApp({ initial }) {
     showToast(`Sold ${EXPERT[expert].name.toLowerCase()}${pack > 1 ? ` pack of ${pack}` : ""} to ${lead.name}${sendLink ? " · payment link sent" : ""}`);
   };
   const unreadChats = chats.filter((c) => c.unread).length; // the Inbox badge, same as its Unread filter
+  // "(2) Cradlewell CRM" in the browser tab, so unread chats show while working in other tabs
+  const baseTitle = useRef(null);
+  useEffect(() => {
+    baseTitle.current ??= document.title.replace(/^(d+) /, "");
+    document.title = unreadChats ? `(${unreadChats}) ${baseTitle.current}` : baseTitle.current;
+  }, [unreadChats]);
   const [followups, setFollowups] = useState(() => initial.followups);
   // Won, Lost and Deferred settle the lead's open tasks wherever the stage was
   // changed from (record, list, pipeline, bulk edit), so it's watched here.
