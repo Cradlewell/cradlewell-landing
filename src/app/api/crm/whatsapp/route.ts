@@ -13,6 +13,8 @@ import { GRAPH, fillTemplate, last10, linkValue, summarizeTemplate, templateComp
         optional caption, in the 24-hour window (e.g. the payment QR code)
    POST { action: "template", phone, name, language, vars, links } → approved template (any time);
         links: one value per link button (a full link or just its end)
+   DELETE ?phone=10 digits → deletes that number's chat from the CRM (not from the customer's
+        phone). The lead and any STOP opt-out stay.
    ========================================================================== */
 
 const TOKEN = process.env.WHATSAPP_ACCESS_TOKEN;
@@ -161,6 +163,19 @@ export async function POST(req: NextRequest) {
     return deliver(to, { type: "template", template: { name, language: { code: language }, ...(components.length ? { components } : {}) } }, shown);
   }
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+}
+
+export async function DELETE(req: NextRequest) {
+  const authErr = await requireAuth(req);
+  if (authErr) return authErr;
+  const phone = last10(req.nextUrl.searchParams.get("phone"));
+  if (phone.length !== 10) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
+  const { error, count } = await supabase.from("whatsapp_messages").delete({ count: "exact" }).in("wa_phone", [toWaNumber(phone), phone]);
+  if (error) {
+    console.error("[crm/whatsapp DELETE]", error.message);
+    return NextResponse.json({ error: "Couldn't delete the chat. Try again." }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true, deleted: count ?? 0 });
 }
 
 // Sends through the Cloud API, then stores the message so it shows in the inbox.

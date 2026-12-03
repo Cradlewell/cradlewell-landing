@@ -12,7 +12,7 @@ import {
   LogOut, Flag, ChevronUp, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
-import { EMPTY_WA, mergeWa, buildChats, quietFor, RECENT_MS } from "./whatsapp-inbox";
+import { EMPTY_WA, mergeWa, buildChats, quietFor, RECENT_MS, last10 } from "./whatsapp-inbox";
 import { crmPath } from "@/lib/crm-host";
 import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, isStashed } from "./data";
 import {
@@ -5905,7 +5905,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
 // The chat with the newest message
 const latestChatId = (chats) => chats.reduce((best, c) => (!best || (lastMessage(c)?.at || 0) > (lastMessage(best)?.at || 0) ? c : best), null)?.id;
 
-function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey, openRequest, onSent, onReload }) {
+function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey, openRequest, onSent, onReload, onChatDeleted }) {
   const [filter, setFilter] = useState("all");
   // Clicking Inbox in the sidebar always lands on All, with the latest chat open
   useEffect(() => {
@@ -6016,6 +6016,28 @@ ${text}` : "📷 Photo") : text, at: new Date() });
     }
   };
 
+  const [deleting, setDeleting] = useState(false);
+  const deleteChat = async () => {
+    const c = baseChat;
+    if (!c || deleting) return;
+    if (!window.confirm(`Delete the whole WhatsApp chat with ${name}? This removes the messages from the CRM for everyone and can't be undone. The customer still has them on their phone, and the lead stays.`)) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/crm/whatsapp?phone=${encodeURIComponent(c.phone)}`, { method: "DELETE" });
+      if (res.status === 401) return void (window.location.href = crmPath("/crm/login"));
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || `Couldn't delete the chat (error ${res.status}).`);
+      onChatDeleted(c.phone);
+      setSelectedId(latestChatId(chats.filter((x) => x.id !== c.id)));
+      setMobileShowChat(false);
+      showToast(`Chat with ${name} deleted`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   // A number with messages but no lead (its lead was deleted): add it properly
   const createLead = () => {
     const t = Date.now();
@@ -6119,6 +6141,9 @@ ${text}` : "📷 Photo") : text, at: new Date() });
                 <div className="truncate text-body-lg text-[#111b21]">{name}</div>
                 <div className="text-small text-[#667781] tabular-nums truncate">{careLine}</div>
               </div>
+              <button onClick={deleteChat} disabled={deleting} title="Delete chat" aria-label={`Delete chat with ${name}`} className="h-9 w-9 shrink-0 rounded-full flex items-center justify-center text-[#54656f] hover:bg-black/5 hover:text-red-700 disabled:opacity-40">
+                <Trash2 className="h-[18px] w-[18px]" />
+              </button>
             </div>
 
             <ChatThread chat={chat} lead={lead} name={name} now={now} scrollKey={chat.messages.length} />
@@ -10627,6 +10652,8 @@ function CRMApp({ initial }) {
     document.addEventListener("visibilitychange", onVisible);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
   }, [activeNav, loadWa]);
+  // Drops a deleted chat's messages here too (they're already gone from the database)
+  const deleteWaChat = useCallback((phone) => setWa((s) => ({ ...s, messages: new Map([...s.messages].filter(([, m]) => last10(m.wa_phone) !== last10(phone))) })), []);
   const addWaMessage = useCallback((row) => row && setWa((s) => mergeWa(s, { messages: [row], canSend: s.canSend, sendBlockedReason: s.sendBlockedReason })), []);
   // Read times for chats from numbers with no lead (saved for the team like settings)
   const [inboxReads, setInboxReads] = useState(() => initial.inboxReads || {});
@@ -11181,6 +11208,7 @@ function CRMApp({ initial }) {
               onContactRead={markContactRead}
               onSent={addWaMessage}
               onReload={loadWa}
+              onChatDeleted={deleteWaChat}
               leads={leads}
               setLeads={setLeads}
               setFollowups={setFollowups}
