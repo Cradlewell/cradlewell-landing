@@ -10495,8 +10495,8 @@ function CRMApp({ initial }) {
     }
   }, [leads]);
   // WhatsApp inbox: stored messages from /api/crm/whatsapp, loaded once and then
-  // topped up with only what's new (every 15 s on the Inbox, every minute
-  // elsewhere for the menu count). Paused while the tab is hidden.
+  // topped up with only what's new (every 3 s on the Inbox, every 15 s
+  // elsewhere for the menu count and sound). Paused while the tab is hidden.
   const [wa, setWa] = useState(EMPTY_WA);
   const waCursor = useRef(null);
   const waLoading = useRef(false);
@@ -10524,7 +10524,7 @@ function CRMApp({ initial }) {
   }, []);
   useEffect(() => {
     loadWa();
-    const every = activeNav === "inbox" ? 15000 : 60000;
+    const every = activeNav === "inbox" ? 3000 : 15000;
     const t = setInterval(() => { if (!document.hidden) loadWa(); }, every);
     const onVisible = () => { if (!document.hidden) loadWa(); };
     document.addEventListener("visibilitychange", onVisible);
