@@ -66,6 +66,7 @@ async function storeInbound(m: InboundMessage) {
     direction: "inbound",
     message: m.text,
     wa_message_id: m.waMessageId,
+    media_id: m.mediaId,
     created_at: m.at,
   });
   // 23505 = already stored. Meta is retrying, often because a step below failed

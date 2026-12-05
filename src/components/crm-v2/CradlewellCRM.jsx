@@ -5435,7 +5435,57 @@ function MessageBody({ m }) {
         <div className="flex items-center gap-1 border-t border-line px-2.5 py-1.5 text-caption text-ink-4"><ImageIcon className="h-3 w-3" /> payment-screenshot.jpg</div>
       </div>
     );
+  if (m.mediaId) return <ChatPhoto id={m.mediaId} caption={String(m.text || "").replace(/^📷 Photo(?: · |\n)?/, "")} />;
+  const loc = /^📍 Location(?:: ([\s\S]*?))? \((-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)\)$/.exec(m.text || "");
+  if (loc) return <ChatLocation address={loc[1]} lat={+loc[2]} lng={+loc[3]} />;
   return <span className="whitespace-pre-line">{m.text}</span>;
+}
+
+function ChatPhoto({ id, caption }) {
+  const [failed, setFailed] = useState(false);
+  const src = `/api/crm/whatsapp?media=${encodeURIComponent(id)}`;
+  return (
+    <div className="-mx-2 -mt-0.5">
+      {failed ? (
+        <div className="flex h-24 w-[240px] items-center justify-center gap-1.5 rounded-md bg-black/[0.04] text-caption text-ink-4"><ImageIcon className="h-4 w-4" /> Photo no longer available</div>
+      ) : (
+        <a href={src} target="_blank" rel="noopener noreferrer" className="block">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt={caption || "Photo from chat"} loading="lazy" onError={() => setFailed(true)} className="block max-h-80 w-[260px] max-w-full rounded-md bg-black/[0.04] object-cover" />
+        </a>
+      )}
+      {caption && <div className="px-2 pt-1.5 whitespace-pre-line">{caption}</div>}
+    </div>
+  );
+}
+
+// A 3×3 block of OpenStreetMap tiles, shifted so the pin sits in the middle of the card
+function ChatLocation({ address, lat, lng }) {
+  const z = 16, n = 2 ** z, W = 260, H = 150;
+  const fx = ((lng + 180) / 360) * n;
+  const r = (lat * Math.PI) / 180;
+  const fy = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n;
+  const tx = Math.floor(fx), ty = Math.floor(fy);
+  const left = W / 2 - (fx - tx + 1) * 256, top = H / 2 - (fy - ty + 1) * 256;
+  const maps = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  return (
+    <a href={maps} target="_blank" rel="noopener noreferrer" className="-mx-2 -mt-0.5 block w-[260px] max-w-full">
+      <div className="relative overflow-hidden rounded-md bg-[#e8e4dc]" style={{ height: H }}>
+        <div className="absolute grid grid-cols-3" style={{ left, top, width: 768 }}>
+          {[-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={`${dx},${dy}`} src={`https://tile.openstreetmap.org/${z}/${tx + dx}/${ty + dy}.png`} alt="" width={256} height={256} loading="lazy" className="block" />
+          )))}
+        </div>
+        <MapPin className="absolute h-8 w-8 -translate-x-1/2 -translate-y-full fill-red-500 text-red-700" style={{ left: W / 2, top: H / 2 }} />
+        <span className="absolute bottom-0.5 right-1 text-[9px] text-ink-4">© OpenStreetMap</span>
+      </div>
+      <div className="px-2 pt-1.5">
+        <div className="text-body text-[#111b21]">{address || "Shared location"}</div>
+        <div className="text-caption text-[#027eb5]">Open in Google Maps</div>
+      </div>
+    </a>
+  );
 }
 
 // WhatsApp's look for the inbox chat: beige wallpaper with faint line drawings

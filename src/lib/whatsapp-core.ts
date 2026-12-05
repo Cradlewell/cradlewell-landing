@@ -46,6 +46,8 @@ export interface InboundMessage {
   text: string; // what the inbox shows
   type: string;
   profileName: string | null;
+  // Meta's id for a photo, so the inbox can load it (only images for now)
+  mediaId: string | null;
   // A reaction or an unsupported/system message doesn't ask for a reply
   wantsReply: boolean;
 }
@@ -199,6 +201,7 @@ export function parseWebhook(body: Json): { messages: InboundMessage[]; statuses
           text: text || "(empty message)",
           type: String(m.type ?? "unknown"),
           profileName: names.get(String(m.from)) ?? null,
+          mediaId: m.type === "image" && m.image?.id ? String(m.image.id) : null,
           wantsReply,
         });
       }

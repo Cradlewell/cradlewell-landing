@@ -18,8 +18,14 @@ test("a text message is read with the sender, profile name and WhatsApp time", (
   assert.equal(statuses.length, 0);
   assert.deepEqual(messages[0], {
     waPhone: "919800000001", waMessageId: "wamid.A", at: new Date(1795000000 * 1000).toISOString(),
-    text: "Hi, need a night nurse", type: "text", profileName: "Test Parent", wantsReply: true,
+    text: "Hi, need a night nurse", type: "text", profileName: "Test Parent", mediaId: null, wantsReply: true,
   });
+});
+
+test("a photo keeps its media id so the inbox can show it", () => {
+  const { messages } = parseWebhook(hook({ messages: [{ from: "919800000001", id: "wamid.P", timestamp: "1795000000", type: "image", image: { id: "123456", caption: "rash" } }] }));
+  assert.equal(messages[0].mediaId, "123456");
+  assert.equal(messages[0].text, "📷 Photo · rash");
 });
 
 test("every message and receipt in one call is kept, not just the first", () => {

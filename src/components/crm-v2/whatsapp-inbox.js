@@ -62,6 +62,7 @@ export function buildChats({ wa, leads, now = new Date(), contactReads = {} }) {
         id: r.id,
         from: inbound ? "lead" : "agent",
         text: r.message,
+        mediaId: r.media_id || null,
         at: new Date(r.created_at),
         ticks: inbound ? null : r.pending ? "sending" : st?.status || "sent",
         error: st?.status === "failed" ? st.error || "Not delivered" : null,

@@ -8,6 +8,7 @@ import { GRAPH, fillTemplate, last10, linkValue, summarizeTemplate, templateComp
    GET  ?since=ISO      → messages and delivery receipts after `since` (all on
                           first load), opted-out numbers, and whether sending works.
    GET  ?templates=1    → approved message templates from Meta.
+   GET  ?media=ID       → a chat photo, fetched from Meta (it needs our token, so the browser can't).
    POST { action: "send", phone, text }                       → reply in the 24-hour window
    POST { action: "image", phone, image, text }               → a JPEG/PNG photo (data: URL) with an
         optional caption, in the 24-hour window (e.g. the payment QR code)
@@ -32,7 +33,7 @@ const sendBlockedReason = () =>
   !configured() ? "WhatsApp isn't set up on the server (access token or phone number id missing)." : "Sending is turned off on this copy of the CRM. It only works on the live site.";
 
 // created_at: when the customer sent it (can be hours before it reaches us). received_at: when it was stored.
-type MsgRow = { id: string; wa_phone: string; direction: string; message: string; created_at: string; received_at: string; wa_message_id: string | null };
+type MsgRow = { id: string; wa_phone: string; direction: string; message: string; created_at: string; received_at: string; wa_message_id: string | null; media_id: string | null };
 type EventRow = { payload: { wamid?: string; status?: string; errors?: { title?: string; message?: string }[] | null } | null; created_at: string };
 
 export async function GET(req: NextRequest) {
@@ -40,6 +41,7 @@ export async function GET(req: NextRequest) {
   if (authErr) return authErr;
   const p = req.nextUrl.searchParams;
   if (p.get("templates")) return listTemplates();
+  if (p.has("media")) return mediaFile(p.get("media") ?? "");
 
   const since = p.get("since");
   const sinceIso = since && !Number.isNaN(Date.parse(since)) ? new Date(since).toISOString() : null;
@@ -49,7 +51,7 @@ export async function GET(req: NextRequest) {
   try {
     const [messages, events, optedOut] = await Promise.all([
       fetchAllPages<MsgRow>((from, to) => {
-        let q = supabase.from("whatsapp_messages").select("id, wa_phone, direction, message, created_at, received_at, wa_message_id");
+        let q = supabase.from("whatsapp_messages").select("id, wa_phone, direction, message, created_at, received_at, wa_message_id, media_id");
         if (fromIso) q = q.gt("received_at", fromIso);
         return q.order("received_at", { ascending: true }).range(from, to);
       }),
@@ -142,7 +144,7 @@ export async function POST(req: NextRequest) {
       console.error("[crm/whatsapp media] Meta error", up.status, JSON.stringify(upJson?.error ?? upJson));
       return NextResponse.json({ error: `WhatsApp didn't accept the photo${upJson?.error?.message ? `: ${upJson.error.message}` : "."}` }, { status: 502 });
     }
-    return deliver(to, { type: "image", image: { id: upJson.id, ...(caption ? { caption } : {}) } }, caption ? `📷 Photo\n${caption}` : "📷 Photo");
+    return deliver(to, { type: "image", image: { id: upJson.id, ...(caption ? { caption } : {}) } }, caption ? `📷 Photo\n${caption}` : "📷 Photo", String(upJson.id));
   }
 
   if (body.action === "template") {
@@ -179,7 +181,7 @@ export async function DELETE(req: NextRequest) {
 }
 
 // Sends through the Cloud API, then stores the message so it shows in the inbox.
-async function deliver(to: string, payload: Record<string, unknown>, shown: string) {
+async function deliver(to: string, payload: Record<string, unknown>, shown: string, mediaId: string | null = null) {
   const res = await fetch(`${GRAPH}/${PHONE_ID}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
@@ -197,6 +199,7 @@ async function deliver(to: string, payload: Record<string, unknown>, shown: stri
     direction: "outbound",
     message: shown,
     wa_message_id: json?.messages?.[0]?.id ?? null,
+    media_id: mediaId,
     created_at: new Date().toISOString(),
   };
   const { error } = await supabase.from("whatsapp_messages").insert(row);
@@ -206,6 +209,22 @@ async function deliver(to: string, payload: Record<string, unknown>, shown: stri
     return NextResponse.json({ ok: true, message: row, warning: "Sent, but the CRM couldn't save its copy. It may not show after a refresh." });
   }
   return NextResponse.json({ ok: true, message: row });
+}
+
+// Meta keeps media for about 30 days; older photos show as unavailable.
+async function mediaFile(id: string) {
+  if (!/^\d{1,30}$/.test(id) || !TOKEN) return NextResponse.json({ error: "Photo not found" }, { status: 404 });
+  try {
+    const meta = await fetch(`${GRAPH}/${id}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+    const info = await meta.json().catch(() => ({}));
+    if (!meta.ok || !info?.url || !/^image\/(jpeg|png|webp)$/.test(info.mime_type ?? "")) return NextResponse.json({ error: "Photo not available" }, { status: 404 });
+    const file = await fetch(info.url, { headers: { Authorization: `Bearer ${TOKEN}` } });
+    if (!file.ok) return NextResponse.json({ error: "Photo not available" }, { status: 404 });
+    return new NextResponse(file.body, { headers: { "Content-Type": info.mime_type, "Cache-Control": "private, max-age=604800, immutable", "X-Content-Type-Options": "nosniff" } });
+  } catch (err) {
+    console.error("[crm/whatsapp media GET]", err);
+    return NextResponse.json({ error: "Photo not available" }, { status: 502 });
+  }
 }
 
 let templateCache: { at: number; list: TemplateInfo[] } | null = null;
