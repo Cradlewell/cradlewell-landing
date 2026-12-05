@@ -5461,28 +5461,44 @@ function ChatPhoto({ id, caption }) {
 
 // A 3×3 block of OpenStreetMap tiles, shifted so the pin sits in the middle of the card
 function ChatLocation({ address, lat, lng }) {
-  const z = 16, n = 2 ** z, W = 260, H = 150;
+  const z = 16, n = 2 ** z, W = 280, H = 150;
   const fx = ((lng + 180) / 360) * n;
   const r = (lat * Math.PI) / 180;
   const fy = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n;
   const tx = Math.floor(fx), ty = Math.floor(fy);
   const left = W / 2 - (fx - tx + 1) * 256, top = H / 2 - (fy - ty + 1) * 256;
   const maps = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+  // "Raja Ritz Avenue, BLOCK-2, HOSUR ROAD, …" → place name on top, the rest below
+  const [place, ...rest] = (address || "").split(",").map((s) => s.trim()).filter(Boolean);
   return (
-    <a href={maps} target="_blank" rel="noopener noreferrer" className="-mx-2 -mt-0.5 block w-[260px] max-w-full">
-      <div className="relative overflow-hidden rounded-md bg-[#e8e4dc]" style={{ height: H }}>
-        <div className="absolute grid grid-cols-3" style={{ left, top, width: 768 }}>
+    <a href={maps} target="_blank" rel="noopener noreferrer" className="group -mx-2 -mt-0.5 block w-[280px] max-w-full overflow-hidden rounded-lg bg-white ring-1 ring-black/[0.06]">
+      <div className="relative overflow-hidden bg-[#eef0ee]" style={{ height: H }}>
+        <div className="absolute grid grid-cols-3 saturate-[0.55] contrast-[0.95] brightness-[1.03] transition-transform duration-500 ease-out group-hover:scale-[1.04]" style={{ left, top, width: 768, transformOrigin: `${W / 2 - left}px ${H / 2 - top}px` }}>
           {[-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => (
             // eslint-disable-next-line @next/next/no-img-element
             <img key={`${dx},${dy}`} src={`https://tile.openstreetmap.org/${z}/${tx + dx}/${ty + dy}.png`} alt="" width={256} height={256} loading="lazy" className="block" />
           )))}
         </div>
-        <MapPin className="absolute h-8 w-8 -translate-x-1/2 -translate-y-full fill-red-500 text-red-700" style={{ left: W / 2, top: H / 2 }} />
-        <span className="absolute bottom-0.5 right-1 text-[9px] text-ink-4">© OpenStreetMap</span>
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/10" />
+        {/* Pin: soft halo on the spot, a dark teardrop above it */}
+        <span className="absolute h-10 w-10 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#0b141a]/10" style={{ left: W / 2, top: H / 2 }} />
+        <span className="absolute h-1.5 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-black/25 blur-[1px]" style={{ left: W / 2, top: H / 2 }} />
+        <span className="absolute -translate-x-1/2 drop-shadow-[0_3px_4px_rgba(0,0,0,0.3)]" style={{ left: W / 2, top: H / 2 - 34 }}>
+          <span className="flex h-7 w-7 rotate-45 items-center justify-center rounded-full rounded-br-none bg-[#0b141a] ring-2 ring-white">
+            <span className="h-2 w-2 rounded-full bg-white" />
+          </span>
+        </span>
+        <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-micro font-medium text-[#111b21] shadow-sm backdrop-blur">
+          <MapPin className="h-3 w-3" /> Location
+        </span>
+        <span className="absolute bottom-0.5 right-1.5 text-[9px] text-black/40">© OpenStreetMap</span>
       </div>
-      <div className="px-2 pt-1.5">
-        <div className="text-body text-[#111b21]">{address || "Shared location"}</div>
-        <div className="text-caption text-[#027eb5]">Open in Google Maps</div>
+      <div className="px-3 pt-2.5 pb-2">
+        <div className="truncate text-body font-medium text-[#111b21]">{place || "Shared location"}</div>
+        {rest.length > 0 && <div className="mt-0.5 line-clamp-2 text-caption leading-snug text-[#667781]">{rest.join(", ")}</div>}
+      </div>
+      <div className="flex items-center justify-center gap-1.5 border-t border-black/[0.06] py-2 text-caption font-medium text-[#027eb5] transition-colors group-hover:bg-[#f5f6f6]">
+        <ExternalLink className="h-3.5 w-3.5" /> Open in Google Maps
       </div>
     </a>
   );
