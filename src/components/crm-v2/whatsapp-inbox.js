@@ -7,6 +7,12 @@ export const WINDOW_MS = 24 * 60 * 60 * 1000;
 export const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
 const RANK = { sending: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
 export const last10 = (p) => String(p ?? "").replace(/\D/g, "").slice(-10);
+// Same rule as waKey in src/lib/whatsapp-core.ts: India by its last 10 digits, other countries in full
+export const waKey = (p) => {
+  const d = String(p ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  return d.length <= 10 || (d.length === 12 && d.startsWith("91")) ? d.slice(-10) : d;
+};
+export const showPhone = (p) => (p.length === 10 ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : `+${p}`);
 
 export const EMPTY_WA = { messages: new Map(), statuses: new Map(), optedOut: new Set(), cursor: null, loaded: false, error: null, canSend: false, sendBlockedReason: null, loadedAt: null };
 
@@ -57,12 +63,12 @@ export function buildChats({ wa, leads, now = new Date(), contactReads = {} }) {
   const leadByPhone = new Map();
   // The oldest lead for a number is the real one (the same rule the server uses)
   [...leads].sort((a, b) => (toDate(a.createdAt)?.getTime() || 0) - (toDate(b.createdAt)?.getTime() || 0)).forEach((l) => {
-    const p = last10(l.phone);
+    const p = waKey(l.phone);
     if (p && !leadByPhone.has(p)) leadByPhone.set(p, l);
   });
   const groups = new Map();
   for (const m of wa.messages.values()) {
-    const p = last10(m.wa_phone);
+    const p = waKey(m.wa_phone);
     if (!p) continue;
     if (!groups.has(p)) groups.set(p, []);
     groups.get(p).push(m);
@@ -71,7 +77,8 @@ export function buildChats({ wa, leads, now = new Date(), contactReads = {} }) {
   for (const [phone, rows] of groups) {
     // Plain string order (ISO times sort correctly); localeCompare was most of the cost on 10k rows
     rows.sort((a, b) => cmp(a.created_at, b.created_at) || cmp(a.id, b.id));
-    const lead = leadByPhone.get(phone) || null;
+    // Foreign leads made before full numbers were kept were saved with only the last 10 digits
+    const lead = leadByPhone.get(phone) || (phone.length > 10 && leadByPhone.get(phone.slice(-10))) || null;
     const messages = rows.map((r) => {
       const inbound = r.direction === "inbound";
       const st = !inbound && r.wa_message_id ? wa.statuses.get(r.wa_message_id) : null;
@@ -95,7 +102,7 @@ export function buildChats({ wa, leads, now = new Date(), contactReads = {} }) {
       id: phone,
       phone,
       leadId: lead?.id || null,
-      contact: lead ? null : { name: `+91 ${phone.slice(0, 5)} ${phone.slice(5)}`, phone },
+      contact: lead ? null : { name: showPhone(phone), phone },
       messages,
       lastInboundAt: lastIn,
       windowOpen: !!lastIn && now - lastIn <= WINDOW_MS,

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase-server";
-import { babyStageFromText, isOptIn, isOptOut, last10, parseWebhook, signatureValid, type InboundMessage } from "@/lib/whatsapp-core";
+import { babyStageFromText, isOptIn, isOptOut, parseWebhook, waKey, signatureValid, type InboundMessage } from "@/lib/whatsapp-core";
 
 /* ==========================================================================
    WhatsApp Cloud API webhook (Meta calls this; set it as the callback URL).
@@ -109,12 +109,13 @@ async function setOptOut(waPhone: string, out: boolean) {
 // The message moves the lead's last interaction and asks the team for a reply.
 // A new number becomes a new lead so nobody who writes in is lost.
 async function touchLead(m: InboundMessage) {
-  const phone = last10(m.waPhone);
+  const phone = waKey(m.waPhone);
   if (!phone) return;
   const { data: matches, error } = await supabase
     .from("leads")
     .select("id, meta, name, baby_status")
-    .eq("phone", phone)
+    // A foreign lead saved before full numbers were kept has only the last 10 digits
+    .in("phone", [phone, phone.slice(-10)])
     .order("created_at", { ascending: true })
     .limit(1);
   if (error) throw new Error(`lead lookup: ${error.message}`);

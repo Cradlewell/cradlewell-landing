@@ -11,6 +11,12 @@ export const WINDOW_MS = 24 * 60 * 60 * 1000;
 
 // Leads store the last 10 digits; WhatsApp uses the full international number.
 export const last10 = (phone: unknown): string => String(phone ?? "").replace(/\D/g, "").slice(-10);
+// One key per WhatsApp contact: an Indian number is its last 10 digits (as leads
+// store it), any other country keeps its full international number
+export const waKey = (phone: unknown): string => {
+  const d = String(phone ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  return d.length <= 10 || (d.length === 12 && d.startsWith("91")) ? d.slice(-10) : d;
+};
 export const toWaNumber = (phone: unknown): string => {
   const d = String(phone ?? "").replace(/\D/g, "");
   return d.length === 10 ? `91${d}` : d;

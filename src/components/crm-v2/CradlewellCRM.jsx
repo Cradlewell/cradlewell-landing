@@ -12,7 +12,7 @@ import {
   LogOut, Flag, ChevronUp, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
-import { EMPTY_WA, mergeWa, buildChats, quietFor, RECENT_MS, last10 } from "./whatsapp-inbox";
+import { EMPTY_WA, mergeWa, buildChats, quietFor, RECENT_MS, waKey, showPhone } from "./whatsapp-inbox";
 import { crmPath } from "@/lib/crm-host";
 import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, isStashed } from "./data";
 import {
@@ -6123,7 +6123,7 @@ ${text}` : "📷 Photo") : text, at: new Date() });
     showToast(`Added as a lead (${nl.customerId}). Open the record to add their name and details.`);
   };
 
-  const careLine = lead ? [lead.careUnknown ? null : `${careLabel(lead, now)}${lead.babies > 1 ? " · twins" : ""}`, lead.phone].filter(Boolean).join(" · ") : `+91 ${chat?.phone || ""}`;
+  const careLine = lead ? [lead.careUnknown ? null : `${careLabel(lead, now)}${lead.babies > 1 ? " · twins" : ""}`, lead.phone].filter(Boolean).join(" · ") : chat?.phone ? showPhone(chat.phone) : "";
   const quiet = wa.loaded ? quietFor(wa, now) : null;
 
   return (
@@ -10719,7 +10719,7 @@ function CRMApp({ initial }) {
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
   }, [activeNav, loadWa]);
   // Drops a deleted chat's messages here too (they're already gone from the database)
-  const deleteWaChat = useCallback((phone) => setWa((s) => ({ ...s, messages: new Map([...s.messages].filter(([, m]) => last10(m.wa_phone) !== last10(phone))) })), []);
+  const deleteWaChat = useCallback((phone) => setWa((s) => ({ ...s, messages: new Map([...s.messages].filter(([, m]) => waKey(m.wa_phone) !== waKey(phone))) })), []);
   const addWaMessage = useCallback((row) => row && setWa((s) => mergeWa(s, { messages: [row], canSend: s.canSend, sendBlockedReason: s.sendBlockedReason })), []);
   // Read times for chats from numbers with no lead (saved for the team like settings)
   const [inboxReads, setInboxReads] = useState(() => initial.inboxReads || {});

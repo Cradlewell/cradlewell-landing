@@ -70,6 +70,15 @@ test("a number with no lead still shows, and opted-out numbers are flagged", () 
   assert.equal(c.optedOut, true);
 });
 
+test("a foreign number is its own chat with its full number, and still finds its old lead", () => {
+  const wa = mergeWa(EMPTY_WA, { messages: [{ ...msg("1", "inbound", 1, "Hi"), wa_phone: "13475550123" }] }, NOW);
+  let [c] = buildChats({ wa, leads: [], now: NOW });
+  assert.equal(c.phone, "13475550123");
+  assert.equal(c.contact.name, "+13475550123");
+  [c] = buildChats({ wa, leads: [{ ...lead, phone: "3475550123" }], now: NOW });
+  assert.equal(c.leadId, "L1");
+});
+
 test("the oldest lead wins when a number has duplicates", () => {
   const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 1, "Hi")] }, NOW);
   const dup = { ...lead, id: "L2", createdAt: new Date("2026-11-20") };

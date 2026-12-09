@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
-  parseWebhook, signatureValid, windowOpen, isOptOut, isOptIn, last10, toWaNumber,
+  parseWebhook, signatureValid, windowOpen, isOptOut, isOptIn, last10, toWaNumber, waKey,
   summarizeTemplate, fillTemplate, templateComponents, linkValue, formAnswers, babyStageFromText, WINDOW_MS,
 } from "../src/lib/whatsapp-core.ts";
 
@@ -91,6 +91,13 @@ test("phone numbers: leads keep 10 digits, WhatsApp uses +91", () => {
   assert.equal(last10("+91 98765-43210"), "9876543210");
   assert.equal(toWaNumber("9876543210"), "919876543210");
   assert.equal(toWaNumber("919876543210"), "919876543210");
+});
+
+test("a foreign number keeps its country code, so replies reach it", () => {
+  assert.equal(waKey("+91 98765-43210"), "9876543210");
+  assert.equal(waKey("09876543210"), "9876543210");
+  assert.equal(waKey("13475550123"), "13475550123");
+  assert.equal(toWaNumber(waKey("13475550123")), "13475550123");
 });
 
 test("templates: values are counted and filled; ones the CRM can't fill are marked", () => {

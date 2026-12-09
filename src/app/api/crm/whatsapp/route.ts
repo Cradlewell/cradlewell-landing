@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase, fetchAllPages } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
-import { GRAPH, fillTemplate, last10, linkValue, summarizeTemplate, templateComponents, toWaNumber, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
+import { GRAPH, fillTemplate, linkValue, summarizeTemplate, templateComponents, toWaNumber, waKey, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
 
 /* ==========================================================================
    CRM WhatsApp inbox (signed-in team only).
@@ -72,7 +72,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       messages,
       statuses,
-      optedOut: (optedOut.data ?? []).map((r) => last10(r.wa_phone)),
+      optedOut: (optedOut.data ?? []).map((r) => waKey(r.wa_phone)),
       cursor,
       canSend: sendingEnabled(),
       sendBlockedReason: sendingEnabled() ? null : sendBlockedReason(),
@@ -92,8 +92,8 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Bad request" }, { status: 400 });
   }
-  const phone = last10(body.phone);
-  if (phone.length !== 10) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
+  const phone = waKey(body.phone);
+  if (phone.length < 10 || phone.length > 15) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
   if (!sendingEnabled()) return NextResponse.json({ error: sendBlockedReason() }, { status: 503 });
 
   const to = toWaNumber(phone);
@@ -171,8 +171,8 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const authErr = await requireAuth(req);
   if (authErr) return authErr;
-  const phone = last10(req.nextUrl.searchParams.get("phone"));
-  if (phone.length !== 10) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
+  const phone = waKey(req.nextUrl.searchParams.get("phone"));
+  if (phone.length < 10 || phone.length > 15) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
   const { error, count } = await supabase.from("whatsapp_messages").delete({ count: "exact" }).in("wa_phone", [toWaNumber(phone), phone]);
   if (error) {
     console.error("[crm/whatsapp DELETE]", error.message);
