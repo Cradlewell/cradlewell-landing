@@ -34,7 +34,8 @@ const sendBlockedReason = () =>
 
 // created_at: when the customer sent it (can be hours before it reaches us). received_at: when it was stored.
 type MsgRow = { id: string; wa_phone: string; direction: string; message: string; created_at: string; received_at: string; wa_message_id: string | null; media_id: string | null };
-type EventRow = { payload: { wamid?: string; status?: string; errors?: { title?: string; message?: string }[] | null } | null; created_at: string };
+// Only the receipt fields the inbox uses, read straight out of the stored payload
+type EventRow = { wamid: string | null; status: string | null; err_title: string | null; err_message: string | null; created_at: string };
 
 export async function GET(req: NextRequest) {
   const authErr = await requireAuth(req);
@@ -56,7 +57,7 @@ export async function GET(req: NextRequest) {
         return q.order("received_at", { ascending: true }).range(from, to);
       }),
       fetchAllPages<EventRow>((from, to) => {
-        let q = supabase.from("whatsapp_events").select("payload, created_at").eq("event_type", "message_status");
+        let q = supabase.from("whatsapp_events").select("wamid:payload->>wamid, status:payload->>status, err_title:payload->errors->0->>title, err_message:payload->errors->0->>message, created_at").eq("event_type", "message_status");
         if (fromIso) q = q.gt("created_at", fromIso);
         return q.order("created_at", { ascending: true }).range(from, to);
       }),
@@ -64,8 +65,8 @@ export async function GET(req: NextRequest) {
     ]);
     // Only the receipts for messages the team sent matter to the inbox
     const statuses = events
-      .filter((e) => e.payload?.wamid && e.payload?.status)
-      .map((e) => [e.payload!.wamid, e.payload!.status, e.created_at, e.payload!.errors?.[0]?.title || e.payload!.errors?.[0]?.message || null]);
+      .filter((e) => e.wamid && e.status)
+      .map((e) => [e.wamid, e.status, e.created_at, e.err_title || e.err_message || null]);
     // Both are server times (event created_at is set when the webhook stores it)
     const cursor = [messages.at(-1)?.received_at, events.at(-1)?.created_at, sinceIso].filter(Boolean).sort().at(-1) ?? null;
     return NextResponse.json({

@@ -13,11 +13,26 @@ export const EMPTY_WA = { messages: new Map(), statuses: new Map(), optedOut: ne
 // Adds a server response to what's already loaded. Messages are keyed by id, so
 // overlapping polls never duplicate; a receipt only moves forward
 // (sent → delivered → read), except "failed" which always wins.
+// A poll that brings nothing new returns the same state object, so React skips
+// rebuilding every chat (each poll re-sends the last minute of rows).
 export function mergeWa(state, payload, now = new Date()) {
+  const newMsgs = (payload.messages || []).filter((m) => {
+    const cur = state.messages.get(m.id);
+    return !cur || cur.pending || cur.message !== m.message || cur.received_at !== m.received_at || cur.media_id !== m.media_id || cur.wa_message_id !== m.wa_message_id;
+  });
+  const newSts = (payload.statuses || []).filter(([wamid, status, , error]) => {
+    const cur = state.statuses.get(wamid);
+    const rank = RANK[status] ?? 0, curRank = cur ? RANK[cur.status] ?? 0 : -1;
+    return rank > curRank || (rank === curRank && (cur.status !== status || cur.error !== (error || null)));
+  });
+  const optedOut = payload.optedOut ? new Set(payload.optedOut) : state.optedOut;
+  const sameOptOuts = optedOut.size === state.optedOut.size && [...optedOut].every((p) => state.optedOut.has(p));
+  if (state.loaded && !state.error && !newMsgs.length && !newSts.length && sameOptOuts && state.canSend === !!payload.canSend && state.sendBlockedReason === (payload.sendBlockedReason || null))
+    return state;
   const messages = new Map(state.messages);
-  for (const m of payload.messages || []) messages.set(m.id, m);
+  for (const m of newMsgs) messages.set(m.id, m);
   const statuses = new Map(state.statuses);
-  for (const [wamid, status, , error] of payload.statuses || []) {
+  for (const [wamid, status, , error] of newSts) {
     const cur = statuses.get(wamid);
     if (!cur || (RANK[status] ?? 0) >= (RANK[cur.status] ?? 0)) statuses.set(wamid, { status, error: error || null });
   }
@@ -34,6 +49,7 @@ export function mergeWa(state, payload, now = new Date()) {
   };
 }
 
+const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
 const toDate = (v) => (v instanceof Date ? v : v ? new Date(v) : null);
 
 // contactReads: { phone: ISO time } for numbers with no lead, where read can't be saved on a lead
@@ -53,7 +69,8 @@ export function buildChats({ wa, leads, now = new Date(), contactReads = {} }) {
   }
   const chats = [];
   for (const [phone, rows] of groups) {
-    rows.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    // Plain string order (ISO times sort correctly); localeCompare was most of the cost on 10k rows
+    rows.sort((a, b) => cmp(a.created_at, b.created_at) || cmp(a.id, b.id));
     const lead = leadByPhone.get(phone) || null;
     const messages = rows.map((r) => {
       const inbound = r.direction === "inbound";

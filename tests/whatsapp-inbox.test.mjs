@@ -30,6 +30,14 @@ test("polls that overlap never duplicate messages, and receipts only move forwar
   assert.equal(buildChats({ wa, leads: [lead], now: NOW })[0].messages[0].error, "Recipient blocked");
 });
 
+test("a poll with nothing new keeps the same state, so the inbox isn't rebuilt", () => {
+  const poll = { messages: [msg("1", "inbound", 1, "Hi")], statuses: [["w1", "read", ago(1), null]], optedOut: ["9800000009"], canSend: true };
+  const wa = mergeWa(EMPTY_WA, poll, NOW);
+  assert.equal(mergeWa(wa, poll, NOW), wa);
+  assert.notEqual(mergeWa(wa, { ...poll, messages: [...poll.messages, msg("2", "inbound", 0, "Hello?")] }, NOW), wa);
+  assert.notEqual(mergeWa(wa, { ...poll, optedOut: [] }, NOW), wa);
+});
+
 test("the 24-hour window closes a day after the customer's last message", () => {
   const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 25, "Hi"), msg("2", "outbound", 1, "Following up")] }, NOW);
   const [c] = buildChats({ wa, leads: [lead], now: NOW });
