@@ -12,7 +12,7 @@ import {
   LogOut, Flag, ChevronUp, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
-import { EMPTY_WA, mergeWa, buildChats, quietFor, RECENT_MS, waKey, showPhone } from "./whatsapp-inbox";
+import { EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone } from "./whatsapp-inbox";
 import { crmPath } from "@/lib/crm-host";
 import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, isStashed } from "./data";
 import {
@@ -5761,7 +5761,7 @@ function TemplateDialog({ chat, lead, name, onClose, onSent }) {
       <form onSubmit={send} className="flex flex-col max-h-[calc(88vh-5rem)]" aria-busy={busy}>
         <div className="p-5 space-y-4 overflow-y-auto min-h-0">
         <p className="text-body text-ink-3">
-          {chat.windowOpen ? "Templates are approved messages from WhatsApp Manager." : `It's been more than 24 hours since ${firstName({ name })}'s last message, so WhatsApp only allows an approved template. Once they reply you can write freely again.`}
+          {chat.windowOpen ? "Templates are approved messages from WhatsApp Manager." : `${chat.lastInboundAt ? `It's been more than 24 hours since ${lead ? firstName({ name }) : "this customer"}'s last message` : `${lead ? firstName({ name }) : "This customer"} hasn't messaged you yet`}, so WhatsApp only allows an approved template. Once they reply you can write freely${chat.lastInboundAt ? " again" : ""}.`}
         </p>
         {!state ? (
           <div className="text-body text-ink-4">Loading approved templates…</div>
@@ -5900,7 +5900,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
       ) : closed ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2.5 flex items-center gap-3 flex-wrap">
           <span className="flex-1 min-w-[220px] text-body text-ink-2">
-            {chat.lastInboundAt ? `More than 24 hours since ${firstName({ name })}'s last message.` : `${firstName({ name })} hasn't messaged this number yet.`} WhatsApp only allows an approved template until they reply.
+            {chat.lastInboundAt ? `More than 24 hours since ${lead ? firstName({ name }) : "this customer"}'s last message.` : `${lead ? firstName({ name }) : "This customer"} hasn't messaged you yet.`} WhatsApp only allows an approved template until they reply.
           </span>
           <PrimaryButton onClick={onTemplate} className="inline-flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" /> Send a template</PrimaryButton>
         </div>
@@ -6006,10 +6006,11 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
   const counts = Object.fromEntries(INBOX_FILTERS.map((f) => [f.id, chats.filter(f.fn).length]));
   const q = query.trim().toLowerCase();
   const leadOf = (c) => (c.leadId ? leads.find((l) => l.id === c.leadId) : null);
+  const typed = typedPhone(query);
   const list = chats
     .filter(INBOX_FILTERS.find((f) => f.id === filter).fn)
     .filter((c) => {
-      if (!q) return true;
+      if (!q || c.id === typed) return true;
       const l = leadOf(c);
       return l ? leadMatchesSearch(l, q) : c.phone.includes(q.replace(/\D/g, "") || "~");
     })
@@ -6018,7 +6019,14 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
       return (lastMessage(b)?.at || 0) - (lastMessage(a)?.at || 0);
     });
 
-  const baseChat = chats.find((c) => c.id === selectedId) || null;
+  // Searching also finds leads with no chat yet, and any whole number typed in, to message first
+  const started = new Set(q ? chats.flatMap((c) => [c.id, c.leadId]) : []);
+  const newPhones = q && wa.loaded
+    ? [...new Set([typed, ...leads.filter((l) => !started.has(l.id) && leadMatchesSearch(l, q)).map((l) => waKey(l.phone))])].filter((p) => p && canStartChat(p) && !started.has(p)).slice(0, 20)
+    : [];
+  const newChats = newPhones.length ? startChats({ wa, leads, phones: newPhones }) : [];
+
+  const baseChat = chats.find((c) => c.id === selectedId) || (wa.loaded && canStartChat(selectedId) ? startChats({ wa, leads, phones: [selectedId] })[0] : null);
   // The message being sent shows straight away, marked as sending
   const chat = baseChat && sending?.chatId === baseChat.id ? { ...baseChat, messages: [...baseChat.messages, { id: "sending", from: "agent", text: sending.text, at: sending.at, ticks: "sending" }] } : baseChat;
   const lead = chat ? leadOf(chat) : null;
@@ -6134,7 +6142,7 @@ ${text}` : "📷 Photo") : text, at: new Date() });
           <h1 className="px-1 text-title-sm font-semibold tracking-[-0.01em] text-[#111b21]">Inbox</h1>
           <label className="mt-2.5 h-9 flex items-center gap-2.5 rounded-lg bg-[#f0f2f5] px-3 text-body">
             <Search className="h-4 w-4 shrink-0 text-[#54656f]" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); } }} placeholder="Search name, phone or ID" aria-label="Search chats" className="flex-1 min-w-0 bg-transparent text-[#111b21] outline-none focus-visible:outline-none placeholder:text-[#667781]" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); } }} placeholder="Search or type a number to chat" aria-label="Search chats by name, phone or ID, or type a number to start a chat" className="flex-1 min-w-0 bg-transparent text-[#111b21] outline-none focus-visible:outline-none placeholder:text-[#667781]" />
             {query && <button onClick={() => setQuery("")} className="text-[#54656f] hover:text-[#111b21]" aria-label="Clear search"><X className="h-3.5 w-3.5" /></button>}
           </label>
         </div>
@@ -6192,7 +6200,21 @@ ${text}` : "📷 Photo") : text, at: new Date() });
           {list.length > listLimit && (
             <button onClick={() => setListLimit((n) => n + 100)} className="mt-1 w-full h-9 rounded-md text-small text-ink-3 hover:bg-surface-active">Show {Math.min(100, list.length - listLimit)} more of {list.length - listLimit}</button>
           )}
-          {wa.loaded && list.length === 0 && <div className="px-3 py-10 text-center text-small text-ink-4">{q ? "No chats match" : filter === "unread" ? "All caught up" : "No chats here"}</div>}
+          {newChats.length > 0 && <div className="px-4 pt-4 pb-1 text-small font-medium text-[#008069]">Start a new chat</div>}
+          {newChats.map((c) => {
+            const l = leadOf(c);
+            const nm = chatName(c, leads);
+            return (
+              <button key={c.id} onClick={() => select(c.id)} className={`w-full text-left pl-3 flex items-center gap-3 transition-colors duration-150 ${c.id === selectedId ? "bg-[#f0f2f5]" : "hover:bg-[#f5f6f6]"}`}>
+                <span className="h-12 w-12 shrink-0 rounded-full bg-[#dfe5e7] text-[#54656f] flex items-center justify-center text-body font-medium tracking-wide">{initials(nm)}</span>
+                <span className="min-w-0 flex-1 py-3 pr-3 border-b border-[#e9edef]">
+                  <span className="block truncate text-body-lg text-[#111b21]">{nm}</span>
+                  <span className="mt-0.5 block truncate text-body text-[#667781] tabular-nums">{l ? [showPhone(c.phone), l.source].filter(Boolean).join(" · ") : "Not a lead yet"}</span>
+                </span>
+              </button>
+            );
+          })}
+          {wa.loaded && list.length === 0 && newChats.length === 0 && <div className="px-3 py-10 text-center text-small text-ink-4">{q ? (/^[+\d\s().-]+$/.test(q) ? "No match. Type the full number to start a new chat (with + and the country code if it's outside India)." : "No chats or leads match") : filter === "unread" ? "All caught up" : "No chats here"}</div>}
         </div>
       </div>
 
@@ -6207,9 +6229,11 @@ ${text}` : "📷 Photo") : text, at: new Date() });
                 <div className="truncate text-body-lg text-[#111b21]">{name}</div>
                 <div className="text-small text-[#667781] tabular-nums truncate">{careLine}</div>
               </div>
-              <button onClick={deleteChat} disabled={deleting} title="Delete chat" aria-label={`Delete chat with ${name}`} className="h-9 w-9 shrink-0 rounded-full flex items-center justify-center text-[#54656f] hover:bg-black/5 hover:text-red-700 disabled:opacity-40">
-                <Trash2 className="h-[18px] w-[18px]" />
-              </button>
+              {chat.messages.length > 0 && (
+                <button onClick={deleteChat} disabled={deleting} title="Delete chat" aria-label={`Delete chat with ${name}`} className="h-9 w-9 shrink-0 rounded-full flex items-center justify-center text-[#54656f] hover:bg-black/5 hover:text-red-700 disabled:opacity-40">
+                  <Trash2 className="h-[18px] w-[18px]" />
+                </button>
+              )}
             </div>
 
             <ChatThread chat={chat} lead={lead} name={name} now={now} scrollKey={chat.messages.length} />
@@ -11033,11 +11057,13 @@ function CRMApp({ initial }) {
     setLeadsViewRequest({ view: v, key: Date.now() });
     setActiveNav("leads");
   };
+  // Leads keep 10 digits even for a foreign number; its chat has the full one
+  const chatIdFor = (phone) => chats.find((c) => digits(c.id) === digits(phone))?.id;
   // My day's WhatsApp button: open the customer's chat in the inbox to reply there.
   // No chat with them yet (they never wrote in): WhatsApp opens as before.
   const openChat = (phone) => {
-    const id = digits(phone);
-    if (!chats.some((c) => c.id === id)) return openWhatsApp(phone);
+    const id = chatIdFor(phone);
+    if (!id) return openWhatsApp(phone);
     setInboxOpenRequest({ id, key: Date.now() });
     setActiveNav("inbox");
   };
@@ -11294,7 +11320,7 @@ function CRMApp({ initial }) {
             <LeadsPage
               onBookConsult={bookConsult}
               onReturn={(nav, lead) => {
-                if (nav === "inbox") setInboxOpenRequest({ id: digits(lead.phone), key: Date.now() });
+                if (nav === "inbox") setInboxOpenRequest({ id: chatIdFor(lead.phone) || digits(lead.phone), key: Date.now() });
                 setActiveNav(nav);
               }}
               leads={leads}

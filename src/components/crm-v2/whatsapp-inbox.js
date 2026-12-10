@@ -12,6 +12,20 @@ export const waKey = (p) => {
   const d = String(p ?? "").replace(/\D/g, "").replace(/^0+/, "");
   return d.length <= 10 || (d.length === 12 && d.startsWith("91")) ? d.slice(-10) : d;
 };
+// A chat can be started with an Indian mobile or another country's full number
+export const canStartChat = (key) => /^([6-9]\d{9}|[1-9]\d{10,14})$/.test(key);
+// The number typed in the inbox search, as a chat key, or null until it's a whole number.
+// Another country needs its "+", so a mistyped Indian number never messages a stranger.
+// shortcut: a full number of 10 digits or less (e.g. Singapore) is refused because waKey
+// would read it as Indian; lift this when chat keys carry the country code.
+export const typedPhone = (text) => {
+  const t = String(text ?? "").trim();
+  if (!/^[+\d][\d\s().-]*$/.test(t)) return null;
+  const d = t.replace(/\D/g, "");
+  const abroad = t.startsWith("+") && !d.startsWith("91");
+  const key = waKey(d);
+  return canStartChat(key) && (abroad ? key.length > 10 : key.length === 10) ? key : null;
+};
 export const showPhone = (p) => (p.length === 10 ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : `+${p}`);
 
 export const EMPTY_WA = { messages: new Map(), statuses: new Map(), optedOut: new Set(), cursor: null, loaded: false, error: null, canSend: false, sendBlockedReason: null, loadedAt: null };
@@ -58,15 +72,18 @@ export function mergeWa(state, payload, now = new Date()) {
 const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
 const toDate = (v) => (v instanceof Date ? v : v ? new Date(v) : null);
 
+// Empty chats for numbers with no messages yet, so the team can write first
+export const startChats = ({ wa, leads, phones }) => buildChats({ wa: { ...wa, messages: new Map() }, leads, start: phones });
+
 // contactReads: { phone: ISO time } for numbers with no lead, where read can't be saved on a lead
-export function buildChats({ wa, leads, now = new Date(), contactReads = {} }) {
+export function buildChats({ wa, leads, now = new Date(), contactReads = {}, start = [] }) {
   const leadByPhone = new Map();
   // The oldest lead for a number is the real one (the same rule the server uses)
   [...leads].sort((a, b) => (toDate(a.createdAt)?.getTime() || 0) - (toDate(b.createdAt)?.getTime() || 0)).forEach((l) => {
     const p = waKey(l.phone);
     if (p && !leadByPhone.has(p)) leadByPhone.set(p, l);
   });
-  const groups = new Map();
+  const groups = new Map(start.map((p) => [p, []]));
   for (const m of wa.messages.values()) {
     const p = waKey(m.wa_phone);
     if (!p) continue;

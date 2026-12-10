@@ -2,7 +2,7 @@
 // Fixtures only: nothing here talks to the database or WhatsApp.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY_WA, mergeWa, buildChats, quietFor } from "../src/components/crm-v2/whatsapp-inbox.js";
+import { EMPTY_WA, mergeWa, buildChats, quietFor, startChats, typedPhone } from "../src/components/crm-v2/whatsapp-inbox.js";
 
 const NOW = new Date("2026-11-26T12:00:00Z");
 const ago = (h) => new Date(NOW - h * 3600000).toISOString();
@@ -77,6 +77,24 @@ test("a foreign number is its own chat with its full number, and still finds its
   assert.equal(c.contact.name, "+13475550123");
   [c] = buildChats({ wa, leads: [{ ...lead, phone: "3475550123" }], now: NOW });
   assert.equal(c.leadId, "L1");
+});
+
+test("a chat can be started with a number that has no messages yet", () => {
+  const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 1, "Hi")], optedOut: ["9800000003"] }, NOW);
+  const [known, stranger, stopped] = startChats({ wa, leads: [{ ...lead, id: "L2", phone: "9800000002" }], phones: ["9800000002", "13475550123", "9800000003"] });
+  assert.equal(known.leadId, "L2");
+  assert.deepEqual(known.messages, []);
+  assert.equal(known.windowOpen, false); // only a template can go first
+  assert.equal(known.unread, false);
+  assert.equal(stranger.contact.name, "+13475550123");
+  assert.equal(stopped.optedOut, true);
+});
+
+test("a typed number only counts once it's whole", () => {
+  for (const t of ["9876543210", "98765 43210", "+91 98765-43210", "919876543210", "09876543210"]) assert.equal(typedPhone(t), "9876543210", t);
+  assert.equal(typedPhone("+1 (347) 555-0123"), "13475550123");
+  // Too short, a digit too many, not a mobile, a short foreign number, or not a number at all
+  for (const t of ["", "98765", "98765432101", "+9198765432101", "+91 98765 4321", "1234567890", "+65 9123 4567", "CW-1042", "asha"]) assert.equal(typedPhone(t), null, t);
 });
 
 test("the oldest lead wins when a number has duplicates", () => {
