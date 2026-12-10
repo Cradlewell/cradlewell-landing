@@ -2001,165 +2001,6 @@ function EditDate({ value, onSave, withTime, display, emptyLabel }) {
   );
 }
 
-/* ---------- Timeline ---------- */
-
-/* ---------- Composer ---------- */
-
-function Composer({ lead, tab, setTab, focusKey, onWhatsApp, onNote, onFollowUp, only, prefill, placeholder: customPlaceholder, onAttach }) {
-  const [text, setText] = useState("");
-  const [tplIdx, setTplIdx] = useState(0);
-  const [fu, setFu] = useState(() => ({ when: toLocalInput(atTen(1)), action: lead.nextAction || NEXT_ACTION_BY_STAGE[lead.stage] || "" }));
-  const ref = useRef(null);
-
-  useEffect(() => {
-    if (focusKey) ref.current?.focus();
-  }, [focusKey]);
-  useEffect(() => {
-    if (prefill?.text) {
-      setText(prefill.text);
-      setTimeout(() => ref.current?.focus(), 0);
-    }
-  }, [prefill]);
-
-  const slash = tab === "whatsapp" && /^\/[^\n/]*$/.test(text);
-  const q = slash ? text.slice(1).toLowerCase() : "";
-  const templates = quickRepliesFor(q);
-
-  const pickTemplate = (t) => {
-    setText(fillQuickReply(t.text, lead));
-    setTplIdx(0);
-    setTimeout(() => ref.current?.focus(), 0);
-  };
-  const send = () => {
-    const v = text.trim();
-    if (!v || slash) return;
-    if (tab === "whatsapp") onWhatsApp(v);
-    else onNote(v);
-    setText("");
-  };
-
-  const tabs = [
-    ["whatsapp", "WhatsApp"],
-    ["note", "Note"],
-    ["followup", "Follow-up"],
-  ];
-
-  return (
-    <div className="border-t border-line bg-white px-4 md:px-8 py-3">
-      <div className="relative rounded-xl border border-line-control focus-within:border-line-heavy transition-colors duration-150">
-        {slash && templates.length > 0 && (
-          <div className="absolute left-2 bottom-full mb-2 w-72 max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
-            <MenuHeading>Quick replies</MenuHeading>
-            {templates.map((t, i) => (
-              <button
-                key={t.id}
-                onMouseEnter={() => setTplIdx(i)}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => pickTemplate(t)}
-                className={`w-full flex items-center gap-2 h-8 px-2 rounded-md text-body text-left ${i === tplIdx ? "bg-surface-hover" : ""}`}
-              >
-                <Slash className="h-3 w-3 text-ink-4" />
-                {t.name}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className={`flex items-center gap-4 px-3 pt-2 ${only ? "hidden" : ""}`}>
-          {tabs.map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => setTab(id)}
-              className={`relative h-7 text-small transition-colors duration-150 ${tab === id ? "text-ink font-medium" : "text-ink-4 hover:text-ink"}`}
-            >
-              {waText(label)}
-              {tab === id && <span className="absolute -bottom-px left-0 right-0 h-[1.5px] rounded-full bg-ink" />}
-            </button>
-          ))}
-        </div>
-
-        {(tab === "whatsapp" || tab === "note") && (
-          <div className="flex items-end gap-2 px-3 pb-2.5 pt-1.5">
-            <textarea
-              ref={ref}
-              rows={2}
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-                setTplIdx(0);
-              }}
-              onKeyDown={(e) => {
-                if (slash && templates.length) {
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    setTplIdx((i) => Math.min(i + 1, templates.length - 1));
-                    return;
-                  }
-                  if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setTplIdx((i) => Math.max(i - 1, 0));
-                    return;
-                  }
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    pickTemplate(templates[tplIdx]);
-                    return;
-                  }
-                  if (e.key === "Escape") {
-                    e.stopPropagation();
-                    setText("");
-                    return;
-                  }
-                }
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              placeholder={customPlaceholder || (tab === "whatsapp" ? `Message ${firstName(lead)} on WhatsApp… type / for templates` : "Write a note…")}
-              className="flex-1 resize-none bg-transparent text-body leading-relaxed outline-none placeholder:text-ink-placeholder"
-            />
-            {onAttach && tab === "whatsapp" && (
-              <label className="h-8 w-8 shrink-0 rounded-md flex items-center justify-center text-ink-4 cursor-pointer transition-colors duration-150 hover:bg-surface-hover hover:text-ink" title="Attach file">
-                <Paperclip className="h-4 w-4" />
-                <input type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) onAttach(f); e.target.value = ""; }} />
-              </label>
-            )}
-            <button
-              onClick={send}
-              disabled={!text.trim() || slash}
-              className={`h-8 shrink-0 rounded-md px-3 text-small font-medium flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-35 bg-brand text-white hover:bg-brand-strong`}
-            >
-              {tab === "whatsapp" ? <><Send className="h-3.5 w-3.5" /> Send</> : <><StickyNote className="h-3.5 w-3.5" /> Add note</>}
-            </button>
-          </div>
-        )}
-
-        {tab === "followup" && (
-          <div className="px-3 pb-3 pt-2 flex items-center gap-2 flex-wrap">
-            <input
-              ref={ref}
-              type="datetime-local"
-              value={fu.when}
-              onChange={(e) => setFu((f) => ({ ...f, when: e.target.value }))}
-              className="h-8 rounded-md border border-line-control px-2 text-body outline-none tabular-nums focus:border-line-heavy"
-            />
-            <input
-              value={fu.action}
-              onChange={(e) => setFu((f) => ({ ...f, action: e.target.value }))}
-              placeholder="Next action, e.g. Ask about payment"
-              className="flex-1 min-w-[200px] h-8 rounded-md border border-line-control px-2 text-body outline-none placeholder:text-ink-placeholder focus:border-line-heavy"
-            />
-            <PrimaryButton disabled={!fu.when || !fu.action.trim()} onClick={() => onFollowUp(new Date(fu.when), fu.action.trim())}>
-              Set follow-up
-            </PrimaryButton>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 /* ---------- Next step card + modal ---------- */
 
 function NextFollowUpModal({ lead, outcome, onSave, onCancel }) {
@@ -2234,19 +2075,6 @@ function useRecordActions({ lead, timeline, onUpdate, onEvent, showToast, dismis
       );
       if (autoConfirm) showToast("Marked as paid · booking confirmed");
     },
-    sendWhatsApp: (text) => {
-      if (!lead.phone && lead.waUserId) {
-        navigator.clipboard?.writeText(text);
-        showToast("No phone number, so reply from the inbox. Your message is copied: paste it there");
-        return openWhatsApp(lead.waUserId);
-      }
-      openWhatsApp(lead.phone, text); // the CRM can't send by itself yet: WhatsApp opens with the message ready
-      const top = timeline[0];
-      if (top && top.type === "whatsapp" && top.by === ME && Date.now() - top.at < 2 * 3600000)
-        onEvent(lead.id, null, (evs) => evs.map((e, i) => (i === 0 ? { ...e, at: new Date(), messages: [...e.messages, { from: "agent", text, at: new Date() }] } : e)));
-      else onEvent(lead.id, { id: uid(), type: "whatsapp", by: ME, at: new Date(), messages: [{ from: "agent", text, at: new Date() }] });
-      onUpdate(lead.id, touch("WhatsApp"));
-    },
     addNote: (text) => onEvent(lead.id, { id: uid(), type: "note", by: ME, at: new Date(), text }),
     setFollowUp: (when, action) => {
       set({ nextFollowUp: when, nextAction: action, needsReply: false }, { id: uid(), type: "followup", by: ME, at: new Date(), when, action });
@@ -2286,111 +2114,12 @@ const fmtBytes = (n) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` 
 
 /* ---------- ⋯ menu shared by all three views ---------- */
 
-/* ---------- WhatsApp conversation (WhatsApp tab + Chat-first view) ---------- */
-
 const dayLabel = (d, now) => {
   const diff = dayDiff(d, now);
   if (diff === 0) return "Today";
   if (diff === -1) return "Yesterday";
   return `${d.toLocaleDateString("en-GB", { weekday: "short" })}, ${fmtShortDate(d)}`;
 };
-
-function InlineEvent({ ev, lead }) {
-  let content;
-  if (ev.type === "call") content = <><PhoneCall className="h-3 w-3" /> {ev.label || "Call"} · {ev.duration} min · {ev.outcome}</>;
-  else if (ev.type === "stage") content = <><ArrowRightLeft className="h-3 w-3" /> {ev.from} → {ev.to}</>;
-  else if (ev.type === "payment") content = <><IndianRupee className="h-3 w-3" /> {ev.status === "paid" ? `Payment received · ${fmtINR(ev.amount)}` : `Payment link sent · ${fmtINR(ev.amount)}${lead.paymentLinkOpened ? "" : " · not opened"}`}</>;
-  else return null;
-  return (
-    <div className="flex justify-center py-1.5">
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1 text-caption text-ink-3 tabular-nums">
-        {content}
-        <span className="text-ink-4">· {fmtTime(ev.at)}</span>
-      </span>
-    </div>
-  );
-}
-
-function WhatsAppConversation({ lead, timeline, now, onSend, showToast, maxWidth = 760 }) {
-  const scrollRef = useRef(null);
-  const [prefill, setPrefill] = useState(null);
-
-  const items = useMemo(() => {
-    const out = [];
-    timeline.forEach((ev) => {
-      if (ev.type === "whatsapp") ev.messages.forEach((m, i) => out.push({ kind: "msg", key: `${ev.id}-${i}`, at: m.at, from: m.from, sender: m.from === "lead" ? firstName(lead) : ev.by, text: m.text }));
-      else if (["call", "stage", "payment"].includes(ev.type)) out.push({ kind: "event", key: ev.id, at: ev.at, ev });
-    });
-    return out.sort((a, b) => a.at - b.at);
-  }, [timeline, lead]);
-
-  useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [items.length]);
-
-  let lastDay = null;
-  let lastSender = null;
-
-  return (
-    <div className="flex flex-col h-full min-h-0">
-      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto bg-surface-subtle">
-        <div className="mx-auto px-5 md:px-8 py-6" style={{ maxWidth }}>
-          {items.map((it) => {
-            const day = dayLabel(it.at, now);
-            const showDay = day !== lastDay;
-            lastDay = day;
-            if (it.kind === "event") {
-              lastSender = null;
-              return (
-                <React.Fragment key={it.key}>
-                  {showDay && <DaySep label={day} />}
-                  <InlineEvent ev={it.ev} lead={lead} />
-                </React.Fragment>
-              );
-            }
-            const mine = it.from !== "lead";
-            const showSender = it.from !== lastSender || showDay;
-            lastSender = it.from;
-            const tone = !mine ? "bg-surface-active text-ink rounded-bl-md" : "bg-[#DCF3E3] text-[#173A26] rounded-br-md";
-            return (
-              <React.Fragment key={it.key}>
-                {showDay && <DaySep label={day} />}
-                <div className={`flex ${mine ? "justify-end" : "justify-start"} ${showSender ? "mt-3" : "mt-1"}`}>
-                  <div className="max-w-[78%]">
-                    {showSender && (
-                      <div className={`mb-1 text-caption text-ink-4 ${mine ? "text-right" : ""}`}>
-                        {mine ? "You" : it.sender}
-                      </div>
-                    )}
-                    <div className={`rounded-2xl px-3.5 py-2 text-body leading-relaxed whitespace-pre-line break-words ${tone}`}>
-                      {it.text}
-                      <span className="ml-2 align-bottom text-micro text-ink-4 tabular-nums">{fmtTime(it.at)}</span>
-                    </div>
-                  </div>
-                </div>
-              </React.Fragment>
-            );
-          })}
-          {items.length === 0 && <div className="py-20 text-center text-body text-ink-4">No WhatsApp messages yet</div>}
-        </div>
-      </div>
-
-      <div className="mx-auto w-full" style={{ maxWidth: maxWidth + 64 }}>
-        <Composer key={lead.id} lead={lead} tab="whatsapp" setTab={() => {}} only="whatsapp" prefill={prefill} onWhatsApp={onSend} />
-      </div>
-    </div>
-  );
-}
-
-function DaySep({ label }) {
-  return (
-    <div className="my-4 flex items-center gap-3 text-caption text-ink-4">
-      <span className="h-px flex-1 bg-surface-active" />
-      {label}
-      <span className="h-px flex-1 bg-surface-active" />
-    </div>
-  );
-}
 
 /* ---------- Left panel pieces ---------- */
 
@@ -2801,6 +2530,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
   const [addNote, setAddNote] = useState(0);
   const fileRef = useRef(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  const openChat = () => openWhatsApp(chatOf(lead));
   const born = lead.careKind === "B";
   const keyNotes = lead.keyNotes || seedKeyNotes(lead);
   const setKeyNotes = (list) => onUpdate(lead.id, { keyNotes: list });
@@ -2811,14 +2541,12 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
   const activity = sorted.map((e) => (e.type === "stage" && e.to === "Consult booked" && bookedFor && !e.when ? { ...e, when: bookedFor.start } : e));
   const myFus = followups.filter((f) => f.leadId === lead.id && f.status !== "leaving");
   const openFus = myFus.filter((f) => f.status === "open").length;
-  const waCount = timeline.filter((e) => e.type === "whatsapp").reduce((s, e) => s + (e.messages?.length || 1), 0);
   const consult = consults.filter((c) => c.leadId === lead.id && c.status === "scheduled" && c.start > now - 30 * 60000).sort((a, b) => a.start - b.start)[0];
   const priority = leadPriority(lead);
   const edit = (patch, text) => actions.set(patch, { id: uid(), type: "edit", by: ME, at: new Date(), text });
 
   const tabs = [
     ["overview", "Overview"],
-    ["whatsapp", "WhatsApp", waCount],
     ["activity", "Activity", sorted.length],
     ["followups", "Follow-ups", openFus],
     ...(isCustomer ? [["services", SELL_EXPERTS ? "Services" : "Care plan", SELL_EXPERTS ? liveSessions(lead).length : null]] : []),
@@ -2832,7 +2560,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
     if (el) setInd({ left: el.offsetLeft, width: el.offsetWidth });
   }, [tab, tabs.length]);
 
-  /* ----- Keyboard: same keys as My day (W WhatsApp, S snooze, E done, Esc back) ----- */
+  /* ----- Keyboard (W WhatsApp in the inbox, S snooze, E done, Esc back) ----- */
   const snoozeRef = useRef(null);
   const doneRef = useRef(null);
   useEffect(() => {
@@ -2842,7 +2570,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (document.querySelector('[role="dialog"]')) return;
       const key = e.key.toLowerCase();
-      if (key === "w") setTab("whatsapp");
+      if (key === "w") openChat();
       else if (key === "s" && snoozeRef.current) setMenu({ type: "snooze", anchor: snoozeRef.current });
       else if (key === "e" && doneRef.current) setMenu({ type: "done", anchor: doneRef.current });
       else if (e.key === "Escape") onBack();
@@ -2877,10 +2605,10 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
     grey: ["border-line-control bg-surface-subtle", "text-ink", "text-ink-4"],
   }[due?.tone || "grey"];
   const primary = unread || /whatsapp|reply/i.test(actionText || "")
-    ? { label: "Reply", Icon: WhatsAppIcon, run: () => setTab("whatsapp") }
+    ? { label: "Reply", Icon: WhatsAppIcon, run: openChat }
     : lead.stage === "Payment pending" || /link/i.test(actionText || "")
-      ? { label: "Send link", Icon: Send, run: () => { openWhatsApp(chatOf(lead)); actions.setPayment("Link sent"); showToast("WhatsApp opened · paste the payment link. Marked as link sent"); } }
-      : { label: "WhatsApp", Icon: WhatsAppIcon, run: () => setTab("whatsapp") };
+      ? { label: "Send link", Icon: Send, run: () => { openChat(); actions.setPayment("Link sent"); showToast("Paste the payment link in this chat and send it. Marked as link sent"); } }
+      : { label: "WhatsApp", Icon: WhatsAppIcon, run: openChat };
   const ActionIcon = primary.Icon;
   const snoozeTo = (k) => {
     const d = new Date();
@@ -3004,13 +2732,13 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
         </div>
       </div>
       <button
-        onClick={() => { actions.sendWhatsApp(fillQuickReply(QUICK_REPLIES.find((r) => r.name === "Consult reminder")?.text || CONSULT_REMINDER, lead)); showToast("WhatsApp opened with the reminder · press send there"); }}
+        onClick={() => openWhatsApp(chatOf(lead), fillQuickReply(QUICK_REPLIES.find((r) => r.name === "Consult reminder")?.text || CONSULT_REMINDER, lead))}
         className="h-8 rounded-md border border-line-control bg-white px-2.5 text-small text-ink-2 hover:bg-surface-subtle"
       >
         Send reminder
       </button>
       {consult.mode === "Video" && (
-        <button onClick={() => openWhatsApp(chatOf(lead))} className="h-8 rounded-md border border-line-control bg-white px-3 text-small font-medium text-ink hover:bg-surface-subtle">Join</button>
+        <button onClick={openChat} className="h-8 rounded-md border border-line-control bg-white px-3 text-small font-medium text-ink hover:bg-surface-subtle">Join</button>
       )}
     </div>
   ) : (
@@ -3051,7 +2779,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
               </div>
             </div>
             <div className="cw-rise hidden sm:flex shrink-0 items-center gap-2" style={{ animationDelay: "90ms" }}>
-              <button onClick={() => setTab("whatsapp")} title="WhatsApp (W)" aria-keyshortcuts="W" className="inline-flex flex-none justify-center h-8 rounded-md px-3 inline-flex items-center gap-1.5 text-small font-medium text-ink bg-wa hover:bg-wa/80"><WhatsAppIcon plain className="h-3.5 w-3.5" /> WhatsApp</button>
+              <button onClick={openChat} title="WhatsApp (W)" aria-keyshortcuts="W" className="inline-flex flex-none justify-center h-8 rounded-md px-3 inline-flex items-center gap-1.5 text-small font-medium text-ink bg-wa hover:bg-wa/80"><WhatsAppIcon plain className="h-3.5 w-3.5" /> WhatsApp</button>
               <button onClick={(e) => setMenu(menu?.type === "more" ? null : { type: "more", anchor: e.currentTarget })} aria-label="More" className={`h-9 w-9 sm:h-8 sm:w-8 rounded-lg border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle ${menu?.type === "more" ? "bg-surface-hover" : ""}`}><MoreHorizontal className="h-4 w-4" /></button>
             </div>
           </div>
@@ -3140,12 +2868,6 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
               <div className="max-w-[860px]"><ActivityList events={activity} now={now} wrap /></div>
             )}
 
-            {tab === "whatsapp" && (
-              <div className="cw-fade-in h-[560px] max-w-[860px] rounded-xl border border-line overflow-hidden">
-                <WhatsAppConversation lead={lead} timeline={timeline} now={now} onSend={actions.sendWhatsApp} showToast={showToast} />
-              </div>
-            )}
-
             {tab === "notes" && (
               <div className="cw-fade-in max-w-[760px] space-y-8">
                 <section>
@@ -3193,7 +2915,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
       </div>
       {/* Phones: the main actions sit at the bottom, in thumb reach */}
       <div className="sm:hidden shrink-0 border-t border-line bg-white px-4 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom))] flex items-center gap-2">
-        <button onClick={() => setTab("whatsapp")} className="flex-1 h-11 rounded-md inline-flex items-center justify-center gap-1.5 text-body font-medium text-ink bg-wa hover:bg-wa/80"><WhatsAppIcon plain className="h-4 w-4" /> WhatsApp</button>
+        <button onClick={openChat} className="flex-1 h-11 rounded-md inline-flex items-center justify-center gap-1.5 text-body font-medium text-ink bg-wa hover:bg-wa/80"><WhatsAppIcon plain className="h-4 w-4" /> WhatsApp</button>
         <button onClick={(e) => setMenu(menu?.type === "more" ? null : { type: "more", anchor: e.currentTarget })} aria-label="More" className="h-11 w-11 shrink-0 rounded-md border border-line-control flex items-center justify-center text-ink-3"><MoreHorizontal className="h-4 w-4" /></button>
       </div>
 
@@ -5024,8 +4746,8 @@ function TemplateDialog({ chat, lead, name, onClose, onSent }) {
 
 // Reply box for a real WhatsApp conversation: free text inside the 24-hour
 // window (with the "/" quick replies), an approved template outside it.
-function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, error, onSend, onTemplate }) {
-  const [text, setText] = useState("");
+function InboxComposer({ chat, lead, name, draft, canSend, blockedReason, sending, error, onSend, onTemplate }) {
+  const [text, setText] = useState(draft || "");
   const [tplIdx, setTplIdx] = useState(0);
   const ref = useRef(null);
   const fileRef = useRef(null);
@@ -5172,12 +4894,14 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
   }, [chats]);
   const [pendingStage, setPendingStage] = useState(null);
   const [mobileShowChat, setMobileShowChat] = useState(false);
-  // Sent here from My day: open that customer's chat, ready to reply
+  const [draft, setDraft] = useState(null); // { text, key }: a message to have ready, until another chat is opened
+  // Sent here by a WhatsApp button: open that customer's chat, ready to reply
   useEffect(() => {
     if (!openRequest) return;
     setFilter("all");
     setQuery("");
     setSelectedId(openRequest.id);
+    setDraft(openRequest.text ? openRequest : null);
     setMobileShowChat(true);
   }, [openRequest?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sending, setSending] = useState(null); // { chatId, text, at }
@@ -5227,6 +4951,7 @@ function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, no
   // Opening a conversation marks it read, remembered on the lead
   const select = (id) => {
     setSelectedId(id);
+    setDraft(null);
     setSendError(null);
     setMobileShowChat(true);
     const c = chats.find((x) => x.id === id);
@@ -5422,7 +5147,8 @@ ${text}` : "📷 Photo") : text, at: new Date() });
 
             <div className="shrink-0 w-full bg-[#f0f2f5]">
               <InboxComposer
-                key={chat.id}
+                key={`${chat.id}:${draft?.key || ""}`}
+                draft={draft?.text}
                 chat={chat}
                 lead={lead}
                 name={name}
@@ -8967,7 +8693,7 @@ function QuickReplySettings({ s, upd, patch, remove }) {
     <>
       <SHeader
         title="Quick replies"
-        desc={'Ready-made WhatsApp messages. Type "/" in a WhatsApp reply box (Inbox or a lead\'s record) and pick one by name. Changes are saved for the whole team.'}
+        desc={'Ready-made WhatsApp messages. Type "/" in the Inbox reply box and pick one by name. Changes are saved for the whole team.'}
         action={<NewButton onClick={add} />}
       />
       <div className="max-w-[720px] space-y-3">
@@ -9652,20 +9378,12 @@ export default function CradlewellCRM() {
   );
 }
 
-const waHref = (phone, text) => {
-  let d = String(phone || "").replace(/\D/g, "");
-  if (d.length === 10) d = `91${d}`;
-  return `https://wa.me/${d}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
-};
 // How to reach a lead on WhatsApp, and what to show as their number. Someone with a username may hide it.
 export const chatOf = (l) => l?.phone || l?.waUserId || "";
 const phoneText = (l) => l?.phone || (l?.waUserId ? [l.waUsername && `@${l.waUsername}`, "No phone number"].filter(Boolean).join(" · ") : "");
 const OPEN_CHAT = "crm-open-chat";
-const openWhatsApp = (phone, text) => {
-  // Without a number only the CRM inbox can write to them
-  if (isWaUser(phone)) return void window.dispatchEvent(new CustomEvent(OPEN_CHAT, { detail: phone }));
-  if (phone) window.open(waHref(phone, text), "_blank", "noopener");
-};
+// Every WhatsApp button: the customer's chat in the inbox. text: a message to have ready in the reply box.
+const openWhatsApp = (phone, text) => window.dispatchEvent(new CustomEvent(OPEN_CHAT, { detail: { phone, text } }));
 
 // Keep in step with SECTIONS in src/app/crm/[section]/page.tsx
 const CRM_SECTIONS = ["my-day", "leads", "customers", "pipeline", "consultations", "follow-ups", "reports", "inbox", "settings"];
@@ -10121,19 +9839,18 @@ function CRMApp({ initial }) {
   };
   // Leads keep 10 digits even for a foreign number; its chat has the full one
   const chatIdFor = (phone) => chats.find((c) => c.id === phone || (!isWaUser(c.id) && !isWaUser(phone) && digits(c.id) === digits(phone)))?.id;
-  // My day's WhatsApp button: open the customer's chat in the inbox to reply there.
-  // No chat with them yet (they never wrote in): WhatsApp opens as before.
-  const openChat = (phone) => {
-    const id = chatIdFor(phone);
-    if (!id && !isWaUser(phone)) return openWhatsApp(phone);
-    setInboxOpenRequest({ id: id || phone, key: Date.now() });
+  // No chat with them yet: the inbox shows an empty one, ready for a first message
+  const openChat = (phone, text) => {
+    const chatId = chatIdFor(phone);
+    if (!chatId && !isWaUser(phone) && !canStartChat(waKey(phone))) return showToast("This customer's number isn't valid. Correct it on their profile first.");
+    setInboxOpenRequest({ id: chatId || waKey(phone), text, key: Date.now() });
     setActiveNav("inbox");
   };
   useEffect(() => {
-    const open = (e) => { setInboxOpenRequest({ id: e.detail, key: Date.now() }); setActiveNav("inbox"); };
+    const open = (e) => openChat(e.detail.phone, e.detail.text);
     window.addEventListener(OPEN_CHAT, open);
     return () => window.removeEventListener(OPEN_CHAT, open);
-  }, []);
+  });
   const navigate = (id) => {
     if (id === "customers") setCustomerRequest({ id: null, key: Date.now() }); // back to the list from a customer
     if (id === "inbox") { setInboxResetKey(Date.now()); setInboxOpenRequest(null); }
