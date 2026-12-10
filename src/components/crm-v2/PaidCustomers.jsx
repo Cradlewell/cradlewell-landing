@@ -814,7 +814,7 @@ function Profile({ c, tab, setTab, dialog, menu, onBack, onMore, now, rules, tim
  * cx: useCustomerData(); customers: buildCustomers(...). Leads, follow-ups and
  * history are the CRM's own state, so changes save the way they do everywhere else.
  */
-export default function PaidCustomers({ cx, customers, rules, leads, setLeads, followups, setFollowups, timelines, logEvent, consults, chats, now, showToast, onWhatsApp, openId, onOpen, onFullRecord, onBecameCustomer }) {
+export default function PaidCustomers({ cx, customers, rules, leads, setLeads, followups, setFollowups, timelines, logEvent, consults, chats, now, showToast, onWhatsApp, openId, onOpen, ask, onAsked, onFullRecord, onBecameCustomer }) {
   const [view, setView] = useState(FIRST_VIEW);
   const [tab, setTab] = useState("overview");
   const [dlg, setDlg] = useState(null);
@@ -830,6 +830,13 @@ export default function PaidCustomers({ cx, customers, rules, leads, setLeads, f
   const ready = !!cx.data;
   const c = openId ? customers.find((x) => x.id === openId) : null;
   const target = dlg?.c || c; // dialogs can be opened from a list row too
+  // My day asked for a form: the payment form, or a purchase that carries a service on
+  useEffect(() => {
+    if (!ask || !ready || !c) return;
+    const s = c.services.find((x) => x.id === ask.serviceId) || c.renewals[0];
+    setDlg(ask.dialog === "payment" ? { type: "payment" } : s ? { type: "extend", s } : { type: "purchase" });
+    onAsked();
+  }, [ask, ready, c, onAsked]);
   const catalog = cx.data?.catalog || [];
   const staff = cx.data?.staff || [];
   const owners = [...new Set(leads.map((l) => l.owner).filter(Boolean))].sort();

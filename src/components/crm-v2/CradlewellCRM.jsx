@@ -16,12 +16,9 @@ import { EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, qu
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
-import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, isStashed } from "./data";
-import {
-  buildMyDay, applyOutcome, outcomeProblem, snoozeTask, reconcileTasks, followUpDatesToTasks, taskVisible, balanceOf,
-  OUTCOMES_FOR, CLOSING_OUTCOMES, MYDAY_RULES, istDayDiff, istParts, istAt, fromIstInput, toIstInput, laterToday, tomorrowAt, inDaysAt,
-  fmtIstTime, fmtIstDay, fmtIstWhen, fmtIstLongDate, istGreeting, dueText, lastContactText,
-} from "./myday";
+import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack } from "./data";
+import { MYDAY_RULES, TASK_KINDS, applyOutcome, buildMyDay, dueText, followUpDatesToTasks, istAt, istDayDiff, istParts, reconcileTasks, taskVisible } from "./myday";
+import MyDay from "./MyDayPage";
 
 /* ==========================================================================
    LIVE DATA — leads, follow-ups, consultations and timelines are loaded from
@@ -82,9 +79,6 @@ const fmtTime = (d) => {
 
 const fmtDay = (d) =>
   `${d.toLocaleDateString("en-GB", { weekday: "short" })}, ${d.getDate()} ${d.toLocaleDateString("en-GB", { month: "short" })}`;
-
-const isTypingTarget = (el) =>
-  el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
 
 function useOutsideClick(ref, onOutside, active) {
   useEffect(() => {
@@ -173,7 +167,7 @@ const BTN_VARIANT = {
   ghost: "text-ink-3 hover:bg-surface-hover hover:text-ink",
   danger: "bg-red-700 text-white hover:bg-red-800",
 };
-const btn = (variant = "secondary", size = "md") => `${BTN_BASE} ${BTN_SIZE[size]} ${BTN_VARIANT[variant]}`;
+export const btn = (variant = "secondary", size = "md") => `${BTN_BASE} ${BTN_SIZE[size]} ${BTN_VARIANT[variant]}`;
 
 function SmallButton({ onClick, children, className = "" }) {
   return (
@@ -527,730 +521,6 @@ function PlaceholderPage({ item }) {
   );
 }
 
-/* ---------- My day ----------
-   The salesperson's daily workspace: who needs attention, why, what to do next
-   and when. Every list and count comes from buildMyDay (./myday.js), and every
-   action works on the same task records as Follow-ups. */
-
-const QUEUE_TABS = [
-  { id: "today", label: "Today", empty: "Nothing due today" },
-  { id: "overdue", label: "Overdue", empty: "Nothing overdue" },
-  { id: "scheduling", label: "Needs scheduling", empty: "Every open lead has a next step" },
-];
-const KIND_FILTERS = { followups: { label: "Follow-ups only", test: (r) => !!r.taskId } };
-const QUEUE_PREVIEW = 4; // rows each list shows until "Show all" is clicked
-const KIND_ICON = { reply: WhatsAppIcon, consultOutcome: CalendarCheck, newLead: UserPlus, payment: IndianRupee, booking: CalendarPlus, postConsult: CalendarCheck, contact: WhatsAppIcon, review: Clock, schedule: CalendarClock };
-const WAIT_REASONS = ["Discussing with family", "Waiting for the baby's arrival", "Comparing options", "Will confirm after hospital discharge"];
-const ACTION_DEFAULT = { contact: "Follow up on WhatsApp", newLead: "Follow up on WhatsApp", postConsult: "Follow up on the plan", reply: "Follow up on WhatsApp", review: "Check in", booking: "Book a consultation", payment: "Payment follow-up", schedule: "Follow up on WhatsApp" };
-const mdBtn = (v = "secondary") => `${btn(v, "sm")} h-8`;
-
-// Fields for picking a due time: shortcuts plus a custom IST date-time, with a plain-language preview
-function WhenPicker({ label, value, onChange, now, idPrefix }) {
-  const presets = [
-    ["later", "Later today", laterToday(now)],
-    ["tomorrow", "Tomorrow", tomorrowAt(now)],
-    ["custom", "Custom", null],
-  ];
-  const at = value.preset === "custom" ? fromIstInput(value.custom) : presets.find((p) => p[0] === value.preset)?.[2];
-  return (
-    <fieldset>
-      <legend className="block text-small leading-4 text-ink-3 mb-1.5">{label}</legend>
-      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={label}>
-        {presets.map(([id, text]) => (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={value.preset === id}
-            onClick={() => onChange({ ...value, preset: id, custom: value.custom || toIstInput(tomorrowAt(now)) })}
-            className={`h-8 rounded-md border px-2.5 text-small transition-colors duration-150 ${value.preset === id ? "border-ink bg-surface-hover text-ink" : "border-line-control text-ink-3 hover:border-line-strong"}`}
-          >
-            {text}
-          </button>
-        ))}
-      </div>
-      {value.preset === "custom" && (
-        <input
-          id={`${idPrefix}-custom`}
-          aria-label={`${label}: date and time (IST)`}
-          type="datetime-local"
-          value={value.custom}
-          min={toIstInput(now)}
-          onChange={(e) => onChange({ ...value, custom: e.target.value })}
-          className={`${inputCls} mt-2 tabular-nums`}
-        />
-      )}
-      <p className="mt-1.5 text-small leading-4 text-ink-3 tabular-nums" aria-live="polite">
-        {at ? <>Due {fmtIstWhen(at, now)} <span className="text-ink-4">IST</span></> : "Pick a date and time"}
-      </p>
-    </fieldset>
-  );
-}
-const whenOf = (v, now) => (v.preset === "later" ? laterToday(now) : v.preset === "tomorrow" ? tomorrowAt(now) : fromIstInput(v.custom));
-
-// Record outcome (mode "outcome") or plan the next step for an unscheduled lead (mode "schedule")
-function ActionDialog({ mode, row, lead, now, onCancel, onSubmit, onHandoff }) {
-  const kind = row.kind;
-  const options = mode === "outcome" ? OUTCOMES_FOR[kind] || OUTCOMES_FOR.contact : [];
-  const balance = balanceOf(lead);
-  const [ids] = useState(() => ({ nextId: uid(), done: uid(), next: uid() }));
-  const [outcome, setOutcome] = useState(null);
-  const [note, setNote] = useState("");
-  const [amount, setAmount] = useState("");
-  const [nextKind, setNextKind] = useState("task");
-  const [type, setType] = useState(row.type && FU_TYPES.includes(row.type) ? row.type : kind === "payment" ? "Payment" : "WhatsApp");
-  const [action, setAction] = useState(ACTION_DEFAULT[kind] || "Follow up on WhatsApp");
-  const [when, setWhen] = useState({ preset: "tomorrow", custom: "" });
-  const [waitReason, setWaitReason] = useState(WAIT_REASONS[0]);
-  const [review, setReview] = useState({ preset: "custom", custom: toIstInput(inDaysAt(now, 3)) });
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-
-  const closing = outcome && CLOSING_OUTCOMES.has(outcome);
-  // Booking a consultation, and a payment on a lead that isn't a customer yet, go through the existing forms
-  const handoff = outcome === "Consultation booked" ? "Consult booked" : outcome === "Payment received" && lead.stage !== "Won" ? "Won" : null;
-  const payingNow = outcome === "Payment received" && !handoff;
-  const paid = Number(amount) || 0;
-  const settles = payingNow && balance.known && paid >= balance.due;
-  const needsNext = mode === "schedule" || (!!outcome && !closing && !handoff && !settles && (MYDAY_RULES.activeStages.includes(lead.stage) || lead.stage === "Deferred" || kind === "payment" || lead.stage === "Won"));
-  const next = !needsNext ? null : nextKind === "task" ? { kind: "task", type, action: action.trim(), due: whenOf(when, now) } : { kind: "wait", reason: waitReason.trim(), reviewAt: whenOf(review, now) };
-
-  const submit = async (e) => {
-    e.preventDefault();
-    if (saving) return;
-    if (handoff) return onHandoff(handoff);
-    const problem =
-      mode === "schedule"
-        ? outcomeProblem({ outcome: "Scheduled", next, now: new Date() })
-        : payingNow && !(paid > 0)
-          ? "Enter the amount received."
-          : outcomeProblem({ outcome, next, payment: payingNow ? { amount: paid } : null, balance, now: new Date(), needsNext });
-    if (problem) return setError(problem);
-    setError(null);
-    setSaving(true);
-    const res = await onSubmit({ outcome: mode === "schedule" ? null : outcome, note: note.trim(), next, payment: payingNow ? { amount: paid } : null, ids, closing });
-    if (!res?.ok) {
-      setSaving(false);
-      setError(res?.error || "Couldn't save. Your entries are still here: try again.");
-    }
-  };
-
-  const title = mode === "schedule" ? `Plan the next step · ${lead.name}` : `Record outcome · ${lead.name}`;
-  return (
-    <Modal title={title} onClose={saving ? null : onCancel} width={500}>
-      <form onSubmit={submit} className="p-5 space-y-5 max-h-[70vh] overflow-y-auto" aria-busy={saving}>
-        <div className="text-body text-ink-3">
-          {row.reason}
-          {row.due && <span className="text-ink-4"> · {dueText(row, now)}</span>}
-        </div>
-
-        {mode === "outcome" && (
-          <fieldset>
-            <legend className="block text-small leading-4 text-ink-3 mb-1.5">What happened? <span className="text-brand">*</span></legend>
-            <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Outcome">
-              {options.map((o) => (
-                <button key={o} type="button" role="radio" aria-checked={outcome === o} onClick={() => { setOutcome(o); setError(null); }} className={`min-h-9 rounded-md border px-3 py-1.5 text-left text-body flex items-center justify-between gap-2 transition-colors duration-150 ${outcome === o ? "border-ink ring-1 ring-ink bg-surface-hover text-ink font-medium" : "border-line-control text-ink-2 hover:border-line-strong"}`}>
-                  {o}
-                  {outcome === o && <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.25} aria-hidden="true" />}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-        )}
-
-        {payingNow && (
-          <Field label={balance.known ? `Amount received now (₹) · ${fmtINR(balance.due)} due` : "Amount received now (₹)"} required>
-            <input type="number" inputMode="numeric" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${inputCls} tabular-nums`} />
-            {balance.known && paid > 0 && paid <= balance.due && (
-              <span className="mt-1 block text-small text-ink-4">{settles ? "Paid in full: the payment follow-up closes." : `${fmtINR(balance.due - paid)} will still be due, so plan the next payment follow-up.`}</span>
-            )}
-          </Field>
-        )}
-
-        {handoff === "Consult booked" && <p className="text-small leading-5 text-ink-3">Next, pick the slot in the booking form. The booking task closes once the consultation is on the calendar.</p>}
-        {handoff === "Won" && <p className="text-small leading-5 text-ink-3">Next, record the package and amount in the payment form. The payment task closes only when the full amount is received.</p>}
-        {closing && <p className="text-small leading-5 text-ink-3">After saving, confirm the lost reason. If you cancel that, the lead stays open under Needs scheduling.</p>}
-
-        {mode === "outcome" && outcome && !handoff && (
-          <Field label="Note">
-            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Optional · what was said" className="w-full rounded-md border border-line-control px-3 py-2 text-body outline-none resize-none placeholder:text-ink-placeholder focus:border-line-heavy" />
-          </Field>
-        )}
-
-        {needsNext && (
-          <div className="space-y-4 rounded-lg border border-line p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-body font-medium">Next step</div>
-              <div className="h-8 flex items-center rounded-md border border-line-control p-0.5" role="radiogroup" aria-label="Next step">
-                {[["task", "Schedule an action"], ["wait", "Wait for customer"]].map(([k, l]) => (
-                  <button key={k} type="button" role="radio" aria-checked={nextKind === k} onClick={() => setNextKind(k)} className={`h-[26px] rounded px-2 text-small transition-colors duration-150 ${nextKind === k ? "bg-surface-active text-ink" : "text-ink-4 hover:text-ink"}`}>{l}</button>
-                ))}
-              </div>
-            </div>
-            {nextKind === "task" ? (
-              <>
-                <fieldset>
-                  <legend className="block text-small leading-4 text-ink-3 mb-1.5">Type</legend>
-                  <div className="flex flex-wrap gap-1.5">
-                    {FU_TYPES.map((t) => (
-                      <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)} className={`h-8 rounded-md border px-2.5 text-small inline-flex items-center gap-1.5 transition-colors duration-150 ${type === t ? "border-ink bg-surface-hover" : "border-line-control text-ink-3 hover:border-line-strong"}`}>
-                        <span className={`h-1.5 w-1.5 rounded-full ${FU_TYPE_COLOR[t].dot}`} />
-                        {waText(t)}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-                <Field label="Next action" required>
-                  <input value={action} onChange={(e) => setAction(e.target.value)} className={inputCls} />
-                </Field>
-                <WhenPicker label="When" value={when} onChange={setWhen} now={now} idPrefix="due" />
-              </>
-            ) : (
-              <>
-                <Field label="Waiting for" required>
-                  <input list="cw-wait-reasons" value={waitReason} onChange={(e) => setWaitReason(e.target.value)} className={inputCls} />
-                  <datalist id="cw-wait-reasons">{WAIT_REASONS.map((w) => <option key={w} value={w} />)}</datalist>
-                </Field>
-                <WhenPicker label="Review on" value={review} onChange={setReview} now={now} idPrefix="review" />
-              </>
-            )}
-          </div>
-        )}
-
-        {error && (
-          <div role="alert" className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small leading-5 text-red-800">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" /> {error}
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2 pt-1">
-          <SecondaryButton type="button" onClick={onCancel} disabled={saving}>Cancel</SecondaryButton>
-          <PrimaryButton type="submit" disabled={saving || (mode === "outcome" && !outcome)}>
-            {saving ? "Saving…" : handoff === "Consult booked" ? "Open booking form" : handoff === "Won" ? "Open payment form" : closing ? "Save and choose lost reason" : mode === "schedule" ? "Save next step" : "Save outcome"}
-          </PrimaryButton>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function SnoozeDialog({ row, now, onCancel, onSubmit }) {
-  const [when, setWhen] = useState({ preset: "tomorrow", custom: "" });
-  const [ids] = useState(() => ({ taskId: uid() }));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-  const submit = async (e) => {
-    e.preventDefault();
-    if (saving) return;
-    const at = whenOf(when, now);
-    if (!at) return setError("Pick a date and time.");
-    if (at <= new Date()) return setError("Pick a time in the future.");
-    setSaving(true);
-    const res = await onSubmit(at, ids);
-    if (!res?.ok) {
-      setSaving(false);
-      setError(res?.error || "Couldn't save. Try again.");
-    }
-  };
-  return (
-    <Modal title={`Snooze · ${row.name}`} onClose={saving ? null : onCancel} width={420}>
-      <form onSubmit={submit} className="p-5 space-y-4" aria-busy={saving}>
-        <p className="text-body text-ink-3">{row.reason}. The same task moves to the new time and comes back to the queue then.</p>
-        <WhenPicker label="Snooze until" value={when} onChange={setWhen} now={now} idPrefix="snooze" />
-        {error && <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small text-red-800">{error}</div>}
-        <div className="flex justify-end gap-2">
-          <SecondaryButton type="button" onClick={onCancel} disabled={saving}>Cancel</SecondaryButton>
-          <PrimaryButton type="submit" disabled={saving}>{saving ? "Saving…" : "Snooze"}</PrimaryButton>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function PaymentsDialog({ payments, now, onOpenLead, onClose }) {
-  return (
-    <Modal title="Outstanding payments" onClose={onClose} width={560}>
-      <div className="max-h-[65vh] overflow-y-auto">
-        {payments.list.length === 0 ? (
-          <div className="p-8 text-center text-body text-ink-4">No outstanding payments</div>
-        ) : (
-          <ul className="divide-y divide-line-subtle">
-            {payments.list.map(({ lead, known, due, total, task }) => (
-              <li key={lead.id} className="flex items-center gap-3 px-5 py-3">
-                <div className="min-w-0 flex-1">
-                  <div className="text-body font-medium text-ink truncate">{lead.name} <span className="font-normal text-ink-4">· {lead.stage === "Won" ? "Customer" : lead.stage}</span></div>
-                  <div className="text-small text-ink-4 tabular-nums">
-                    {known ? `${fmtINR(due)} due of ${fmtINR(total)}` : "Amount not recorded yet"} · {task ? `Payment follow-up ${dueText({ due: task.due, overdueBy: Math.max(0, now - task.due) }, now)}` : "No payment follow-up scheduled"}
-                  </div>
-                </div>
-                <button type="button" onClick={() => onOpenLead(lead.id)} className={mdBtn()}>Open</button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <div className="px-5 py-3 border-t border-line text-small text-ink-4">A payment appears in your queue when its follow-up is due.</div>
-    </Modal>
-  );
-}
-
-function SummaryCard({ label, icon: Icon, onClick, ariaLabel, children }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={ariaLabel}
-      className="group/c text-left rounded-xl border border-line bg-white px-4 py-3.5 min-h-[92px] transition-[border-color,box-shadow] duration-150 hover:border-line-strong hover:shadow-lift min-w-0"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-small leading-4 text-ink-4">{label}</span>
-        <Icon className="h-[15px] w-[15px] text-ink-4 shrink-0 group-hover/c:text-ink-3" strokeWidth={1.75} />
-      </div>
-      {children}
-    </button>
-  );
-}
-
-function ActionRow({ row, now, selected, called, onSelect, onOpenLead, onWhatsApp, onRecord, onSnooze, onSchedule, onRecordConsult }) {
-  const Icon = KIND_ICON[row.kind] || Clock;
-  const late = row.overdueBy > 0;
-  const ref = useRef(null);
-  useEffect(() => {
-    if (selected) ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [selected]);
-  const primary =
-    row.kind === "schedule" ? { label: "Schedule follow-up", run: onSchedule }
-      : row.kind === "consultOutcome" ? { label: "Record outcome", run: onRecordConsult }
-      : { label: "Record outcome", run: onRecord };
-  const canSnooze = row.kind !== "schedule" && row.kind !== "consultOutcome" && row.kind !== "reply";
-  return (
-    <li
-      ref={ref}
-      data-row={row.id}
-      onClick={() => onSelect(row.id)}
-      className={`relative grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2.5 px-3 sm:px-4 py-3 transition-colors duration-150 ${selected ? "bg-surface-hover" : "hover:bg-surface-subtle"}`}
-    >
-      {selected && <span className="absolute left-0 top-3 bottom-3 w-[2px] rounded-full" style={{ backgroundColor: ACCENT }} aria-hidden="true" />}
-      <div className="min-w-0 flex gap-3">
-        <span className={`mt-0.5 h-7 w-7 shrink-0 rounded-md flex items-center justify-center ${late ? "bg-red-50 text-red-600" : row.kind === "reply" ? "bg-amber-50 text-amber-700" : "bg-surface-hover text-ink-3"}`} aria-hidden="true">
-          <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-        </span>
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-1.5">
-            <button type="button" onClick={(e) => { e.stopPropagation(); onOpenLead(); }} className="font-medium text-ink hover:underline underline-offset-2 decoration-line-heavy text-left">
-              {row.name}
-            </button>
-            {row.care && <span className="text-small text-ink-4">· {row.care}</span>}
-            {row.stage && row.kind === "schedule" && <span className="text-small text-ink-4">· {row.stage}</span>}
-          </div>
-          <div className="mt-0.5 text-body text-ink-2">
-            {waText(row.reason)}
-            {row.nextAction && row.nextAction !== row.reason && row.kind !== "schedule" && <span className="text-ink-4"> · Next: {waText(row.nextAction)}</span>}
-          </div>
-          <div className="mt-1 text-small leading-4 text-ink-4 tabular-nums">
-            {row.kind !== "schedule" && (
-              <>
-                <span className={late ? "text-red-700 font-medium" : row.due && istDayDiff(row.due, now) === 0 ? "text-ink-3" : ""}>{dueText(row, now)}</span>
-                {" · "}
-              </>
-            )}
-            {waText(lastContactText(row.lastContact, now))}
-          </div>
-          {(row.note || row.automation || row.amount) && (
-            <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-small leading-4 text-ink-4">
-              {row.amount && <span>{row.amount.known ? `${fmtINR(row.amount.due)} due of ${fmtINR(row.amount.total)}` : "Amount not recorded yet"}</span>}
-              {row.note && <span>{row.note[0].toUpperCase() + row.note.slice(1)}</span>}
-              {row.automation && <span className="inline-flex items-center gap-1"><WhatsAppIcon className="h-3 w-3" /> {waText(row.automation)}</span>}
-            </div>
-          )}
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5 pl-10 sm:pl-0 sm:justify-end sm:self-center" onClick={(e) => e.stopPropagation()}>
-        {row.chat && row.kind !== "schedule" && (
-          <button type="button" onClick={onWhatsApp} className={mdBtn()} aria-label={`WhatsApp ${row.name}`}><WhatsAppIcon className="h-3.5 w-3.5" /> {waText("WhatsApp")}</button>
-        )}
-        {row.kind === "schedule" && <button type="button" onClick={onOpenLead} className={mdBtn()}>Review lead</button>}
-        {canSnooze && <button type="button" onClick={onSnooze} className={mdBtn("ghost")} aria-label={`Snooze ${row.name}`}><AlarmClock className="h-3.5 w-3.5" /> Snooze</button>}
-        <button type="button" onClick={primary.run} className={`${mdBtn("primary")} ${called ? "ring-2 ring-brand/40" : ""}`} aria-label={`${primary.label} for ${row.name}`}>
-          {primary.label}
-        </button>
-      </div>
-    </li>
-  );
-}
-
-
-function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dataStatus, opportunities, setFollowups, setLeads, setTimelines, showToast, onOpenLead, onOpenConsult, onOpenChat, onOpenNewLeads, onRequestStage, onEditTarget }) {
-  const minute = Math.floor(now / 60000);
-  const day = useMemo(() => buildMyDay({ leads, followups, consults, timelines, now, rules }), [leads, followups, consults, timelines, rules, minute]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { queue, cards, consultations } = day;
-  const [tab, setTab] = useState(() => (queue.overdue.length && !queue.today.length ? "overdue" : "today"));
-  const [kindFilter, setKindFilter] = useState(null);
-  const [shownBy, setShownBy] = useState({}); // group id → true when opened to show every row
-  const [olderOpen, setOlderOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState(null);
-  const [dialog, setDialog] = useState(null); // { type: "outcome" | "schedule" | "snooze", row }
-  const [paymentsOpen, setPaymentsOpen] = useState(false);
-  const [called, setCalled] = useState(() => new Set());
-  const queueRef = useRef(null);
-
-  const filterRows = (rows) => (kindFilter ? rows.filter(KIND_FILTERS[kindFilter].test) : rows);
-  const counts = Object.fromEntries(QUEUE_TABS.map((t) => [t.id, filterRows(queue[t.id]).length]));
-  const rows = filterRows(queue[tab]);
-  const recentDays = rules?.schedulingRecentDays ?? MYDAY_RULES.schedulingRecentDays;
-  // Needs scheduling: leads active recently first; the older backlog stays listed, folded away
-  const groups =
-    tab === "scheduling"
-      ? [
-          { id: "recent", label: `Active in the last ${recentDays} days`, rows: rows.filter((r) => r.recent) },
-          { id: "older", label: `Older backlog · nothing happened for ${recentDays}+ days`, rows: rows.filter((r) => !r.recent), folded: !olderOpen },
-        ].filter((g) => g.rows.length)
-      : [{ id: "all", label: null, rows }];
-  const shownIn = (g) => (shownBy[g.id] ? g.rows : g.rows.slice(0, QUEUE_PREVIEW));
-  const visible = groups.flatMap((g) => (g.folded ? [] : shownIn(g)));
-  const leadOf = (id) => leads.find((l) => l.id === id);
-  useEffect(() => setShownBy({}), [tab, kindFilter]);
-
-  const goQueue = (t, k = null) => {
-    setTab(t);
-    setKindFilter(k);
-    setTimeout(() => queueRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 20);
-  };
-
-  // Writes go through the CRM's save queue. This waits for the server and reports
-  // whether the change reached it; if not, it stays queued on this device.
-  const confirmSaved = async (keys) => {
-    await new Promise((r) => setTimeout(r, 60)); // let the save effect queue the change
-    // A retry after a failure sends the kept write again right away
-    if (keys.some(([coll, id]) => isStashed(coll, id))) await retryStash();
-    else await flush();
-    if (keys.some(([coll, id]) => isStashed(coll, id))) {
-      return { ok: false, error: "Couldn't reach the server, so this isn't saved yet. It's kept on this device and will retry automatically. You can also try again now." };
-    }
-    return { ok: true };
-  };
-
-  const addEvents = (lead, events) =>
-    setTimelines((t) => {
-      const cur = t[lead.id] || buildTimeline(lead);
-      const have = new Set(cur.map((e) => e.id));
-      return { ...t, [lead.id]: [...events.filter((e) => !have.has(e.id)), ...cur] };
-    });
-
-  const whatsapp = (row) => { onOpenChat(row.chat); setCalled((s) => new Set(s).add(row.id)); };
-
-  const submitAction = async (row, { outcome, note, next, payment, ids, closing }) => {
-    const lead = leadOf(row.leadId);
-    if (!lead) return { ok: false, error: "This lead no longer exists." };
-    const input = { lead, row: dialog.type === "schedule" ? null : row, outcome, note, next, payment, now: new Date(), by: ME, nextId: ids.nextId, eventIds: { done: ids.done, next: ids.next } };
-    const res = applyOutcome({ ...input, followups });
-    setFollowups((fs) => applyOutcome({ ...input, followups: fs }).followups);
-    setLeads((ls) => ls.map((l) => (l.id === lead.id ? { ...l, ...res.leadPatch } : l)));
-    addEvents(lead, res.events);
-    const keys = [["leads", lead.id], ...(row.taskId ? [["followups", row.taskId]] : []), ...(next?.kind === "task" ? [["followups", ids.nextId]] : [])];
-    const saved = await confirmSaved(keys);
-    if (!saved.ok) return saved;
-    setDialog(null);
-    setCalled((s) => { const n = new Set(s); n.delete(row.id); return n; });
-    if (closing) onRequestStage(lead.id, "Lost");
-    else
-      showToast(
-        next?.kind === "task" ? `Saved · next: ${next.action}, ${fmtIstWhen(next.due, new Date())}` : next?.kind === "wait" ? `Saved · review ${fmtIstWhen(next.reviewAt, new Date())}` : `Saved · ${outcome}`,
-      );
-    return { ok: true };
-  };
-
-  const submitSnooze = async (row, at, ids) => {
-    const lead = leadOf(row.leadId);
-    if (!lead) return { ok: false, error: "This lead no longer exists." };
-    const now2 = new Date();
-    let keys;
-    if (row.taskId) {
-      setFollowups((fs) => snoozeTask(fs, row.taskId, at, now2, ME));
-      keys = [["followups", row.taskId]];
-    } else if (row.kind === "review") {
-      setLeads((ls) => ls.map((l) => (l.id === lead.id ? { ...l, waiting: { ...l.waiting, reviewAt: at } } : l)));
-      keys = [["leads", lead.id]];
-    } else {
-      // A new lead without a task: the snooze becomes its first-contact task
-      setFollowups((fs) => (fs.some((f) => f.id === ids.taskId) ? fs.map((f) => (f.id === ids.taskId ? { ...f, due: at } : f)) : [...fs, { id: ids.taskId, leadId: lead.id, type: "WhatsApp", action: NEXT_ACTION_BY_STAGE.New, due: at, owner: lead.owner || ME, status: "open", createdAt: now2 }]));
-      setLeads((ls) => ls.map((l) => (l.id === lead.id ? { ...l, nextFollowUp: at } : l)));
-      keys = [["followups", ids.taskId]];
-    }
-    addEvents(lead, [{ id: `ev-snooze-${row.id}-${at.getTime()}`, type: "followup", by: ME, at: now2, when: at, snoozed: true, action: row.nextAction || row.reason }]);
-    const saved = await confirmSaved(keys);
-    if (!saved.ok) return saved;
-    setDialog(null);
-    showToast(`Snoozed until ${fmtIstWhen(at, new Date())}`);
-    return { ok: true };
-  };
-
-  // Keyboard: J/K move, Enter opens the lead, W WhatsApp, E record outcome, S snooze
-  useEffect(() => {
-    const onKey = (e) => {
-      if (dialog || paymentsOpen || isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (document.querySelector('[role="dialog"]')) return;
-      const key = e.key.toLowerCase();
-      const idx = visible.findIndex((r) => r.id === selectedId);
-      if (key === "j" || key === "k") {
-        e.preventDefault();
-        if (!visible.length) return;
-        const n = idx === -1 ? 0 : key === "j" ? Math.min(idx + 1, visible.length - 1) : Math.max(idx - 1, 0);
-        setSelectedId(visible[n].id);
-        return;
-      }
-      const row = visible[idx];
-      if (!row) return;
-      if (e.key === "Enter") onOpenLead(row.leadId);
-      else if (key === "w" && row.chat) whatsapp(row);
-      else if (key === "e") row.kind === "consultOutcome" ? onOpenConsult(row.consultId, "outcome") : setDialog({ type: row.kind === "schedule" ? "schedule" : "outcome", row });
-      else if (key === "s" && row.taskId) setDialog({ type: "snooze", row });
-      else return;
-      e.preventDefault();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
-
-  const consultSummary =
-    consultations.length === 0
-      ? "No consultations scheduled today"
-      : consultations.every((c) => c.status === "completed" || c.status === "noshow")
-        ? "All consultations completed"
-        : [cards.consultations.upcoming && `${cards.consultations.upcoming} upcoming`, cards.consultations.toRecord && `${cards.consultations.toRecord} to record`, cards.consultations.completed && `${cards.consultations.completed} completed`].filter(Boolean).join(" · ");
-  const summary = [`${queue.today.length} action${queue.today.length === 1 ? "" : "s"} due today`, `${queue.overdue.length} overdue`, `${consultations.length} consultation${consultations.length === 1 ? "" : "s"}`].join(" · ");
-  const dialogLead = dialog ? leadOf(dialog.row.leadId) : null;
-
-  return (
-    <div className="px-4 sm:px-6 md:px-12 pt-6 sm:pt-10 pb-16 max-w-[1080px]">
-      <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
-          <div className="text-small leading-4 text-ink-4">{fmtIstLongDate(now)}</div>
-          <h1 className="mt-1.5 text-h1 font-medium tracking-[-0.01em] text-ink">{istGreeting(now)}</h1>
-          <p className="mt-1 text-body-lg text-ink-3 tabular-nums">{summary}</p>
-        </div>
-        <div className="sm:text-right text-small leading-5 text-ink-4 tabular-nums">
-          {revenue && (
-            <button type="button" onClick={onEditTarget} className="hover:text-ink transition-colors duration-150" title="Received on deals closed this month · change the target in Settings">
-              Revenue · {revenue.month} <span className="text-ink-2 font-medium">{fmtShortINR(revenue.amount)}</span> of {fmtShortINR(revenue.target)}
-            </button>
-          )}
-          <div role="status" className={dataStatus.error ? "text-amber-700" : ""}>
-            {dataStatus.error ? (
-              <>Couldn&apos;t refresh · showing data from {fmtIstTime(dataStatus.updatedAt)} · <button type="button" onClick={dataStatus.onRetry} className="underline underline-offset-2">Retry</button></>
-            ) : (
-              <>Updated {fmtIstTime(dataStatus.updatedAt)}</>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* Summary cards */}
-      <div className="mt-6 sm:mt-8 grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
-        <SummaryCard label="New leads today" icon={UserPlus} onClick={onOpenNewLeads} ariaLabel={`New leads today: ${cards.newLeads.received}, ${cards.newLeads.needContact} need first contact. Open the list.`}>
-          <div className="mt-1.5 text-title leading-none font-medium tabular-nums text-ink">{cards.newLeads.received}</div>
-          <div className="mt-1.5 text-caption text-ink-4 tabular-nums">{cards.newLeads.received ? (cards.newLeads.needContact ? `${cards.newLeads.needContact} need first contact` : "All contacted") : "None yet today"}</div>
-        </SummaryCard>
-        <SummaryCard label="Consultations today" icon={CalendarDays} onClick={() => document.getElementById("sec-consults")?.scrollIntoView({ behavior: "smooth", block: "start" })} ariaLabel={`Consultations today: ${consultations.length}. ${consultSummary}.`}>
-          <div className="mt-1.5 text-title leading-none font-medium tabular-nums text-ink">{consultations.length}</div>
-          <div className={`mt-1.5 text-caption tabular-nums ${cards.consultations.toRecord ? "text-amber-700" : "text-ink-4"}`}>{consultations.length ? consultSummary : "None scheduled"}</div>
-        </SummaryCard>
-        <SummaryCard label="Follow-ups" icon={ListChecks} onClick={() => goQueue(cards.followups.overdue && !cards.followups.dueToday ? "overdue" : "today", "followups")} ariaLabel={`Follow-ups: ${cards.followups.dueToday} due today, ${cards.followups.overdue} overdue. Show them in the queue.`}>
-          <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
-            <span className="text-title leading-none font-medium text-ink">{cards.followups.dueToday}</span>
-            <span className="text-small text-ink-4">due today</span>
-          </div>
-          <div className={`mt-1.5 text-caption tabular-nums ${cards.followups.overdue ? "text-red-700 font-medium" : "text-ink-4"}`}>{cards.followups.overdue ? `${cards.followups.overdue} overdue` : "None overdue"}</div>
-        </SummaryCard>
-        <SummaryCard label="Outstanding payments" icon={IndianRupee} onClick={() => setPaymentsOpen(true)} ariaLabel={`Outstanding payments: ${cards.payments.customers} customers, ${fmtINR(cards.payments.amount)} outstanding${cards.payments.unknown ? `, ${cards.payments.unknown} without an amount` : ""}. Open the list.`}>
-          <div className="mt-1.5 flex items-baseline gap-2 tabular-nums">
-            <span className="text-title leading-none font-medium text-ink">{cards.payments.customers}</span>
-            <span className="text-small text-ink-4">customer{cards.payments.customers === 1 ? "" : "s"}</span>
-          </div>
-          <div className="mt-1.5 text-caption text-ink-4 tabular-nums truncate">
-            {cards.payments.customers ? `${fmtINR(cards.payments.amount)} outstanding${cards.payments.unknown ? ` · ${cards.payments.unknown} amount not set` : ""}` : "Nothing outstanding"}
-          </div>
-        </SummaryCard>
-      </div>
-
-      {/* Action queue */}
-      <section ref={queueRef} id="sec-attention" aria-labelledby="h-attention" className="mt-8 sm:mt-10 scroll-mt-6">
-        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line">
-          <div>
-            <h2 id="h-attention" className="text-body-lg font-medium text-ink">Needs your attention</h2>
-            <div role="tablist" aria-label="Action queue" className="mt-2 flex items-center gap-5">
-              {QUEUE_TABS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  id={`tab-${t.id}`}
-                  aria-selected={tab === t.id}
-                  aria-controls="queue-panel"
-                  onClick={() => setTab(t.id)}
-                  className={`relative h-9 flex items-center gap-1.5 text-body transition-colors duration-150 ${tab === t.id ? "text-ink font-medium" : "text-ink-4 hover:text-ink"}`}
-                >
-                  {t.label}
-                  <span className={`text-caption tabular-nums ${t.id === "overdue" && counts.overdue ? "text-red-700 font-medium" : "text-ink-4 font-normal"}`}>{counts[t.id]}</span>
-                  {tab === t.id && <span className="absolute -bottom-px left-0 right-0 h-[1.5px] rounded-full bg-ink" />}
-                </button>
-              ))}
-            </div>
-          </div>
-          {kindFilter && (
-            <span className="mb-2 inline-flex items-center gap-1 h-7 rounded-md border border-brand-line bg-brand-tint pl-2 pr-1 text-small text-brand-strong">
-              {KIND_FILTERS[kindFilter].label}
-              <button type="button" onClick={() => setKindFilter(null)} aria-label="Show all actions" className="h-5 w-5 flex items-center justify-center rounded hover:bg-brand-line"><X className="h-3 w-3" /></button>
-            </span>
-          )}
-        </div>
-        <div id="queue-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-          {tab === "scheduling" && rows.length > 0 && (
-            <p className="px-1 pt-3 text-small leading-5 text-ink-4">Open leads with no task, no booked consultation and no waiting date. Give each a next step or a date to wait until.</p>
-          )}
-          {rows.length === 0 ? (
-            <div className="py-12 text-center">
-              <Check className="h-5 w-5 mx-auto text-ink-4 mb-2" />
-              <div className="text-body text-ink-3">{QUEUE_TABS.find((t) => t.id === tab).empty}</div>
-            </div>
-          ) : (
-            groups.map((g) => {
-              const list = shownIn(g);
-              return (
-                <div key={g.id}>
-                  {g.label && (
-                    <div className="flex items-center justify-between gap-3 px-1 pt-4 pb-1.5">
-                      <h3 className="text-small font-medium text-ink-3">{g.label} <span className="font-normal text-ink-4 tabular-nums">· {g.rows.length}</span></h3>
-                      {g.id === "older" && (
-                        <button type="button" onClick={() => setOlderOpen((o) => !o)} aria-expanded={!g.folded} className="text-small text-ink-3 hover:text-ink underline-offset-2 hover:underline">
-                          {g.folded ? "Show" : "Hide"}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                  {!g.folded && (
-                    <>
-                      <ul className="divide-y divide-line-subtle border-y border-line-subtle" aria-label={`${g.label || QUEUE_TABS.find((t) => t.id === tab).label}: ${g.rows.length} action${g.rows.length === 1 ? "" : "s"}`}>
-                        {list.map((row) => (
-                          <ActionRow
-                            key={row.id}
-                            row={row}
-                            now={now}
-                            selected={selectedId === row.id}
-                            called={called.has(row.id)}
-                            onSelect={setSelectedId}
-                            onOpenLead={() => onOpenLead(row.leadId)}
-                            onWhatsApp={() => whatsapp(row)}
-                            onRecord={() => setDialog({ type: "outcome", row })}
-                            onSchedule={() => setDialog({ type: "schedule", row })}
-                            onSnooze={() => setDialog({ type: "snooze", row })}
-                            onRecordConsult={() => onOpenConsult(row.consultId, "outcome")}
-                          />
-                        ))}
-                      </ul>
-                      {g.rows.length > QUEUE_PREVIEW && (
-                        <button type="button" onClick={() => setShownBy((m) => ({ ...m, [g.id]: !m[g.id] }))} aria-expanded={!!shownBy[g.id]} className="mt-1 w-full h-9 inline-flex items-center justify-center gap-1.5 rounded-md text-small text-ink-3 hover:bg-surface-hover hover:text-ink transition-colors duration-150">
-                          {shownBy[g.id] ? "Show less" : `Show all ${g.rows.length}`}
-                          <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-150 ${shownBy[g.id] ? "rotate-180" : ""}`} />
-                        </button>
-                      )}
-                    </>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      </section>
-
-      {/* Today's consultations */}
-      <section id="sec-consults" aria-labelledby="h-consults" className="mt-10 scroll-mt-6">
-        <div className="flex items-center justify-between gap-3 pb-2 border-b border-line">
-          <h2 id="h-consults" className="text-body-lg font-medium text-ink">Today&apos;s consultations</h2>
-          <span className="text-small text-ink-4 tabular-nums">{consultSummary}</span>
-        </div>
-        {consultations.length === 0 ? (
-          <div className="py-8 text-center text-body text-ink-4">No consultations scheduled today</div>
-        ) : (
-          <ul className="divide-y divide-line-subtle border-b border-line-subtle">
-            {consultations.map((c) => {
-              // Same status wording as the Consultations page
-              const st = consultStatus(c.raw, now);
-              const care = leadCareLine(c.lead, now);
-              const services = (c.lead.services || []).join(", ");
-              return (
-                <li key={c.id} className="grid grid-cols-1 sm:grid-cols-[72px_minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-3 sm:px-4 py-3">
-                  <div className="text-body font-medium text-ink tabular-nums">{fmtIstTime(c.start)}</div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-baseline gap-x-1.5">
-                      <button type="button" onClick={() => onOpenLead(c.leadId)} className="font-medium text-ink hover:underline underline-offset-2 decoration-line-heavy">{c.name}</button>
-                      {c.care && <span className="text-small text-ink-4">· {c.care}</span>}
-                    </div>
-                    <div className="mt-0.5 text-small text-ink-4 truncate">{[services, care, c.mode && `${c.mode[0].toUpperCase()}${c.mode.slice(1)} consultation`].filter(Boolean).join(" · ") || "Care requirement not recorded"}</div>
-                    <div className={`mt-1 inline-flex items-center gap-1.5 h-[22px] rounded-md px-2 text-small ${st.cls}`}>
-                      <span className={`h-1.5 w-1.5 rounded-full ${st.dot}`} aria-hidden="true" />
-                      {st.label}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 sm:justify-end sm:self-center">
-                    {(c.status === "upcoming" || c.status === "live") && c.phone && c.mode === "video" && (
-                      <button type="button" onClick={() => openWhatsApp(c.phone)} className={mdBtn()} aria-label={`Join meeting with ${c.name} on WhatsApp`}><Video className="h-3.5 w-3.5" /> Join meeting</button>
-                    )}
-                    <button type="button" onClick={() => onOpenLead(c.leadId)} className={mdBtn()}>Open lead</button>
-                    {(c.status === "upcoming" || c.status === "live" || c.status === "needsOutcome") && (
-                      <button type="button" onClick={() => onOpenConsult(c.id, "notes")} className={mdBtn("ghost")}>Reschedule</button>
-                    )}
-                    {c.status === "needsOutcome" && (
-                      <button type="button" onClick={() => onOpenConsult(c.id, "outcome")} className={mdBtn("primary")}>Record outcome</button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      {/* Customer opportunities: only evidence-based ones (care plan ending), hidden when there are none */}
-      {opportunities.length > 0 && (
-        <section aria-labelledby="h-opps" className="mt-10">
-          <div className="flex items-center justify-between gap-3 pb-2 border-b border-line">
-            <h2 id="h-opps" className="text-body-lg font-medium text-ink">Customer opportunities</h2>
-            <span className="text-small text-ink-4">Care plans ending soon</span>
-          </div>
-          <ul className="divide-y divide-line-subtle border-b border-line-subtle">
-            {opportunities.map(({ lead, plan }) => (
-              <li key={lead.id} className="flex flex-wrap items-center gap-3 px-3 sm:px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <button type="button" onClick={() => onOpenLead(lead.id)} className="font-medium text-ink hover:underline underline-offset-2 decoration-line-heavy">{lead.name}</button>
-                  <div className="text-small text-ink-4">Care ends in {plan.left} day{plan.left === 1 ? "" : "s"}{lead.careEnd ? ` · ${fmtIstDay(lead.careEnd, now)}` : ""} · ask about extending</div>
-                </div>
-                <button type="button" onClick={() => onOpenLead(lead.id)} className={mdBtn()}>Open</button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {dialog && dialogLead && (dialog.type === "snooze" ? (
-        <SnoozeDialog row={dialog.row} now={now} onCancel={() => setDialog(null)} onSubmit={(at, ids) => submitSnooze(dialog.row, at, ids)} />
-      ) : (
-        <ActionDialog
-          key={dialog.row.id}
-          mode={dialog.type}
-          row={dialog.row}
-          lead={dialogLead}
-          now={now}
-          onCancel={() => setDialog(null)}
-          onSubmit={(p) => submitAction(dialog.row, p)}
-          onHandoff={(stage) => { setDialog(null); onRequestStage(dialogLead.id, stage); }}
-        />
-      ))}
-      {paymentsOpen && <PaymentsDialog payments={cards.payments} now={now} onClose={() => setPaymentsOpen(false)} onOpenLead={(id) => { setPaymentsOpen(false); onOpenLead(id); }} />}
-    </div>
-  );
-}
-
 /* ==========================================================================
    LEADS PAGE — mock data
    ========================================================================== */
@@ -1272,7 +542,7 @@ const PAYMENT_DOT = { "Not sent": "bg-stone-300", "Link sent": "bg-amber-500", P
 const BOOKING_DOT = { "Not booked": "bg-stone-300", Tentative: "bg-amber-500", Confirmed: "bg-emerald-500", Cancelled: "bg-red-400" };
 
 const PACKAGE_OPTIONS = REAL_PACKAGES;
-const LOST_REASONS = ["Price", "Not responding", "Chose competitor", "Family will manage", "Not needed", "Invalid lead", "Other"];
+export const LOST_REASONS = ["Price", "Not responding", "Chose competitor", "Family will manage", "Not needed", "Invalid lead", "Other"];
 const OUTCOME_TAGS = ["Interested", "Price concern", "Not responding", "Deferred", "Converted", "Lost"];
 const WA_TEMPLATES = ["Welcome & brochure", "Consult reminder", "Payment link reminder", "Gentle check-in"];
 
@@ -2623,7 +1893,7 @@ const toLocalInput = (d) => {
 const SEED_TIMELINES = {};
 // Latest saved timelines, for components that only receive a lead (set by the app root each render)
 const LIVE = { timelines: {} };
-function buildTimeline(l) {
+export function buildTimeline(l) {
   if (!SEED_TIMELINES[l.id]) SEED_TIMELINES[l.id] = [{ id: `created-${l.id}`, type: "created", by: ME, at: l.createdAt, source: l.source }];
   return SEED_TIMELINES[l.id];
 }
@@ -3228,7 +2498,7 @@ export function describeEvent(ev) {
     case "stage": return [/Consult/.test(ev.to) ? "consult" : "stage", ev.to === "Consult booked" ? "Consult booked" : ev.to === "Consult done" ? "Consult done" : "Stage changed", ev.to === "Consult booked" && ev.when ? `for ${shortWhen(ev.when)}` : `${ev.from} → ${ev.to}${ev.extra ? ` · ${ev.extra}` : ""}`];
     case "created": return ["created", "Lead created", ev.source ? `from ${ev.source}` : ""];
     case "note": return ["note", "Note added", ev.text];
-    case "followup": return ["followup", ev.done ? "Follow-up done" : ev.snoozed ? "Follow-up moved" : "Follow-up set", ev.done ? [ev.outcome, ev.action].filter(Boolean).join(" · ") : ev.when ? `${fmtDay(ev.when)}, ${fmtTime(ev.when)}${ev.action ? ` · ${ev.action}` : ""}` : ""];
+    case "followup": return ["followup", ev.done ? "Follow-up done" : ev.snoozed ? "Follow-up moved" : "Follow-up set", ev.done ? [ev.outcome, ev.action, ev.kind && ev.notes].filter(Boolean).join(" · ") : ev.when ? `${fmtDay(ev.when)}, ${fmtTime(ev.when)}${ev.action ? ` · ${ev.action}` : ""}` : ""];
     case "file": return ["file", "File added", ev.name];
     case "service": return ["service", "Service sold", `${EXPERT[ev.expert]?.name || ""}${ev.pack > 1 ? ` · pack of ${ev.pack}` : ""}`];
     case "edit": return ["stage", "Details updated", ev.text || ev.field || ""];
@@ -4423,7 +3693,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
           NA
         ) : (
           <span className="text-ink-3 whitespace-nowrap tabular-nums" title={fmtRel(now - l.lastActivity.at)}>
-            {fmtShortDateY(l.lastActivity.at)}, {fmtTime(l.lastActivity.at)}
+            {fmtShortDateY(l.lastActivity.at)}{activeView?.id === "unscheduled" ? ` · ${fmtRel(now - l.lastActivity.at)}` : `, ${fmtTime(l.lastActivity.at)}`}
           </span>
         );
       case "interactionType":
@@ -9334,6 +8604,7 @@ const SETTINGS_MENU = [
       ["reasons", "Lost reasons", CircleX],
       ["quick-replies", "Quick replies", MessageSquare],
       ["targets", "Targets", BarChart3],
+      ["my-day", "My day", Home],
     ],
   },
 ];
@@ -9354,6 +8625,46 @@ function TargetSettings({ s, upd, showToast }) {
         <div className="mt-4">
           <PrimaryButton disabled={!ok} onClick={() => { upd("revenueTarget", n); showToast(`Monthly target set to ${fmtINR(n)}`); }}>Save target</PrimaryButton>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// Who to greet, how long is too long, and what comes first in "Needs your attention"
+function MyDaySettings({ s, upd, showToast }) {
+  const now = { ...MYDAY_RULES, ...(s.myday || {}) };
+  const [v, setV] = useState({ name: now.name || "", replyLimitMins: String(now.replyLimitMins), soonMins: String(now.soonMins), words: now.intentWords.join(", "), levels: now.levels });
+  const set = (x) => setV((cur) => ({ ...cur, ...x }));
+  const ok = Number(v.replyLimitMins) > 0 && Number(v.soonMins) > 0;
+  const save = () => {
+    const levels = Object.fromEntries(Object.entries(v.levels).filter(([k, n]) => TASK_KINDS[k] && n !== TASK_KINDS[k].level));
+    upd("myday", { name: v.name.trim(), replyLimitMins: Number(v.replyLimitMins), soonMins: Number(v.soonMins), intentWords: v.words.split(",").map((w) => w.trim().toLowerCase()).filter(Boolean), levels });
+    showToast("My day settings saved");
+  };
+  return (
+    <div>
+      <SHeader title="My day" desc="What counts as late, and what comes first in Needs your attention." />
+      <div className="mt-5 max-w-[560px] space-y-5">
+        <Field label="Your first name (for the greeting)"><input value={v.name} maxLength={40} onChange={(e) => set({ name: e.target.value })} className={inputCls} /></Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="A customer reply is late after (minutes)"><input type="number" inputMode="numeric" min="1" value={v.replyLimitMins} onChange={(e) => set({ replyLimitMins: e.target.value })} className={`${inputCls} tabular-nums`} /></Field>
+          <Field label="Show a consultation as starting soon (minutes)"><input type="number" inputMode="numeric" min="1" value={v.soonMins} onChange={(e) => set({ soonMins: e.target.value })} className={`${inputCls} tabular-nums`} /></Field>
+        </div>
+        <Field label="Words that make a reply urgent, separated by commas"><textarea rows={3} value={v.words} onChange={(e) => set({ words: e.target.value })} className={`${inputCls} !h-auto resize-none py-2`} /></Field>
+        <fieldset>
+          <legend className="mb-1.5 text-small leading-4 text-ink-3">Priority of each task (1 comes first)</legend>
+          <div className="divide-y divide-line-subtle rounded-lg border border-line">
+            {Object.entries(TASK_KINDS).map(([k, { label, level }]) => (
+              <label key={k} className="flex items-center justify-between gap-3 px-3 py-1.5 text-body text-ink-2">
+                {label}
+                <select value={v.levels[k] || level} onChange={(e) => set({ levels: { ...v.levels, [k]: Number(e.target.value) } })} className="h-8 rounded-md border border-line-control bg-white px-2 text-small tabular-nums">
+                  {[1, 2, 3, 4].map((n) => <option key={n}>{n}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <PrimaryButton disabled={!ok} onClick={save}>Save</PrimaryButton>
       </div>
     </div>
   );
@@ -9765,6 +9076,7 @@ function SettingsPage({ settings, setSettings, showToast, leads, pageRequest }) 
           {page === "reasons" && <ReasonSettings {...props} />}
           {page === "quick-replies" && <QuickReplySettings {...props} />}
           {page === "targets" && <TargetSettings {...props} />}
+          {page === "my-day" && <MyDaySettings {...props} />}
         </div>
       </div>
     </div>
@@ -9817,6 +9129,11 @@ const BUILTIN_VIEWS = [
   {
     id: "deferred", label: "Deferred", icon: PauseCircle, note: "sorted by deferred-until date", desc: "Sales stage is Deferred, soonest deferred-until date first.",
     match: (l) => l.stage === "Deferred", sort: { field: "deferred", dir: "asc" },
+  },
+  {
+    id: "unscheduled", label: "No next action", icon: CalendarClock, note: "open leads with nothing planned",
+    desc: "Open leads with no follow-up, consultation or waiting date, most recently active first. Select some to set a follow-up for all of them.",
+    match: (l, x) => x.unscheduled.has(l.id), sort: { field: "last", dir: "desc" },
   },
 ];
 const BUILTIN_VIEW = Object.fromEntries(BUILTIN_VIEWS.map((v) => [v.id, v]));
@@ -10180,12 +9497,14 @@ function SellServiceModal({ customers, initial, onClose, onSave, now }) {
 // The Paid customers section (./PaidCustomers.jsx), plus the full lead record for what it doesn't edit itself
 function CustomersPage({ cx, customers, rules, leads, setLeads, now, showToast, dismissToast, timelines, setTimelines, onSell, recordRequest, consults = [], followups = [], setFollowups, chats, onWhatsApp, onBecameCustomer }) {
   const [openId, setOpenId] = useState(null);
+  const [ask, setAsk] = useState(null); // a form My day wants open: { dialog, serviceId }
   const [fullId, setFullId] = useState(null);
   const [pendingStage, setPendingStage] = useState(null);
   useEffect(() => {
     if (!firstTime(recordRequest)) return;
     setFullId(null);
     setOpenId(recordRequest.id);
+    setAsk(recordRequest.dialog ? recordRequest : null);
   }, [recordRequest]);
 
   const updateLead = (id, patch) => setLeads((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
@@ -10203,7 +9522,7 @@ function CustomersPage({ cx, customers, rules, leads, setLeads, now, showToast, 
       <div className={recordLead ? "hidden" : ""}>
         <PaidCustomers
           cx={cx} customers={customers} rules={rules} leads={leads} setLeads={setLeads} followups={followups} setFollowups={setFollowups} timelines={timelines} logEvent={logEvent}
-          consults={consults} chats={chats} now={now} showToast={showToast} onWhatsApp={onWhatsApp} openId={openId} onOpen={setOpenId} onFullRecord={setFullId} onBecameCustomer={onBecameCustomer}
+          consults={consults} chats={chats} now={now} showToast={showToast} onWhatsApp={onWhatsApp} openId={openId} onOpen={setOpenId} ask={ask} onAsked={() => setAsk(null)} onFullRecord={setFullId} onBecameCustomer={onBecameCustomer}
         />
       </div>
       {recordLead && (
@@ -10672,7 +9991,7 @@ function CRMApp({ initial }) {
     };
   }, []);
 
-  // My day inputs: this month's revenue, and the stale-stage limits from Settings → Pipeline stages
+  // This month's revenue for My day
   const minuteKey = Math.floor(now / 60000);
   const revenue = useMemo(() => {
     const p = istParts(now);
@@ -10683,12 +10002,8 @@ function CRMApp({ initial }) {
       (l.wonDeals || []).forEach((d) => { if (d.at && d.at.getTime() >= monthStart) amount += d.paid || 0; });
       if (l.lastWin && new Date(l.lastWin.at).getTime() >= monthStart) amount += l.lastWin.paid || 0;
     });
-    return { amount, target: Number(settings.revenueTarget) || 500000, month: new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", month: "short" }).format(now) };
+    return { amount, target: Number(settings.revenueTarget) || 500000, month: new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", month: "long" }).format(now) };
   }, [leads, settings.revenueTarget, minuteKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const mydayRules = useMemo(
-    () => ({ stuckDays: Object.fromEntries(settings.stages.filter((st) => st.stuck != null && st.name).map((st) => [st.name, Number(st.stuck)])) }),
-    [settings.stages],
-  );
   if (REPORT_INPUT.leads !== leads || REPORT_INPUT.consults !== consults || REPORT_INPUT.timelines !== timelines)
     Object.assign(REPORT_INPUT, { leads, consults, timelines, version: REPORT_INPUT.version + 1 });
   const consultsToday = consults.filter((c) => dayDiff(c.start, now) === 0).length;
@@ -10715,7 +10030,6 @@ function CRMApp({ initial }) {
     return () => setAssignedHandler(null);
   }, []);
 
-  // My day: customer opportunities backed by data only (a care plan ending soon)
   // Paid customers: purchases, services, bookings and payments, with the follow-ups they suggest
   const cx = useCustomerData();
   const customerRules = useMemo(() => ({ ...DEFAULT_RULES, ...(cx.data?.rules || {}) }), [cx.data]);
@@ -10724,15 +10038,11 @@ function CRMApp({ initial }) {
     if (cx.data) setFollowups((fs) => syncCustomerTasks(fs, customers, customerRules, new Date()));
   }, [cx.data, customers, customerRules]);
   const [customerRequest, setCustomerRequest] = useState(null);
-  const opportunities = useMemo(() => {
-    const t = Date.now();
-    return leads
-      .filter((l) => l.stage === "Won")
-      .map((lead) => ({ lead, plan: carePlan(lead, t), sugg: suggestFor(lead, t) }))
-      .filter((o) => o.plan && o.plan.status !== "completed" && o.sugg?.kind === "renew")
-      .sort((a, b) => a.plan.left - b.plan.left)
-      .slice(0, 6);
-  }, [leads, minuteKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Everything My day shows, and the "No next action" view in Leads, from one set of rules
+  const day = useMemo(
+    () => buildMyDay({ leads, followups, consults, timelines, chats, customers: cx.data ? customers : null, now, rules: settings.myday }),
+    [leads, followups, consults, timelines, chats, cx.data, customers, now, settings.myday],
+  );
 
   const openLeadRecord = (id) => {
     if (leads.find((l) => l.id === id)?.stage === "Won") {
@@ -10747,8 +10057,18 @@ function CRMApp({ initial }) {
     setTimelines((t) => ({ ...t, [lead.id]: [{ id: uid(), type: "stage", from: lead.stage, to: "Won", by: ME, at: new Date() }, ...(t[lead.id] || buildTimeline(lead))] }));
     setLeads((ls) => ls.map((x) => (x.id === lead.id ? { ...x, ...stagePatch(x, "Won", deal) } : x)));
   };
-  // Stage changes My day hands to the existing forms: lost reason, booking, payment (Won)
-  const [pendingStage, setPendingStage] = useState(null); // { id, stage }
+  // Stage changes My day hands to the existing forms: booking and purchase (Won)
+  const [pendingStage, setPendingStage] = useState(null); // { id, stage, row, outcome }
+  // Once that form is saved, the task it came from is done
+  const closeHandedOff = ({ id, row, outcome }) => {
+    const lead = leads.find((l) => l.id === id);
+    if (!lead) return;
+    const input = { lead, row, outcome, now: new Date(), eventIds: { done: uid() } };
+    const res = applyOutcome({ ...input, followups });
+    setFollowups((fs) => applyOutcome({ ...input, followups: fs }).followups);
+    setLeads((ls) => ls.map((l) => (l.id === id ? { ...l, ...res.leadPatch } : l)));
+    setTimelines((t) => ({ ...t, [id]: [...res.events, ...(t[id] || buildTimeline(lead))] }));
+  };
   const applyStage = (id, stage, extra = {}) => {
     const l = leads.find((x) => x.id === id);
     if (!l) return;
@@ -10765,7 +10085,7 @@ function CRMApp({ initial }) {
     setActiveNav("consultations");
   };
 
-  // Keyboard: Ctrl/Cmd+K palette, Esc closes (My day handles its own queue keys)
+  // Keyboard: Ctrl/Cmd+K palette, Esc closes 
   useEffect(() => {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -10787,7 +10107,7 @@ function CRMApp({ initial }) {
 
   // Saved views: live counts (recomputed each minute or when leads/chats change)
   const minuteTick = Math.floor(now / 60000);
-  const viewCtx = useMemo(() => savedViewCtx(leads, chats, Date.now()), [leads, chats, minuteTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const viewCtx = useMemo(() => ({ ...savedViewCtx(leads, chats, Date.now()), unscheduled: new Set(day.unscheduled.map((u) => u.leadId)) }), [leads, chats, day.unscheduled, minuteTick]); // eslint-disable-line react-hooks/exhaustive-deps
   const allViews = [...BUILTIN_VIEWS, ...customViews];
   const viewRowMatch = useCallback(
     // Custom views put their filters into the Leads filter chips, so the row check only adds the built-in base
@@ -10943,15 +10263,16 @@ function CRMApp({ initial }) {
         <main id="main" tabIndex={-1} className="outline-none">
           {activeNav === "my-day" ? (
             <MyDay
+              day={day}
               now={now}
+              name={settings.myday?.name}
+              revenue={revenue}
               leads={leads}
               followups={followups}
-              consults={consults}
               timelines={timelines}
-              rules={mydayRules}
-              revenue={revenue}
-              dataStatus={{ ...refreshState, onRetry: () => refreshNow.current?.(true) }}
-              opportunities={opportunities}
+              status={{ ...refreshState, onRetry: () => refreshNow.current?.(true), onRetryChats: loadWa, onRetryPurchases: cx.reload }}
+              chatsState={wa.loaded ? "ready" : wa.error ? "error" : "loading"}
+              purchasesState={cx.data ? "ready" : cx.error ? "error" : "loading"}
               setFollowups={setFollowups}
               setLeads={setLeads}
               setTimelines={setTimelines}
@@ -10959,8 +10280,10 @@ function CRMApp({ initial }) {
               onOpenLead={openLeadRecord}
               onOpenConsult={openConsult}
               onOpenChat={openChat}
-              onOpenNewLeads={() => { setLeadsFilterRequest({ filters: { received: ["Today"] }, key: Date.now() }); setActiveNav("leads"); }}
-              onRequestStage={(id, stage) => setPendingStage({ id, stage })}
+              onStage={applyStage}
+              onStageForm={(row, stage, outcome) => setPendingStage({ id: row.leadId, stage, row, outcome })}
+              onCustomerForm={(id, dialog, serviceId) => { setCustomerRequest({ id, dialog, serviceId, key: Date.now() }); setActiveNav("customers"); }}
+              onReviewUnscheduled={() => openView(BUILTIN_VIEW.unscheduled)}
               onEditTarget={() => { setSettingsPageRequest({ page: "targets", key: Date.now() }); setActiveNav("settings"); }}
             />
           ) : activeNav === "customers" ? (
@@ -11143,6 +10466,7 @@ function CRMApp({ initial }) {
           consults={consults}
           onCancel={() => setPendingStage(null)}
           onConfirm={(extra) => {
+            closeHandedOff(pendingStage);
             applyStage(pendingStage.id, pendingStage.stage, extra);
             setPendingStage(null);
           }}

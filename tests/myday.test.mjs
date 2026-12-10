@@ -3,9 +3,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildMyDay, applyOutcome, outcomeProblem, snoozeTask, reconcileTasks, followUpDatesToTasks,
-  istDayDiff, istDayStart, fromIstInput, laterToday, tomorrowAt, balanceOf, MYDAY_RULES,
+  buildMyDay, applyOutcome, outcomeProblem, outcomesFor, snoozeTask, reconcileTasks, followUpDatesToTasks, sortRows, inFilter, replyOf,
+  istDayDiff, istDayStart, fromIstInput, laterToday, tomorrowAt, balanceOf, FILTERS, OUTCOMES, TASK_KINDS,
 } from "../src/components/crm-v2/myday.js";
+import { buildCustomers, careText, syncCustomerTasks, DEFAULT_RULES } from "../src/components/crm-v2/customers.js";
 
 // 17 Nov 2026, 2:00 PM IST
 const NOW = new Date("2026-11-17T08:30:00Z");
@@ -15,97 +16,212 @@ const lead = (id, extra = {}) => ({
   createdAt: ist("2026-11-16T10:00:00"), stageSince: ist("2026-11-16T10:00:00"),
   lastActivity: { type: "Call", at: ist("2026-11-16T11:00:00"), none: false }, ...extra,
 });
-const task = (id, leadId, due, extra = {}) => ({ id, leadId, type: "Call", action: "Call back", due, status: "open", createdAt: ist("2026-11-16T09:00:00"), ...extra });
+const task = (id, leadId, due, extra = {}) => ({ id, leadId, type: "WhatsApp", action: "Follow up", due, status: "open", createdAt: ist("2026-11-16T09:00:00"), ...extra });
 const ids = (rows) => rows.map((r) => r.id);
 const day = (args) => buildMyDay({ now: NOW, ...args });
+const open = (d) => [...d.queue.today, ...d.queue.overdue];
+// said: ["lead" | "agent", text, time]
+const chat = (leadId, said, extra = {}) => ({ leadId, status: "open", optedOut: false, messages: said.map(([from, text, at]) => ({ from, text, at: ist(at) })), ...extra });
+const fresh = { stage: "New", createdAt: ist("2026-11-17T09:00:00"), lastActivity: { none: true } };
 
-test("a task due later today is under Today, a past one under Overdue", () => {
+test("a task due later today is under Today, a past one under Overdue, never both", () => {
   const leads = [lead("a"), lead("b")];
-  const fus = [task("t1", "a", ist("2026-11-17T17:00:00")), task("t2", "b", ist("2026-11-17T10:00:00"))];
-  const { queue } = day({ leads, followups: fus });
-  assert.deepEqual(ids(queue.today), ["task:t1"]);
-  assert.deepEqual(ids(queue.overdue), ["task:t2"]);
-  assert.equal(queue.scheduling.length, 0);
+  const d = day({ leads, followups: [task("t1", "a", ist("2026-11-17T17:00:00")), task("t2", "b", ist("2026-11-17T10:00:00"))] });
+  assert.deepEqual(ids(d.queue.today), ["task:t1"]);
+  assert.deepEqual(ids(d.queue.overdue), ["task:t2"]);
+  assert.equal(d.unscheduled.length, 0);
 });
 
-test("an active lead with no next action is under Needs scheduling, never Overdue", () => {
-  const { queue } = day({ leads: [lead("a", { stageSince: ist("2026-10-01T10:00:00") })], rules: { stuckDays: { Qualified: 3 } } });
-  assert.deepEqual(ids(queue.scheduling), ["plan:a"]);
-  assert.equal(queue.overdue.length + queue.today.length, 0);
-  assert.equal(queue.scheduling[0].stale, true);
-  assert.match(queue.scheduling[0].reason, /Qualified lead with no next action/);
-});
-
-test("Lost and Won leads are not asked for a next action; Won keeps payment tasks", () => {
+test("Lost and Won leads are never unscheduled; Won keeps its tasks", () => {
   const leads = [lead("l", { stage: "Lost" }), lead("w", { stage: "Won" })];
-  const fus = [task("p", "w", ist("2026-11-17T09:00:00"), { type: "Payment" }), task("x", "l", ist("2026-11-17T09:00:00"))];
-  const { queue } = day({ leads, followups: fus });
-  assert.deepEqual(ids(queue.overdue), ["task:p"]);
-  assert.equal(queue.scheduling.length, 0);
+  const d = day({ leads, followups: [task("p", "w", ist("2026-11-17T09:00:00"), { type: "Payment" }), task("x", "l", ist("2026-11-17T09:00:00"))] });
+  assert.deepEqual(ids(d.queue.overdue), ["task:p"]);
+  assert.equal(d.unscheduled.length, 0);
 });
 
-test("a valid waiting state (automation or manual) creates no task until its review time", () => {
-  const waiting = { reason: "Bot is collecting the due date", reviewAt: ist("2026-11-19T10:00:00"), by: "automation" };
+test("a waiting lead is quiet until its review time", () => {
+  const waiting = { reason: "Discussing with family", reviewAt: ist("2026-11-19T10:00:00") };
   const before = day({ leads: [lead("a", { waiting })] });
-  assert.equal(before.queue.today.length + before.queue.overdue.length + before.queue.scheduling.length, 0);
-  const onTheDay = buildMyDay({ leads: [lead("a", { waiting })], now: ist("2026-11-19T11:00:00") });
-  assert.deepEqual(ids(onTheDay.queue.overdue), ["review:a"]);
+  assert.equal(open(before).length + before.unscheduled.length, 0);
+  assert.deepEqual(ids(buildMyDay({ leads: [lead("a", { waiting })], now: ist("2026-11-19T11:00:00") }).queue.overdue), ["review:a"]);
 });
 
-test("a deferred lead stays quiet until its return time, then needs a step", () => {
+test("a deferred lead is quiet until its return time, then needs a step", () => {
   const deferred = lead("d", { stage: "Deferred", deferredUntil: ist("2026-11-20T10:00:00") });
-  assert.equal(day({ leads: [deferred] }).queue.scheduling.length, 0);
-  const later = buildMyDay({ leads: [deferred], now: ist("2026-11-20T12:00:00") });
-  assert.deepEqual(ids(later.queue.scheduling), ["plan:d"]);
-  // with the reconnect task Deferred creates, it shows as that task instead
+  assert.equal(day({ leads: [deferred] }).unscheduled.length, 0);
+  assert.equal(buildMyDay({ leads: [deferred], now: ist("2026-11-20T12:00:00") }).unscheduled[0].leadId, "d");
   const withTask = buildMyDay({ leads: [deferred], followups: [task("r", "d", ist("2026-11-20T10:00:00"), { auto: "Deferred" })], now: ist("2026-11-20T09:00:00") });
-  assert.deepEqual(ids(withTask.queue.today), ["task:r"]);
+  assert.equal(withTask.queue.today[0].level, 4);
 });
 
-test("new leads needing first contact are under Today; a first-call task is shown once", () => {
-  const fresh = lead("n", { stage: "New", createdAt: ist("2026-11-17T09:00:00"), lastActivity: { none: true } });
-  const withTask = lead("m", { stage: "New", createdAt: ist("2026-11-17T09:00:00"), lastActivity: { none: true } });
-  const { queue, cards } = day({ leads: [fresh, withTask], followups: [task("f", "m", ist("2026-11-17T16:00:00"))] });
-  assert.deepEqual(ids(queue.today).sort(), ["new:n", "task:f"]);
-  assert.equal(queue.today.find((r) => r.id === "task:f").kind, "newLead");
-  assert.equal(cards.newLeads.received, 2);
-  assert.equal(cards.newLeads.needContact, 2);
-  // an old uncontacted backlog lead is not today's work
-  const old = lead("o", { stage: "New", createdAt: ist("2026-09-01T09:00:00"), lastActivity: { none: true } });
-  assert.deepEqual(ids(day({ leads: [old] }).queue.scheduling), ["plan:o"]);
+/* ---------- Replies ---------- */
+
+test("a reply needs a person only while the customer spoke last and said something", () => {
+  const l = lead("a", { needsReply: true });
+  const at = "2026-11-17T13:00:00";
+  const waiting = replyOf(l, chat("a", [["agent", "Hello", "2026-11-17T12:00:00"], ["lead", "Can you share the price?", at]]), NOW);
+  assert.equal(waiting.since.getTime(), ist(at).getTime());
+  assert.equal(waiting.highIntent, true);
+  const no = (said, extra) => assert.equal(replyOf(l, chat("a", said, extra), NOW), null);
+  no([["lead", "Price?", at], ["agent", "It is 30,000", "2026-11-17T13:05:00"]]); // answered
+  no([["agent", "Booked for 5 PM", "2026-11-17T12:00:00"], ["lead", "Ok thank you", at], ["lead", "👍🏽", at]]); // only an acknowledgement
+  no([["lead", "Price?", at]], { status: "resolved" });
+  no([["lead", "STOP", at]], { optedOut: true });
+  no([["lead", "Price?", "2026-09-01T13:00:00"]]); // history, not work
+  assert.equal(replyOf(lead("a"), chat("a", [["lead", "Price?", at]]), NOW), null);
+  // a thank-you after a real question doesn't hide the question
+  assert.equal(replyOf(l, chat("a", [["lead", "Is a night nurse free?", at], ["lead", "Thanks", at]]), NOW).text, "Is a night nurse free?");
+  // "ok" inside a sentence isn't an acknowledgement, and words only match whole
+  assert.equal(replyOf(l, chat("a", [["lead", "ok when can she visit", at]]), NOW).highIntent, false);
+  assert.equal(replyOf(l, chat("a", [["lead", "we are separated", at]]), NOW).highIntent, false);
 });
 
-test("counts are the lengths of the filtered lists", () => {
-  const leads = [lead("a"), lead("b"), lead("c")];
-  const fus = [task("1", "a", ist("2026-11-17T18:00:00")), task("2", "b", ist("2026-11-16T10:00:00"))];
-  const { queue, cards } = day({ leads, followups: fus });
-  assert.equal(cards.followups.dueToday, queue.today.filter((r) => r.taskId).length);
-  assert.equal(cards.followups.overdue, queue.overdue.filter((r) => r.taskId).length);
-  // each lead lands in exactly one tab
-  const all = [...queue.today, ...queue.overdue, ...queue.scheduling].map((r) => r.leadId).sort();
-  assert.deepEqual(all, ["a", "b", "c"]);
+test("a new lead who wrote in is one row, and that row closes the first-contact task", () => {
+  const l = lead("n", { ...fresh, needsReply: true });
+  const d = day({ leads: [l], followups: [task("f", "n", ist("2026-11-17T16:00:00"))], chats: [chat("n", [["lead", "Hi, I need a nurse", "2026-11-17T13:50:00"]])] });
+  assert.deepEqual(ids(open(d)), ["reply:n"]);
+  assert.equal(open(d)[0].taskId, "f");
+  assert.equal(d.cards.newLeads.needContact, 1);
+  assert.deepEqual(d.cards.replies, { awaiting: 1, late: 0 });
+  assert.equal(day({ leads: [l], chats: [chat("n", [["lead", "Hi", "2026-11-17T13:00:00"]])] }).cards.replies.late, 1);
+  assert.equal(day({ leads: [l], chats: [chat("n", [["lead", "Hi", "2026-11-17T13:00:00"]])], rules: { replyLimitMins: 90 } }).cards.replies.late, 0);
 });
 
-test("distinct tasks for one customer are separate actions", () => {
+/* ---------- New leads, counts, order ---------- */
+
+test("new leads needing first contact: once each, and an old one is backlog", () => {
+  const d = day({ leads: [lead("n", fresh), lead("m", fresh), lead("o", { ...fresh, createdAt: ist("2026-09-01T09:00:00"), stageSince: ist("2026-09-01T09:00:00") })], followups: [task("f", "m", ist("2026-11-17T16:00:00"))] });
+  assert.deepEqual(ids(d.queue.today).sort(), ["new:n", "task:f"]);
+  assert.deepEqual(d.cards.newLeads, { received: 2, needContact: 2 });
+  assert.deepEqual(d.unscheduled, [{ leadId: "o", recent: false }]);
+});
+
+test("every card is the count of the rows its filter shows", () => {
+  const leads = [lead("a"), lead("b"), lead("c", { needsReply: true }), lead("n", fresh), lead("w", { stage: "Won" })];
+  const d = day({
+    leads, chats: [chat("c", [["lead", "Is anyone there?", "2026-11-17T13:00:00"]])],
+    followups: [task("1", "a", ist("2026-11-17T18:00:00")), task("2", "b", ist("2026-11-16T10:00:00")), task("3", "w", ist("2026-11-17T18:00:00"), { trigger: "sessions" }), task("4", "w", ist("2026-11-17T18:00:00"))],
+  });
+  const shown = (f, rows = open(d)) => rows.filter((r) => inFilter(r, f)).length;
+  assert.equal(d.cards.newLeads.needContact, shown("newLeads"));
+  assert.equal(d.cards.replies.awaiting, shown("replies"));
+  assert.deepEqual(d.cards.followups, { today: shown("followups", d.queue.today), overdue: shown("followups", d.queue.overdue) });
+  assert.deepEqual(d.cards.paid, { customers: 1, renewals: 1, other: 1 });
+  // no row is outside the filters, and no row is listed twice
+  assert.ok(open(d).every((r) => FILTERS.slice(1).some(([id]) => inFilter(r, id))));
+  assert.equal(new Set(ids(open(d))).size, open(d).length);
+});
+
+test("distinct tasks for one customer are separate rows", () => {
   const fus = [task("1", "a", ist("2026-11-17T18:00:00")), task("2", "a", ist("2026-11-17T19:00:00"), { type: "Payment" })];
   assert.equal(day({ leads: [lead("a")], followups: fus }).queue.today.length, 2);
 });
 
+test("priority order: level, then the oldest; levels can be changed", () => {
+  const past = ist("2026-11-17T10:00:00");
+  const leads = ["a", "b", "c"].map((id) => lead(id));
+  const followups = [task("late", "a", ist("2026-11-15T10:00:00")), task("cb", "b", past, { callback: true }), task("book", "c", ist("2026-11-14T10:00:00"), { action: "Rebook consult" })];
+  assert.deepEqual(ids(sortRows(day({ leads, followups }).queue.overdue)), ["task:cb", "task:late", "task:book"]);
+  assert.deepEqual(ids(sortRows(day({ leads, followups, rules: { levels: { booking: 1, callback: 3 } } }).queue.overdue)), ["task:book", "task:late", "task:cb"]);
+  // a callback that isn't late yet isn't at the top
+  assert.equal(day({ leads, followups: [task("cb", "b", ist("2026-11-17T18:00:00"), { callback: true })] }).queue.today[0].level, 2);
+});
+
 test("midnight IST is the day boundary, whatever the device time zone", () => {
   const justBefore = ist("2026-11-17T23:59:00");
-  const justAfter = ist("2026-11-18T00:01:00");
-  assert.equal(istDayDiff(justAfter, justBefore), 1);
+  assert.equal(istDayDiff(ist("2026-11-18T00:01:00"), justBefore), 1);
   assert.equal(istDayStart(justBefore).toISOString(), "2026-11-16T18:30:00.000Z");
-  // a task at 00:30 tomorrow is not today's, even at 11:50 PM
   const late = buildMyDay({ leads: [lead("a")], followups: [task("t", "a", ist("2026-11-18T00:30:00"))], now: ist("2026-11-17T23:50:00") });
-  assert.equal(late.queue.today.length, 0);
-  assert.equal(late.queue.overdue.length, 0);
+  assert.equal(open(late).length, 0);
   assert.equal(fromIstInput("2026-11-18T10:00").toISOString(), "2026-11-18T04:30:00.000Z");
   assert.equal(istDayDiff(tomorrowAt(NOW), NOW), 1);
   assert.ok(laterToday(NOW) > NOW);
 });
 
-test("snoozing moves the existing task, keeps history and updates the counts", () => {
+/* ---------- Unscheduled ---------- */
+
+test("unscheduled leaves out closed, invalid, duplicate, opted-out and planned leads", () => {
+  const old = { createdAt: ist("2026-05-01T10:00:00"), stageSince: ist("2026-05-01T10:00:00"), lastActivity: { at: ist("2026-06-01T10:00:00"), none: false } };
+  const leads = [
+    lead("recent"), lead("old", old), lead("won", { stage: "Won" }), lead("lost", { stage: "Lost" }), lead("bad", { phone: "12345" }), lead("dup", { legacy: { stage: "Duplicate" } }),
+    lead("closed", { lostReason: "Price" }), lead("stop"), lead("task"), lead("consult"), lead("user", { phone: "", waUserId: "wa-1" }),
+  ];
+  const d = day({
+    leads, followups: [task("t", "task", ist("2026-12-01T10:00:00"))], consults: [{ id: "c", leadId: "consult", status: "scheduled", start: ist("2026-12-01T10:00:00") }],
+    chats: [chat("stop", [["lead", "STOP", "2026-11-16T10:00:00"]], { optedOut: true })],
+  });
+  assert.deepEqual(d.unscheduled, [{ leadId: "recent", recent: true }, { leadId: "old", recent: false }, { leadId: "user", recent: true }]);
+});
+
+/* ---------- Outcomes ---------- */
+
+const rowOf = (d, id) => open(d).find((r) => r.id === id);
+
+test("recording an outcome closes the task, moves the stage and plans one next step", () => {
+  const fus = [task("t", "a", ist("2026-11-17T10:00:00"))];
+  const l = lead("a", { stage: "New" });
+  const row = rowOf(day({ leads: [l], followups: fus }), "task:t");
+  const next = { kind: "task", action: "Share the package", due: ist("2026-11-18T11:00:00") };
+  const input = { lead: l, row, outcome: "Interested", next, now: NOW, nextId: "n1", eventIds: { done: "e1", stage: "e2", next: "e3" } };
+  assert.equal(outcomeProblem({ outcome: "Interested", next, now: NOW }), null);
+  const res = applyOutcome({ ...input, followups: fus });
+  assert.equal(res.followups.find((f) => f.id === "t").status, "done");
+  assert.equal(res.followups.find((f) => f.id === "t").nextTaskId, "n1");
+  assert.equal(res.leadPatch.stage, "Qualified");
+  assert.deepEqual(res.events.map((e) => e.type), ["stage", "followup", "followup"]);
+  // submitting twice does not duplicate the next task
+  assert.equal(applyOutcome({ ...input, followups: res.followups }).followups.length, 2);
+  // it leaves the open lists and is under Completed, and the numbers follow
+  const after = day({ leads: [{ ...l, ...res.leadPatch }], followups: res.followups, timelines: { a: res.events } });
+  assert.equal(open(after).length + after.unscheduled.length, 0);
+  assert.deepEqual(ids(after.queue.completed), ["done:t"]);
+  assert.equal(after.metrics.tasks, 1);
+});
+
+test("an existing open follow-up of the same type moves instead of getting a twin", () => {
+  const fus = [task("t", "a", ist("2026-11-17T10:00:00")), task("later", "a", ist("2026-11-25T10:00:00")), task("renew", "a", ist("2026-11-25T10:00:00"), { trigger: "expiry" })];
+  const l = lead("a");
+  const row = rowOf(day({ leads: [l], followups: fus }), "task:t");
+  const due = ist("2026-11-18T11:00:00");
+  const res = applyOutcome({ followups: fus, lead: l, row, outcome: "Requested callback", next: { kind: "task", action: "Call after 6", due }, now: NOW, nextId: "n1" });
+  assert.equal(res.followups.length, 3);
+  assert.equal(res.nextTaskId, "later");
+  const moved = res.followups.find((f) => f.id === "later");
+  assert.deepEqual([moved.due.getTime(), moved.callback, moved.snoozes.length], [due.getTime(), true, 1]);
+});
+
+test("no answer is an attempt, not contact; outcomes ask for what they need", () => {
+  const l = lead("a", { needsReply: true });
+  const problem = (x) => outcomeProblem({ now: NOW, ...x });
+  const soon = { kind: "task", action: "Try again", due: ist("2026-11-18T09:00:00") };
+  assert.equal(problem({ outcome: null }), "Choose what happened.");
+  assert.equal(problem({ outcome: "No answer" }), "Choose the next step.");
+  assert.equal(problem({ outcome: "No answer", next: { ...soon, due: ist("2026-11-17T09:00:00") } }), "Pick a time in the future.");
+  assert.equal(problem({ outcome: "Not interested" }), "Choose a reason.");
+  assert.equal(problem({ outcome: "Not renewing", reason: "Price" }), null);
+  assert.equal(problem({ outcome: "Service concern", next: soon }), "Say what the concern is.");
+  assert.equal(problem({ outcome: "Customer satisfied" }), null);
+  const res = applyOutcome({ followups: [task("t", "a", NOW)], lead: l, row: { id: "task:t", taskId: "t", kind: "contact", lead: l }, outcome: "No answer", next: soon, now: NOW, nextId: "n" });
+  assert.equal(res.leadPatch.lastContact, undefined);
+  assert.equal(res.leadPatch.needsReply, true);
+  const wait = applyOutcome({ followups: [], lead: l, row: { id: "reply:a", kind: "reply", lead: l }, outcome: "Not now", next: { kind: "wait", reason: "After delivery", reviewAt: ist("2026-11-25T10:00:00") }, now: NOW });
+  assert.equal(wait.leadPatch.waiting.reason, "After delivery");
+  assert.equal(wait.leadPatch.needsReply, false);
+});
+
+test("money, purchases and bookings are never recorded by the outcome alone", () => {
+  const all = new Set([...outcomesFor({ lead: { stage: "New" } }), ...outcomesFor({ lead: { stage: "Won" } }), ...outcomesFor({ kind: "payment", lead: { stage: "Won" } })]);
+  for (const o of ["Payment received", "Service purchased", "Renewal confirmed", "Consultation booked"]) assert.ok(OUTCOMES[o].handoff, o);
+  for (const o of all) {
+    assert.ok(OUTCOMES[o], o);
+    const l = lead("a", { stage: "Qualified", amountPaid: 0 });
+    const { leadPatch } = applyOutcome({ followups: [], lead: l, row: { id: "r", kind: "contact", lead: l }, outcome: o, now: NOW });
+    for (const k of ["amountPaid", "paymentStatus", "dealValue"]) assert.equal(k in leadPatch, false, `${o} ${k}`);
+    assert.notEqual(leadPatch.stage, "Won");
+  }
+});
+
+test("rescheduling moves the same task, keeps history and updates the counts", () => {
   const fus = [task("t", "a", ist("2026-11-17T10:00:00"))];
   const until = ist("2026-11-18T10:00:00");
   const moved = snoozeTask(fus, "t", until, NOW);
@@ -116,35 +232,87 @@ test("snoozing moves the existing task, keeps history and updates the counts", (
   assert.equal(day({ leads: [lead("a")], followups: moved }).cards.followups.overdue, 0);
 });
 
-test("recording an outcome closes the task and plans the next one in the same records", () => {
-  const fus = [task("t", "a", ist("2026-11-17T10:00:00"))];
-  const l = lead("a");
-  const row = day({ leads: [l], followups: fus }).queue.overdue[0];
-  const next = { kind: "task", type: "WhatsApp", action: "Send the package", due: ist("2026-11-18T11:00:00") };
-  assert.equal(outcomeProblem({ outcome: "Connected", next, now: NOW }), null);
-  const res = applyOutcome({ followups: fus, lead: l, row, outcome: "Connected", next, now: NOW, nextId: "n1" });
-  assert.equal(res.followups.find((f) => f.id === "t").status, "done");
-  assert.equal(res.followups.find((f) => f.id === "n1").status, "open");
-  assert.ok(res.leadPatch.lastContact);
-  // submitting twice does not duplicate the next task
-  const again = applyOutcome({ followups: res.followups, lead: l, row, outcome: "Connected", next, now: NOW, nextId: "n1" });
-  assert.equal(again.followups.filter((f) => f.id === "n1").length, 1);
-  // My Day (and Follow-ups, same list) now show tomorrow's task, nothing overdue
-  const after = buildMyDay({ leads: [{ ...l, ...res.leadPatch }], followups: res.followups, now: NOW });
-  assert.equal(after.queue.overdue.length + after.queue.today.length + after.queue.scheduling.length, 0);
+/* ---------- Today's numbers ---------- */
+
+test("performance counts recorded activity from today only, each thing once", () => {
+  const yesterday = "2026-11-16T12:00:00";
+  const leads = [lead("a"), lead("b"), lead("w", { stage: "Won", stageSince: ist("2026-11-17T09:00:00") })];
+  const d = day({
+    leads,
+    followups: [task("d", "a", NOW, { status: "done", completedAt: ist("2026-11-17T11:00:00"), outcome: "Interested" }), task("y", "a", NOW, { status: "done", completedAt: ist(yesterday) }), task("x", "b", NOW, { status: "cancelled", completedAt: NOW })],
+    chats: [chat("a", [["lead", "Price?", "2026-11-17T10:00:00"], ["agent", "30,000", "2026-11-17T10:05:00"], ["agent", "a day", "2026-11-17T10:06:00"]]), chat("b", [["lead", "Hi", yesterday], ["agent", "Hello", yesterday]])],
+    timelines: {
+      a: [{ id: "1", type: "call", label: "Consult", at: ist("2026-11-17T12:00:00") }, { id: "2", type: "followup", done: true, kind: "reply", outcome: "Interested", at: ist("2026-11-17T10:07:00") }, { id: "3", type: "followup", done: true, kind: "contact", taskId: "d", channel: "Call", at: ist("2026-11-17T11:00:00") }],
+      b: [{ id: "4", type: "call", at: ist(yesterday) }],
+    },
+    consults: [{ id: "c", leadId: "b", status: "scheduled", start: ist("2026-11-19T10:00:00"), bookedAt: ist("2026-11-17T10:00:00") }],
+  });
+  assert.deepEqual(d.metrics, { calls: 2, replies: 1, tasks: 1, booked: 1, converted: 1, revenue: null });
+  assert.deepEqual(ids(d.queue.completed), ["done:d", "done-reply:a"]);
 });
 
-test("no answer is an attempt, not customer contact; a next step is required", () => {
-  const l = lead("a");
-  const row = { id: "task:t", taskId: "t", kind: "contact", type: "Call" };
-  assert.equal(outcomeProblem({ outcome: "No answer", next: null, now: NOW }), "Choose the next step.");
-  assert.equal(outcomeProblem({ outcome: "No answer", next: { kind: "task", action: "Call", due: ist("2026-11-17T09:00:00") }, now: NOW }), "Pick a time in the future.");
-  const res = applyOutcome({ followups: [task("t", "a", NOW)], lead: l, row, outcome: "No answer", next: { kind: "wait", reason: "Asked to call after delivery", reviewAt: ist("2026-11-25T10:00:00") }, now: NOW });
-  assert.equal(res.leadPatch.lastContact, undefined);
-  assert.equal(res.leadPatch.waiting.reason, "Asked to call after delivery");
-  // "Not interested" never needs a next step here: the lost-reason form follows
-  assert.equal(outcomeProblem({ outcome: "Not interested", next: null, now: NOW }), null);
+test("consultations: time order, one next, past ones are never completed by themselves", () => {
+  const leads = [lead("a"), lead("b")];
+  assert.equal(day({ leads }).consultations.length, 0);
+  const at = (id, time, extra) => ({ id, leadId: "a", status: "scheduled", start: ist(time), duration: 30, ...extra });
+  const consults = [
+    at("later", "2026-11-17T17:00:00", { rescheduledFrom: ist("2026-11-16T17:00:00") }), at("soon", "2026-11-17T14:20:00"), at("done", "2026-11-17T10:00:00", { status: "done", outcome: "Interested" }),
+    at("missing", "2026-11-17T12:00:00"), at("off", "2026-11-17T16:00:00", { status: "cancelled" }), at("old", "2026-11-15T12:00:00", { leadId: "b" }),
+  ];
+  const d = day({ leads, consults });
+  assert.deepEqual(d.consultations.map((c) => [c.id, c.status, c.next, c.soon]), [
+    ["done", "completed", false, false], ["missing", "needsOutcome", false, false], ["soon", "upcoming", true, true], ["off", "cancelled", false, false], ["later", "rescheduled", false, false],
+  ]);
+  assert.deepEqual([d.cards.consultations.total, d.cards.consultations.completed, d.cards.consultations.toRecord], [4, 1, 1]);
+  assert.deepEqual(ids(d.queue.overdue), ["consult:old"]);
 });
+
+/* ---------- Paid customers ---------- */
+
+const closure = (id, leadId, extra = {}) => ({ id, lead_id: leadId, order_no: 1, final_package: "Care", final_amount: 50000, advance_received: 50000, balance: 0, closure_date: "2026-11-01T06:00:00Z", ...extra });
+const nursing = (id, leadId, closureId, end) => ({ id, closure_id: closureId, lead_id: leadId, catalog_id: "nursing", name: "Night Nursing", kind: "nursing", quantity: 15, missed: 0, done_before: 0, price: 50000, discount: 0, start_date: "2026-11-05", end_date: end, state: "open", created_at: "2026-11-01T06:00:00Z" });
+const sessions = (id, leadId, closureId, done) => ({ id, closure_id: closureId, lead_id: leadId, catalog_id: "yoga", name: "Prenatal Yoga", kind: "expert", quantity: 4, missed: 0, done_before: done, price: 8000, discount: 0, start_date: "2026-11-02", end_date: null, valid_until: null, state: "open", created_at: "2026-11-01T06:00:00Z" });
+
+test("a customer with several purchases gets one row per reason, in the right box", () => {
+  const leads = [
+    lead("post", { stage: "Won", babyDob: ist("2026-11-05T10:00:00") }), // nursing ending and a part payment
+    lead("preg", { stage: "Won", careKind: "P", dueDate: ist("2027-02-15T10:00:00") }), // two services, one session left
+  ];
+  const data = {
+    closures: [closure("c1", "post", { advance_received: 20000, balance: 30000 }), closure("c2", "preg")],
+    services: [nursing("s1", "post", "c1", "2026-11-19"), sessions("s2", "preg", "c2", 3), nursing("s3", "preg", "c2", "2026-12-30")],
+    bookings: [],
+    payments: [{ id: "p1", closure_id: "c1", lead_id: "post", amount: 5000, paid_at: "2026-11-17" }, { id: "p2", closure_id: "c1", lead_id: "post", amount: 15000, paid_at: "2026-11-02" }],
+  };
+  const build = (followups) => buildCustomers({ leads, data, followups, now: NOW });
+  const followups = syncCustomerTasks([], build([]), DEFAULT_RULES, NOW);
+  const d = day({ leads, followups, customers: build(followups) });
+  assert.deepEqual(d.paid.nursing.map((r) => [r.leadId, r.reason]), [["post", "Night Nursing ends in 2 days"]]);
+  assert.deepEqual(d.paid.sessions.map((r) => [r.leadId, r.reason]), [["preg", "Prenatal Yoga · 1 session left"]]);
+  assert.deepEqual(d.paid.payments.map((r) => [r.leadId, r.reason]), [["post", "Payment due · ₹30,000"]]);
+  assert.equal(d.paidDue, 30000);
+  assert.deepEqual(d.cards.paid, { customers: 2, renewals: 2, other: 1 });
+  // the boxes show the same tasks as the list, not copies
+  assert.deepEqual(new Set(Object.values(d.paid).flat().map((r) => r.id)), new Set(ids(open(d))));
+  assert.equal(d.metrics.revenue, 5000);
+  // a second pass adds nothing; money owed with no task still shows
+  assert.equal(syncCustomerTasks(followups, build(followups), DEFAULT_RULES, NOW), followups);
+  assert.deepEqual(ids(day({ leads, followups: [], customers: build([]) }).paid.payments), ["due:post"]);
+});
+
+test("care stage leaves out what isn't known", () => {
+  assert.equal(careText(lead("a", { babyDob: ist("2026-11-05T10:00:00") }), NOW), "Postpartum · Baby 12 days");
+  assert.equal(careText(lead("a"), NOW), "Postpartum");
+  assert.match(careText(lead("a", { careKind: "P", dueDate: ist("2027-02-15T10:00:00") }), NOW), /^Pregnancy · Month \d$/);
+  assert.equal(careText(lead("a", { careKind: "P" }), NOW), "Pregnancy");
+  assert.equal(careText(lead("a", { careUnknown: true }), NOW), "");
+});
+
+test("every kind of task has a name and a level", () => {
+  for (const [k, v] of Object.entries(TASK_KINDS)) assert.ok(v.label && v.level >= 1 && v.level <= 4, k);
+});
+
+/* ---------- Keeping tasks true to what happened ---------- */
 
 test("a booking resolves the obsolete booking task, once", () => {
   const l = lead("a", { stage: "Qualified" });
@@ -172,21 +340,6 @@ test("a part payment keeps one payment follow-up for the balance; full payment c
   // paying the rest closes the open payment task
   const paid = { ...won, amountPaid: 50000, paymentStatus: "Paid" };
   assert.equal(reconcileTasks(once, [paid], [], NOW)[0].status, "done");
-  // recording a part payment through Record outcome leaves the balance due
-  const res = applyOutcome({ followups: once, lead: won, row: { taskId: once[0].id, kind: "payment", type: "Payment" }, outcome: "Payment received", payment: { amount: 10000 }, next: { kind: "task", type: "Payment", action: "Collect the rest", due: ist("2026-11-20T10:00:00") }, now: NOW, nextId: "n" });
-  assert.equal(res.leadPatch.amountPaid, 30000);
-  assert.equal(res.leadPatch.paymentStatus, "Partial");
-  assert.equal(outcomeProblem({ outcome: "Payment received", payment: { amount: 40000 }, balance: balanceOf(won), next: null, now: NOW }), "That's more than the balance due.");
-});
-
-test("outstanding payments: unknown amounts are counted as unknown, not zero", () => {
-  const leads = [lead("p", { stage: "Payment pending" }), lead("w", { stage: "Won", dealValue: 10000, amountPaid: 4000 }), lead("x", { stage: "Won", dealValue: 5000, amountPaid: 5000 })];
-  const { cards, queue } = day({ leads });
-  assert.equal(cards.payments.customers, 2);
-  assert.equal(cards.payments.amount, 6000);
-  assert.equal(cards.payments.unknown, 1);
-  // a payment with no follow-up due is not in today's queue (it needs scheduling instead)
-  assert.equal(queue.today.length + queue.overdue.length, 0);
 });
 
 test("a follow-up date set on the lead becomes a real task (moved or created, never doubled)", () => {
@@ -202,39 +355,4 @@ test("a follow-up date set on the lead becomes a real task (moved or created, ne
   // a consultation booked at that time is the next action already
   const consult = [{ id: "c", leadId: "a", status: "scheduled", start: when }];
   assert.deepEqual(followUpDatesToTasks([], [l], consult, NOW), []);
-});
-
-test("consultations: completed only when they all are; past ones without outcome are listed, never auto-completed", () => {
-  const leads = [lead("a"), lead("b")];
-  const none = day({ leads });
-  assert.equal(none.consultations.length, 0);
-  assert.equal(none.cards.consultations.total, 0);
-  const consults = [
-    { id: "c1", leadId: "a", status: "done", outcome: "Interested", start: ist("2026-11-17T10:00:00"), duration: 30 },
-    { id: "c2", leadId: "b", status: "scheduled", start: ist("2026-11-17T12:00:00"), duration: 30 },
-    { id: "c3", leadId: "b", status: "scheduled", start: ist("2026-11-15T12:00:00"), duration: 30 },
-  ];
-  const d = day({ leads, consults });
-  assert.deepEqual(d.consultations.map((c) => c.status), ["completed", "needsOutcome"]);
-  assert.equal(d.cards.consultations.toRecord, 1);
-  assert.equal(d.cards.consultations.completed, 1);
-  assert.deepEqual(ids(d.queue.overdue), ["consult:c3"]);
-  assert.equal(consults[1].status, "scheduled"); // nothing was changed just because time passed
-});
-
-test("rules are explicit and overridable", () => {
-  assert.ok(MYDAY_RULES.newLeadsSince instanceof Date);
-  const l = lead("a", { stage: "Consult done", stageSince: ist("2026-11-10T10:00:00") });
-  assert.equal(day({ leads: [l], rules: { stuckDays: { "Consult done": 2 } } }).queue.scheduling[0].stale, true);
-  assert.equal(day({ leads: [l], rules: { stuckDays: {} } }).queue.scheduling[0].stale, false);
-});
-
-test("needs scheduling lists recently active leads first; the old backlog is kept but grouped", () => {
-  const recent = lead("r", { stageSince: ist("2026-11-10T10:00:00"), createdAt: ist("2026-11-01T10:00:00"), lastActivity: { at: ist("2026-11-10T10:00:00"), none: false } });
-  const old = lead("o", { stage: "Payment pending", stageSince: ist("2026-06-01T10:00:00"), createdAt: ist("2026-05-01T10:00:00"), lastActivity: { at: ist("2026-06-01T10:00:00"), none: false } });
-  const rows = day({ leads: [old, recent] }).queue.scheduling;
-  assert.deepEqual(ids(rows), ["plan:r", "plan:o"]);
-  assert.deepEqual(rows.map((r) => r.recent), [true, false]);
-  // nothing is marked lost or dropped
-  assert.equal(rows.length, 2);
 });

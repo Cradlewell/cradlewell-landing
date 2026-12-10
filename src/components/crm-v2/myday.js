@@ -41,7 +41,7 @@ export const toIstInput = (d) => new Date(ms(d) + IST_MS).toISOString().slice(0,
 const fmt = (opts) => new Intl.DateTimeFormat("en-IN", { timeZone: TZ, ...opts });
 const TIME = fmt({ hour: "numeric", minute: "2-digit", hour12: true });
 const SHORT_DAY = fmt({ weekday: "short", day: "numeric", month: "short" });
-const LONG_DAY = fmt({ weekday: "long", day: "numeric", month: "long" });
+const LONG_DAY = fmt({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
 export const fmtIstTime = (d) => TIME.format(asDate(d)).replace(/\s?(am|pm)$/i, (m) => ` ${m.trim().toUpperCase()}`);
 export const fmtIstDay = (d, now) => {
@@ -87,42 +87,65 @@ export const inDaysAt = (now, days, hour = 10) => {
 
 /* ---------- Rules (explicit and configurable) ---------- */
 
+// Every kind of work in the list: what it's called, and how urgent it is by default
+// (1 comes first). Levels and the limits below are changed in Settings → My day.
+export const TASK_KINDS = {
+  urgent: { label: "Service concern", level: 1 },
+  callback: { label: "Promised callback, once overdue", level: 1 },
+  intentReply: { label: "Reply about price, booking or dates", level: 1 },
+  reply: { label: "Other customer reply", level: 2 },
+  newLead: { label: "New lead, first contact", level: 2 },
+  payment: { label: "Payment due", level: 2 },
+  extension: { label: "Nursing extension", level: 2 },
+  sessions: { label: "Expert session renewal", level: 2 },
+  delivery: { label: "Delivery close", level: 2 },
+  consultOutcome: { label: "Consultation outcome missing", level: 2 },
+  postConsult: { label: "Follow-up after a consultation", level: 2 },
+  contact: { label: "Scheduled sales follow-up", level: 2 },
+  booking: { label: "Book a consultation", level: 3 },
+  notStarted: { label: "Purchased sessions not scheduled", level: 3 },
+  feedback: { label: "Feedback after care", level: 3 },
+  checkin: { label: "Customer check-in", level: 3 },
+  review: { label: "Check back on a waiting lead", level: 3 },
+  deferred: { label: "Reconnect with a deferred lead", level: 4 },
+};
+
 export const MYDAY_RULES = {
   // New leads that still need a first human contact are shown from this date
-  // (the CRM's existing "fresh start" for follow-ups; older ones are in Needs scheduling).
+  // (the CRM's existing "fresh start" for follow-ups; older ones are unscheduled leads).
   newLeadsSince: FOLLOWUP_CUTOFF,
   // Consultations from earlier days that still have no outcome are shown for this long
   consultOutcomeLookbackDays: 14,
   // Stages where a lead is an open opportunity and needs a next action
   activeStages: ["New", "Qualified", "Consult booked", "Consult done", "Payment pending"],
-  // Days in a stage before it counts as stale. Filled from Settings → Pipeline stages.
-  stuckDays: {},
-  // Needs scheduling lists leads touched in this many days first; older ones are an "older backlog" group
+  // Unscheduled leads touched in this many days are counted apart from the older backlog
   schedulingRecentDays: 30,
+  // A customer reply waiting longer than this is late
+  replyLimitMins: 30,
+  // Unanswered chats older than this are history, not work (the Inbox uses the same 30 days)
+  replyMaxAgeDays: 30,
+  // A consultation this close is highlighted as starting soon
+  soonMins: 30,
+  // A reply with one of these goes to the top
+  intentWords: ["price", "cost", "charges", "how much", "rate", "fees", "package", "book", "booking", "consultation", "available", "pay", "payment", "start", "urgent", "emergency", "today", "tomorrow", "call me"],
+  // Changes to the levels in TASK_KINDS
+  levels: {},
 };
 
-// Lower comes first. Within a priority, the earliest due time comes first.
-export const PRIORITY = {
-  reply: 10,
-  consultOutcome: 20,
-  newLead: 30,
-  payment: 40,
-  booking: 50,
-  postConsult: 55,
-  contact: 60,
-  review: 70,
-};
-
-// Order of stages in Needs scheduling: closest to money first
-const STAGE_ORDER = { "Payment pending": 1, "Consult done": 2, "Consult booked": 3, Qualified: 4, Deferred: 5, New: 6 };
+export const FILTERS = [
+  ["all", "All tasks"],
+  ["newLeads", "New leads"],
+  ["replies", "Customer replies"],
+  ["followups", "Follow-ups"],
+  ["paid", "Paid customers"],
+];
+export const inFilter = (row, id) => id === "all" || row.groups.includes(id);
 
 /* ---------- Lead facts ---------- */
 
 // Nobody from the team has reached this lead yet. The customer's own form
 // submission is a last interaction, but not contact from us.
 export const neverContacted = (l) => !l?.lastActivity || !!l.lastActivity.none || !!l.lastActivity.uncontacted;
-
-export const careLabel = (l) => (l?.careUnknown ? null : l?.careKind === "P" ? "Expecting parent" : l?.careKind === "B" ? "Baby born" : null);
 
 // Money still due on a lead or customer. `known` is false when no total was ever recorded:
 // that amount is unknown, not zero.
@@ -144,9 +167,15 @@ export const isBookingTask = (f) =>
   f.auto === "Consult cancelled" ||
   /\b(re)?book\b.*\bconsult|\bconsult\w*\b.*\b(re)?book/i.test(f.action || "");
 
+const TRIGGER_KIND = { expiry: "extension", sessions: "sessions", notStarted: "notStarted", delivery: "delivery", feedback: "feedback", payment: "payment" };
 export function taskKind(f, lead) {
+  if (f.urgent) return "urgent";
+  if (f.callback) return "callback";
+  if (TRIGGER_KIND[f.trigger]) return TRIGGER_KIND[f.trigger];
   if (f.type === "Payment") return "payment";
   if (isBookingTask(f)) return "booking";
+  if (f.auto === "Deferred") return "deferred";
+  if (lead?.stage === "Won") return "checkin";
   if (lead?.stage === "New" && neverContacted(lead)) return "newLead";
   if (lead?.stage === "Consult done") return "postConsult";
   return "contact";
@@ -156,9 +185,11 @@ export function taskKind(f, lead) {
 // unanswered attempt is not customer contact)
 export const CONTACT_OUTCOMES = new Set([
   "Connected", "Follow-up requested", "Not interested", "Payment received", "Part payment received",
-  "Promised to pay", "Payment problem", "Consultation booked", "Not ready yet",
+  "Promised to pay", "Payment problem", "Consultation booked", "Service purchased", "Not ready yet",
   // outcome tags used elsewhere in the CRM
   "Interested", "Price concern", "Converted",
+  // recorded on My day
+  "Requested callback", "Payment promised", "Not now", "Customer satisfied", "Renewal interested", "Service concern", "Not renewing",
 ]);
 const NOT_REACHED = /no answer|not responding|busy|missed|unreachable|switched off/i;
 
@@ -187,289 +218,379 @@ const waitingOf = (l) => {
 /* ---------- The day ---------- */
 
 const consultEnd = (c) => new Date(ms(c.start) + (Number(c.duration) || 30) * 60000);
-const consultLive = (c) => c.status !== "cancelled" && c.status !== "rescheduled-old";
+const rupees = (n) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+const inDays = (n) => (n <= 0 ? "today" : `in ${n} day${n === 1 ? "" : "s"}`);
 
-function reasonFor(kind, f, lead) {
-  if (kind === "payment") {
-    const b = balanceOf(lead);
-    return b.known && b.due > 0 ? `Payment follow-up · ₹${Math.round(b.due).toLocaleString("en-IN")} due` : "Payment follow-up";
+// "Ok", "Thanks", "👍": the conversation is finished, nobody is waiting
+const ACK = /^(?:(?:ok(?:ay)?|k|thanks?|thank (?:you|u)|thankyou|ty|tq|noted|sure|fine|great|got it|no thanks|bye|good night|so much|mam|ma'am|maam|sir|dear|ji)(?: |$))+$/;
+const isAck = (m) => {
+  if (m.mediaId) return false;
+  const said = String(m.text || "").toLowerCase();
+  const words = said.replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}‍️.!,\s]+/gu, " ").trim();
+  return words ? ACK.test(words) : !!said.trim(); // only emoji
+};
+const hasWord = (text, words) => {
+  const t = ` ${String(text || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} `;
+  return words.some((w) => w.trim() && t.includes(` ${w.toLowerCase().trim()} `));
+};
+
+/**
+ * Is a person waiting for our answer? Returns { since, text, highIntent } or null.
+ * needsReply comes from the WhatsApp webhook; the chat then says whether it was
+ * already answered, marked done, or was only a "thank you".
+ */
+export function replyOf(lead, chat, now = new Date(), rules = MYDAY_RULES) {
+  if (!lead?.needsReply || lead.stage === "Lost") return null;
+  const msgs = chat?.messages || [];
+  // The chat isn't in the inbox: go by when they last wrote to us
+  if (!msgs.length) return { since: lead.lastActivity?.inbound ? asDate(lead.lastActivity.at) : null, text: null, highIntent: false };
+  if (msgs[msgs.length - 1].from !== "lead" || chat.status === "resolved" || chat.optedOut) return null;
+  let i = msgs.length - 1;
+  while (i > 0 && msgs[i - 1].from === "lead") i--;
+  const said = msgs.slice(i).filter((m) => !isAck(m));
+  const last = said[said.length - 1];
+  if (!last || ms(now) - ms(last.at) > rules.replyMaxAgeDays * DAY) return null;
+  return { since: asDate(said[0].at), text: String(last.text || "").trim() || "Sent a photo or file", highIntent: said.some((m) => hasWord(m.text, rules.intentWords)) };
+}
+
+function reasonFor(kind, f, customer, lead) {
+  const service = customer?.services?.find((s) => s.id === f?.serviceId);
+  switch (kind) {
+    case "payment": {
+      const due = customer ? customer.due : balanceOf(lead).due;
+      return due > 0 ? `Payment due · ${rupees(due)}` : f?.action || "Payment follow-up";
+    }
+    // Worked out again each time: the number of days written on the task is from when it was made
+    case "extension": return service?.daysLeft != null ? `${service.name} ${service.daysLeft < 0 ? "has ended" : `ends ${inDays(service.daysLeft)}`}` : f?.action;
+    case "sessions": return service?.left != null ? `${service.name} · ${service.left} session${service.left === 1 ? "" : "s"} left` : f?.action;
+    case "notStarted": return service ? `${service.name} · sessions not scheduled yet` : f?.action;
+    case "delivery": return "Delivery is close · discuss postpartum support";
+    case "feedback": return "Care completed · ask for feedback";
+    case "callback": return "Asked for a callback";
+    case "urgent": return `Service concern · ${f?.action || "check it's resolved"}`;
+    case "newLead": return "New lead · needs first contact";
+    case "booking": return f?.auto === "Consult no-show" ? "Missed consultation · rebook" : f?.auto === "Consult cancelled" ? "Cancelled consultation · rebook" : f?.action || "Book a consultation";
+    default: return f?.action || "Follow-up";
   }
-  if (kind === "booking") return f?.auto === "Consult no-show" ? "Missed consultation · rebook" : f?.auto === "Consult cancelled" ? "Cancelled consultation · rebook" : "Book a consultation";
-  if (kind === "newLead") return "New lead · not contacted yet";
-  if (kind === "postConsult") return "Follow up after consultation";
-  if (f?.auto === "Deferred") return "Deferral ended · reconnect";
-  return "Follow-up";
 }
 
-function schedulingReason(l, now, rules) {
-  const b = balanceOf(l);
-  const since = asDate(l.stageSince) || asDate(l.createdAt);
-  const days = since ? Math.floor((ms(now) - ms(since)) / DAY) : null;
-  const limit = rules.stuckDays?.[l.stage];
-  const stale = limit != null && days != null && days > limit;
-  let reason;
-  if (l.stage === "Deferred") reason = `Deferral ended ${fmtIstDay(l.deferredUntil, now).toLowerCase()} · no reconnect planned`;
-  else if (l.stage === "New") reason = neverContacted(l) ? "New lead · never contacted" : "New lead with no next action";
-  else if (l.stage === "Qualified") reason = "Qualified lead with no next action";
-  else if (l.stage === "Consult booked") reason = "Marked Consult booked, but no consultation is scheduled";
-  else if (l.stage === "Consult done") reason = "Consultation done · no next step";
-  else if (l.stage === "Payment pending") reason = b.known && b.due > 0 ? `Payment pending · ₹${Math.round(b.due).toLocaleString("en-IN")} due · no follow-up` : "Payment pending · no follow-up";
-  else reason = `${l.stage} with no next action`;
-  const notes = [];
-  if (stale) notes.push(`${days} days in ${l.stage}`);
-  const nfu = asDate(l.nextFollowUp);
-  if (nfu) notes.push(`a follow-up date (${fmtIstDay(nfu, now)}) was set without a task`);
-  return { reason, stale, days, note: notes.join(" · ") };
-}
+// Paid customers: which of the four boxes an open task belongs to (anything else is a check-in)
+const PAID_CATEGORY = { extension: "nursing", sessions: "sessions", payment: "payments" };
+
+const usablePhone = (l) => !!l.waUserId || String(l.phone || "").replace(/\D/g, "").length >= 10;
 
 /**
  * Everything My Day shows, from one set of rules.
- * Returns rows for the three queue tabs (mutually exclusive), the summary
- * cards and today's consultations. Counts are the lengths of these lists.
+ *   queue: { today, overdue, completed }  rows; today and overdue never share one
+ *   cards, metrics                        counts of those same rows
+ *   consultations                         today's, in time order
+ *   paid                                  open tasks of paid customers, in four boxes
+ *   unscheduled                           open leads with nothing planned
+ * chats: buildChats(...) of ./whatsapp-inbox.js; customers: buildCustomers(...) of
+ * ./customers.js, or null until purchases have loaded.
  */
-export function buildMyDay({ leads = [], followups = [], consults = [], timelines = {}, now = new Date(), rules = MYDAY_RULES } = {}) {
+export function buildMyDay({ leads = [], followups = [], consults = [], timelines = {}, chats = [], customers = null, now = new Date(), rules = {} } = {}) {
   const r = { ...MYDAY_RULES, ...rules };
   const t = ms(now);
   const leadOf = new Map(leads.map((l) => [l.id, l]));
-  const contactCache = new Map();
-  const contactOf = (l) => {
-    if (!contactCache.has(l.id)) contactCache.set(l.id, lastContactOf(l, timelines[l.id]));
-    return contactCache.get(l.id);
+  const chatFor = new Map(chats.filter((c) => c.leadId).map((c) => [c.leadId, c]));
+  const customerOf = new Map((customers || []).map((c) => [c.id, c]));
+  const isToday = (d) => !!asDate(d) && istDayDiff(d, now) === 0;
+  const levelOf = (kind, late) => {
+    const n = Number(r.levels?.[kind]) || TASK_KINDS[kind].level;
+    return kind === "callback" && !late ? Math.max(2, n) : n;
   };
-  const base = (l) => ({
+  const row = (l, kind, x) => ({
     leadId: l.id,
+    lead: l,
+    customer: customerOf.get(l.id) || null,
     name: l.name,
-    phone: l.phone || "",
     chat: l.phone || l.waUserId || "",
-    care: careLabel(l),
-    stage: l.stage,
-    lastContact: contactOf(l),
-    // Automation context only when the data says so: the lead came in through WhatsApp onboarding
-    automation: l.source === "WhatsApp" ? "Came in through WhatsApp onboarding" : null,
+    kind,
+    level: levelOf(x.highIntent ? "intentReply" : kind, x.overdueBy > 0),
+    groups: [kind === "reply" ? "replies" : l.stage === "Won" ? "paid" : kind === "newLead" ? "newLeads" : "followups"],
+    taskId: null,
+    type: "WhatsApp",
+    due: null,
+    since: null,
+    overdueBy: 0,
+    ...x,
   });
   const today = [];
   const overdue = [];
-  const scheduling = [];
   const hasAction = new Set(); // lead ids with something planned or on the list
 
-  // 1. Open tasks (the same records Follow-ups shows)
+  // 1. Customer replies waiting for a person
+  const replies = new Map();
+  for (const l of leads) {
+    const w = replyOf(l, chatFor.get(l.id), now, r);
+    if (!w) continue;
+    hasAction.add(l.id);
+    const x = row(l, "reply", { id: `reply:${l.id}`, reason: w.text || "Sent a message on WhatsApp", quote: !!w.text, since: w.since, createdAt: w.since, highIntent: w.highIntent, late: !!w.since && t - ms(w.since) > r.replyLimitMins * 60000 });
+    if (l.stage === "New" && neverContacted(l)) x.groups.push("newLeads"); // answering it is the first contact
+    replies.set(l.id, x);
+    today.push(x);
+  }
+
+  // 2. Open tasks (the same records Follow-ups shows)
+  const taskRow = (f) => {
+    const l = leadOf.get(f.leadId);
+    const kind = taskKind(f, l);
+    const due = asDate(f.due);
+    return row(l, kind, {
+      id: `task:${f.id}`, taskId: f.id, type: f.type || "WhatsApp", reason: reasonFor(kind, f, customerOf.get(l.id), l), action: f.action || null,
+      serviceId: f.serviceId || null, due, overdueBy: due && ms(due) < t ? t - ms(due) : 0, createdAt: asDate(f.createdAt),
+    });
+  };
   const openTasks = followups.filter((f) => taskVisible(f, leadOf.get(f.leadId)));
   for (const f of openTasks) {
     hasAction.add(f.leadId);
-    const due = asDate(f.due);
-    if (!due) continue; // an undated task is never overdue
-    const lead = leadOf.get(f.leadId);
-    const late = ms(due) < t;
-    if (!late && istDayDiff(due, now) !== 0) continue; // later days live in Follow-ups
-    const kind = taskKind(f, lead);
-    const row = {
-      ...base(lead),
-      id: `task:${f.id}`,
-      kind,
-      taskId: f.id,
-      type: f.type || "WhatsApp",
-      priority: PRIORITY[kind],
-      reason: reasonFor(kind, f, lead),
-      nextAction: f.action || null,
-      due,
-      overdueBy: late ? t - ms(due) : 0,
-      amount: kind === "payment" ? balanceOf(lead) : null,
-      auto: f.auto || null,
-    };
-    (late ? overdue : today).push(row);
+    const x = taskRow(f);
+    const reply = replies.get(f.leadId);
+    if (x.kind === "newLead" && reply) {
+      reply.taskId ??= f.id; // same person, same reason: the reply row closes this task too
+      continue;
+    }
+    if (!x.due || (!x.overdueBy && !isToday(x.due))) continue; // undated is never late; later days live in Follow-ups
+    (x.overdueBy ? overdue : today).push(x);
   }
 
-  // 2. New leads that need a first human contact (no task yet)
+  // 3. New leads that need a first human contact (no task yet)
   for (const l of leads) {
     if (l.stage !== "New" || !neverContacted(l) || hasAction.has(l.id)) continue;
-    const created = asDate(l.createdAt);
-    if (!created || created < r.newLeadsSince) continue;
+    const at = asDate(l.createdAt);
+    if (!at || at < r.newLeadsSince || !usablePhone(l)) continue;
     hasAction.add(l.id);
-    today.push({ ...base(l), id: `new:${l.id}`, kind: "newLead", type: "WhatsApp", priority: PRIORITY.newLead, reason: "New lead · not contacted yet", nextAction: "First message", due: null, receivedAt: created, overdueBy: 0 });
-  }
-
-  // 3. Customer replies waiting for a person
-  for (const l of leads) {
-    if (!l.needsReply || l.stage === "Lost") continue;
-    hasAction.add(l.id);
-    today.push({ ...base(l), id: `reply:${l.id}`, kind: "reply", type: "WhatsApp", priority: PRIORITY.reply, reason: "Customer replied · waiting for you", nextAction: "Reply on WhatsApp", due: null, overdueBy: 0 });
+    today.push(row(l, "newLead", { id: `new:${l.id}`, reason: "New lead · needs first contact", since: at, createdAt: at }));
   }
 
   // 4. Consultations from earlier days with no outcome recorded (today's are in their own section)
   const todayStart = ms(istDayStart(now));
   const lookback = todayStart - r.consultOutcomeLookbackDays * DAY;
-  const scheduledFor = new Map(); // lead id → scheduled consults still ahead or awaiting outcome
   for (const c of consults) {
-    if (!consultLive(c) || c.status !== "scheduled" || !leadOf.has(c.leadId)) continue;
-    scheduledFor.set(c.leadId, (scheduledFor.get(c.leadId) || 0) + 1);
-    const end = consultEnd(c);
-    if (ms(c.start) >= todayStart || ms(end) >= t || ms(end) < lookback) continue;
     const l = leadOf.get(c.leadId);
-    if (l.stage === "Lost") continue;
-    overdue.push({ ...base(l), id: `consult:${c.id}`, kind: "consultOutcome", consultId: c.id, type: "Consult", priority: PRIORITY.consultOutcome, reason: "Consultation outcome not recorded", nextAction: "Record consultation outcome", due: end, overdueBy: t - ms(end) });
+    if (!l || c.status !== "scheduled") continue;
+    hasAction.add(c.leadId);
+    const end = consultEnd(c);
+    if (ms(c.start) >= todayStart || ms(end) >= t || ms(end) < lookback || l.stage === "Lost") continue;
+    overdue.push(row(l, "consultOutcome", { id: `consult:${c.id}`, consultId: c.id, type: "Consult", reason: "Consultation outcome not recorded", due: end, overdueBy: t - ms(end), createdAt: asDate(c.bookedAt) }));
   }
-  for (const id of scheduledFor.keys()) hasAction.add(id);
 
   // 5. Waiting states: quiet until their review time
   for (const l of leads) {
-    if (hasAction.has(l.id) || !r.activeStages.includes(l.stage)) continue;
-    const w = waitingOf(l);
+    const w = hasAction.has(l.id) || !r.activeStages.includes(l.stage) ? null : waitingOf(l);
     if (!w) continue;
     hasAction.add(l.id);
-    const late = ms(w.reviewAt) < t;
-    if (!late && istDayDiff(w.reviewAt, now) !== 0) continue; // a valid wait: nothing to do yet
-    (late ? overdue : today).push({ ...base(l), id: `review:${l.id}`, kind: "review", type: "WhatsApp", priority: PRIORITY.review, reason: `Review: ${w.reason || "waiting on the customer"}`, nextAction: "Check in and decide the next step", due: w.reviewAt, overdueBy: late ? t - ms(w.reviewAt) : 0, waiting: w });
+    const overdueBy = Math.max(0, t - ms(w.reviewAt));
+    if (!overdueBy && !isToday(w.reviewAt)) continue; // a valid wait: nothing to do yet
+    (overdueBy ? overdue : today).push(row(l, "review", { id: `review:${l.id}`, reason: `Check back · ${w.reason || "waiting on the customer"}`, due: w.reviewAt, overdueBy, createdAt: asDate(w.setAt) }));
   }
 
-  // 6. Open opportunities with nothing planned
+  // 6. Open leads with nothing planned. Left out: numbers that can't be messaged, people who
+  // asked us to stop, and records already marked lost, invalid or duplicate.
+  const unscheduled = [];
   for (const l of leads) {
-    if (hasAction.has(l.id)) continue;
     const deferEnded = l.stage === "Deferred" && asDate(l.deferredUntil) && ms(l.deferredUntil) <= t;
-    if (!r.activeStages.includes(l.stage) && !deferEnded) continue;
-    const s = schedulingReason(l, now, r);
-    // When anything last happened on the lead: it arrived, enquired, changed stage or was worked on
-    const lastTouch = Math.max(...[l.createdAt, l.enquiredAt, l.stageSince, l.lastActivity?.at].map((d) => ms(d)).filter(Number.isFinite), 0);
-    const recent = t - lastTouch <= r.schedulingRecentDays * DAY;
-    scheduling.push({ ...base(l), id: `plan:${l.id}`, kind: "schedule", type: "WhatsApp", priority: STAGE_ORDER[l.stage] || 9, reason: s.reason, note: s.note || null, stale: s.stale, staleDays: s.days, recent, lastTouch: lastTouch ? new Date(lastTouch) : null, nextAction: null, due: null, overdueBy: 0, suggestedDate: asDate(l.nextFollowUp) });
+    if (hasAction.has(l.id) || (!r.activeStages.includes(l.stage) && !deferEnded)) continue;
+    if (!usablePhone(l) || chatFor.get(l.id)?.optedOut || l.lostReason || /invalid|duplicate/i.test(l.legacy?.stage || "")) continue;
+    // When anything last happened: it arrived, enquired, changed stage or was worked on
+    const touched = Math.max(0, ...[l.createdAt, l.enquiredAt, l.stageSince, l.lastActivity?.at].map(ms).filter(Number.isFinite));
+    unscheduled.push({ leadId: l.id, recent: t - touched <= r.schedulingRecentDays * DAY });
   }
 
-  const byPriority = (a, b) => a.priority - b.priority || (a.due ? ms(a.due) : Infinity) - (b.due ? ms(b.due) : Infinity) || ms(a.receivedAt || 0) - ms(b.receivedAt || 0) || String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id));
-  const bySchedule = (a, b) => (b.recent ? 1 : 0) - (a.recent ? 1 : 0) || a.priority - b.priority || (b.stale ? 1 : 0) - (a.stale ? 1 : 0) || (b.staleDays || 0) - (a.staleDays || 0) || String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id));
-  today.sort(byPriority);
-  overdue.sort(byPriority);
-  scheduling.sort(bySchedule);
+  // 7. What was finished today
+  const completed = [];
+  const finish = (l, kind, x) => completed.push(row(l, kind, x));
+  for (const f of followups) {
+    const l = leadOf.get(f.leadId);
+    if (!l || f.status !== "done" || !isToday(f.completedAt)) continue;
+    const kind = taskKind(f, l);
+    finish(l, kind, { id: `done:${f.id}`, reason: f.action || reasonFor(kind, f, customerOf.get(l.id), l), outcome: f.outcome || null, doneAt: asDate(f.completedAt) });
+  }
+  const answered = new Map(); // lead id → when we last replied today
+  let calls = 0;
+  for (const c of chats) {
+    if (!leadOf.has(c.leadId)) continue;
+    for (let i = c.messages.length - 1; i > 0 && ms(c.messages[i].at) >= todayStart; i--)
+      if (c.messages[i].from !== "lead" && c.messages[i - 1].from === "lead") {
+        answered.set(c.leadId, { at: c.messages[i].at });
+        break;
+      }
+  }
+  for (const [id, events] of Object.entries(timelines)) {
+    const l = leadOf.get(id);
+    if (!l) continue;
+    for (const e of events || []) {
+      if (!e || !isToday(e.at)) continue;
+      if (e.type === "call" || (e.done && e.channel === "Call")) calls++;
+      if (e.type !== "followup" || !e.done || !e.kind) continue;
+      if (e.kind === "reply") answered.set(id, { at: e.at, outcome: e.outcome });
+      else if (!e.taskId) finish(l, TASK_KINDS[e.kind] ? e.kind : "contact", { id: `done:${e.id}`, reason: e.action || "Follow-up", outcome: e.outcome, doneAt: asDate(e.at) });
+    }
+  }
+  const tasksDone = completed.length;
+  for (const [id, a] of answered) finish(leadOf.get(id), "reply", { id: `done-reply:${id}`, reason: "Replied on WhatsApp", outcome: a.outcome || null, doneAt: asDate(a.at) });
+  completed.sort((a, b) => ms(b.doneAt) - ms(a.doneAt));
 
+  // 8. Paid customers: the same open tasks, whatever day they're for, plus money owed with nothing planned
+  const paid = { nursing: [], sessions: [], payments: [], checkins: [] };
+  for (const f of openTasks) {
+    if (leadOf.get(f.leadId).stage !== "Won") continue;
+    const x = taskRow(f);
+    paid[PAID_CATEGORY[x.kind] || "checkins"].push(x);
+  }
+  const chased = new Set(paid.payments.map((x) => x.leadId));
+  for (const c of customers || []) if (c.due > 0 && !chased.has(c.id)) paid.payments.push(row(c.lead, "payment", { id: `due:${c.id}`, type: "Payment", reason: `Payment due · ${rupees(c.due)}` }));
+  for (const k of Object.keys(paid)) paid[k] = sortRows(paid[k], "time");
+
+  const consultations = todaysConsultations({ consults, leadOf, now, soonMins: r.soonMins });
+  const held = consultations.filter((c) => c.status !== "cancelled");
+  const of = (id, rows = [...today, ...overdue]) => rows.filter((x) => inFilter(x, id));
+  const paidRows = of("paid");
+  const renewals = paidRows.filter((x) => x.kind === "extension" || x.kind === "sessions").length;
+  const todayYmd = new Date(t + IST_MS).toISOString().slice(0, 10);
+  const sum = (list, f) => list.reduce((s, x) => s + f(x), 0);
   return {
-    queue: { today, overdue, scheduling },
-    cards: summaryCards({ leads, consults, today, overdue, now, followups: openTasks }),
-    consultations: todaysConsultations({ leads, consults, now }),
+    queue: { today, overdue, completed },
+    consultations,
+    paid,
+    paidDue: sum(customers || [], (c) => Math.max(0, c.due)),
+    unscheduled,
+    cards: {
+      newLeads: { received: leads.filter((l) => isToday(l.enquiredAt || l.createdAt)).length, needContact: of("newLeads").length },
+      replies: { awaiting: replies.size, late: of("replies").filter((x) => x.late).length },
+      consultations: { total: held.length, completed: held.filter((c) => c.status === "completed").length, toRecord: held.filter((c) => c.status === "needsOutcome").length, next: consultations.find((c) => c.next) || null },
+      followups: { today: of("followups", today).length, overdue: of("followups", overdue).length },
+      paid: { customers: new Set(paidRows.map((x) => x.leadId)).size, renewals, other: paidRows.length - renewals },
+    },
+    metrics: {
+      calls,
+      replies: answered.size,
+      tasks: tasksDone,
+      booked: consults.filter((c) => c.status !== "rescheduled-old" && leadOf.has(c.leadId) && isToday(c.bookedAt)).length,
+      converted: leads.filter((l) => l.stage === "Won" && isToday(l.stageSince)).length,
+      // Money dated today, less refunds. Unknown until purchases have loaded.
+      revenue: customers && sum(customers, (c) => sum(c.payments.filter((p) => p.paid_at === todayYmd), (p) => Number(p.amount))),
+    },
   };
 }
 
-function summaryCards({ leads, consults, today, overdue, now, followups }) {
-  const received = leads.filter((l) => {
-    const at = asDate(l.enquiredAt) || asDate(l.createdAt);
-    return at && istDayDiff(at, now) === 0;
-  });
-  const isTask = (row) => !!row.taskId;
-  const outstanding = leads
-    .filter((l) => l.stage === "Payment pending" || (l.stage === "Won" && balanceOf(l).known && balanceOf(l).due > 0))
-    .map((l) => {
-      const b = balanceOf(l);
-      const task = followups.filter((f) => f.leadId === l.id && f.type === "Payment").sort((a, c) => ms(a.due) - ms(c.due))[0] || null;
-      return { lead: l, ...b, task };
-    })
-    .filter((x) => !x.known || x.due > 0);
-  const live = consults.filter((c) => consultLive(c) && leads.some((l) => l.id === c.leadId) && istDayDiff(c.start, now) === 0);
-  const t = ms(now);
-  return {
-    newLeads: { received: received.length, needContact: received.filter((l) => l.stage === "New" && neverContacted(l)).length },
-    consultations: {
-      total: live.length,
-      upcoming: live.filter((c) => c.status === "scheduled" && ms(consultEnd(c)) >= t).length,
-      toRecord: live.filter((c) => c.status === "scheduled" && ms(consultEnd(c)) < t).length,
-      completed: live.filter((c) => c.status === "done" || c.status === "noshow").length,
-    },
-    followups: { dueToday: today.filter(isTask).length, overdue: overdue.filter(isTask).length },
-    payments: {
-      customers: outstanding.length,
-      amount: outstanding.reduce((s, x) => s + (x.known ? x.due : 0), 0),
-      unknown: outstanding.filter((x) => !x.known).length,
-      list: outstanding.sort((a, b) => (b.due || 0) - (a.due || 0) || String(a.lead.name).localeCompare(String(b.lead.name))),
-    },
-  };
-}
+// Rows without the value go last
+const first = (a, b) => (Number.isFinite(a) ? (Number.isFinite(b) ? a - b : -1) : Number.isFinite(b) ? 1 : 0);
+export const SORTS = {
+  priority: ["Priority", (a, b) => a.level - b.level || first(ms(a.due || a.since), ms(b.due || b.since))],
+  waiting: ["Longest waiting", (a, b) => first(ms(a.since || a.due), ms(b.since || b.due))],
+  time: ["Scheduled time", (a, b) => first(ms(a.due), ms(b.due))],
+  recent: ["Recently added", (a, b) => first(-ms(a.createdAt), -ms(b.createdAt))],
+};
+export const sortRows = (rows, by = "priority") => [...rows].sort((a, b) => SORTS[by][1](a, b) || String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)));
 
-function todaysConsultations({ leads, consults, now }) {
-  const leadOf = new Map(leads.map((l) => [l.id, l]));
+const FINISHED = ["completed", "noshow", "cancelled"];
+function todaysConsultations({ consults, leadOf, now, soonMins }) {
   const t = ms(now);
-  return consults
-    .filter((c) => consultLive(c) && leadOf.has(c.leadId) && istDayDiff(c.start, now) === 0)
+  const list = consults
+    .filter((c) => c.status !== "rescheduled-old" && leadOf.has(c.leadId) && istDayDiff(c.start, now) === 0)
     .sort((a, b) => ms(a.start) - ms(b.start) || String(a.id).localeCompare(String(b.id)))
     .map((c) => {
       const l = leadOf.get(c.leadId);
-      const end = consultEnd(c);
       const status =
-        c.status === "done" ? "completed" : c.status === "noshow" ? "noshow" : ms(end) < t ? "needsOutcome" : ms(c.start) <= t ? "live" : "upcoming";
-      return { id: c.id, leadId: l.id, name: l.name, phone: l.phone || "", care: careLabel(l), start: asDate(c.start), end, status, outcome: c.outcome || null, mode: String(c.mode || "").toLowerCase(), confirmed: !!c.confirmed, rescheduled: !!c.rescheduledFrom, lead: l, raw: c };
+        c.status === "cancelled" ? "cancelled" : c.status === "done" ? "completed" : c.status === "noshow" ? "noshow"
+          : ms(consultEnd(c)) < t ? "needsOutcome" : ms(c.start) <= t ? "live" : c.rescheduledFrom ? "rescheduled" : "upcoming";
+      const finished = FINISHED.includes(status);
+      return {
+        id: c.id, leadId: l.id, lead: l, name: l.name, chat: l.phone || l.waUserId || "", start: asDate(c.start), duration: Number(c.duration) || 30, mode: c.mode || null,
+        status, finished, outcome: c.outcome || null, next: false, soon: !finished && ms(c.start) > t && ms(c.start) - t <= soonMins * 60000,
+      };
     });
+  const next = list.find((c) => ["live", "upcoming", "rescheduled"].includes(c.status));
+  if (next) next.next = true;
+  return list;
 }
 
 /* ---------- Recording an outcome ---------- */
 
-// Outcomes offered for each kind of action. Contact outcomes are never forced on
-// payment or consultation work.
-export const OUTCOMES_FOR = {
-  contact: ["Connected", "No answer", "Follow-up requested", "Not interested"],
-  newLead: ["Connected", "No answer", "Follow-up requested", "Not interested"],
-  postConsult: ["Connected", "No answer", "Follow-up requested", "Not interested"],
-  reply: ["Connected", "Follow-up requested", "Not interested"],
-  review: ["Connected", "No answer", "Still waiting", "Not interested"],
-  booking: ["Consultation booked", "No answer", "Not ready yet", "Not interested"],
-  payment: ["Payment received", "Promised to pay", "No answer", "Payment problem"],
+// What each outcome does. Nothing here records money: a purchase, a payment or a
+// booking is only ever saved by its own form (handoff), never by the outcome alone.
+//   next: the next step it needs ("task" or "wait") and how that's filled in
+//   reason: asks why; note: needs a note; lost: closes the lead; move: from stage → to stage
+export const OUTCOMES = {
+  Interested: { next: "task", action: "Share details and follow up", when: "tomorrow", move: { New: "Qualified" } },
+  "No answer": { next: "task", action: "Try again on WhatsApp", when: "later" },
+  "Consultation booked": { handoff: "booking" },
+  "Requested callback": { next: "task", action: "Contact them at the time they asked for", when: "later", flags: { callback: true } },
+  "Payment promised": { next: "task", type: "Payment", action: "Check the promised payment", when: "tomorrow", move: { New: "Payment pending", Qualified: "Payment pending", "Consult done": "Payment pending" } },
+  "Not interested": { reason: "lost", lost: true },
+  "Not now": { next: "wait", when: "days3" },
+  "Service purchased": { handoff: "purchase" },
+  "Customer satisfied": {},
+  "Renewal interested": { next: "task", action: "Follow up on the renewal", when: "tomorrow" },
+  "Renewal confirmed": { handoff: "renewal" },
+  "Payment received": { handoff: "payment" },
+  "Service concern": { note: true, next: "task", action: "Check the concern is resolved", when: "later", flags: { urgent: true } },
+  "Not renewing": { reason: "renewal" },
 };
-// Outcomes that end the opportunity instead of needing a next step
-export const CLOSING_OUTCOMES = new Set(["Not interested"]);
-// Outcomes handled by an existing flow (booking form, payment form) rather than here
-export const HANDOFF_OUTCOMES = new Set(["Consultation booked"]);
+export const NOT_RENEWING_REASONS = ["Care is no longer needed", "Price", "Family will manage", "Unhappy with the service", "Chose another provider", "Other"];
+
+const PROSPECT = ["Interested", "No answer", "Consultation booked", "Requested callback", "Payment promised", "Not interested", "Not now", "Service purchased"];
+const CUSTOMER = ["Customer satisfied", "Renewal interested", "Renewal confirmed", "Payment received", "Requested callback", "Service concern", "Not renewing", "No answer"];
+const OWES = ["Payment received", "Payment promised", "Requested callback", "Service concern", "No answer"];
+export const outcomesFor = (row) => (row.lead.stage !== "Won" ? PROSPECT : row.kind === "payment" ? OWES : CUSTOMER);
 
 /**
  * Applies a recorded outcome. Pure: returns the new task list, the lead
  * changes and the history events. Saving the same submission twice gives the
  * same result (the next task's id is chosen once by the caller).
  *
- * input: { followups, lead, row, outcome, note, next, payment, now, by, nextId, eventIds }
  *   next: { kind: "task", type, due, action } | { kind: "wait", reason, reviewAt } | null
- *   payment: { amount } when a payment was received on a known balance
+ *   channel: how the customer was reached; reason: why they said no
  */
-export function applyOutcome({ followups, lead, row, outcome, note = "", next = null, payment = null, now = new Date(), by = "You", nextId, eventIds = {} }) {
+export function applyOutcome({ followups, lead, row, outcome, note = "", reason = null, channel = "WhatsApp", next = null, now = new Date(), by = "You", nextId, eventIds = {} }) {
   const at = new Date(ms(now));
   const reached = CONTACT_OUTCOMES.has(outcome);
-  const channel = row?.type || "WhatsApp";
-  let out = followups;
-  if (row?.taskId) {
-    out = out.map((f) =>
-      f.id === row.taskId ? { ...f, status: "done", completedAt: at, completedBy: by, outcome, outcomeNote: note || null } : f,
-    );
-  }
-  const leadPatch = {
-    // Planning a step without talking to the customer is a record update, not contact
-    lastActivity: row ? { type: row.kind === "payment" ? "Payment follow-up" : row.kind === "review" ? "Review" : channel, at, by, none: false } : { ...(lead.lastActivity || {}), type: "Updated", at, by },
-    needsReply: row?.kind === "reply" && !reached ? lead.needsReply : false,
-  };
+  const rule = OUTCOMES[outcome] || {};
+  let out = followups.map((f) => (row.taskId && f.id === row.taskId && f.status === "open" ? { ...f, status: "done", completedAt: at, completedBy: by, outcome, outcomeReason: reason, outcomeNote: note || null } : f));
+  const leadPatch = { lastActivity: { type: channel, at, by, none: false }, needsReply: reached ? false : !!lead.needsReply };
   if (reached) leadPatch.lastContact = { at, how: channel };
-  if (payment && payment.amount > 0) {
-    const b = balanceOf(lead);
-    const paid = (b.paid || 0) + Number(payment.amount);
-    leadPatch.amountPaid = b.known ? Math.min(paid, b.total) : paid;
-    if (b.known) leadPatch.paymentStatus = leadPatch.amountPaid >= b.total ? "Paid" : "Partial";
+  if (row.kind === "review") leadPatch.waiting = null;
+  const events = [{
+    id: eventIds.done || `ev-${row.id}-${at.getTime()}`, type: "followup", done: true, kind: row.kind, ...(row.taskId ? { taskId: row.taskId } : {}), by, at, outcome, channel,
+    action: row.kind === "reply" ? "Customer reply" : row.action || row.reason || "", ...(reason || note ? { notes: [reason, note].filter(Boolean).join(" · ") } : {}),
+  }];
+  const to = rule.move?.[lead.stage];
+  if (to) {
+    leadPatch.stage = to;
+    events.unshift({ id: eventIds.stage || `ev-stage-${lead.id}-${at.getTime()}`, type: "stage", from: lead.stage, to, by, at: new Date(at.getTime() + 2) });
   }
-  const events = [];
-  if (row?.taskId || row?.kind) {
-    events.push({ id: eventIds.done || `ev-${row?.id}-${at.getTime()}`, type: "followup", done: true, by, at, outcome, action: row?.nextAction || row?.reason || "", channel, ...(note ? { notes: note } : {}), ...(payment?.amount ? { amount: Number(payment.amount) } : {}) });
-  }
+  let nextTaskId = null;
   if (next?.kind === "task") {
-    const task = { id: nextId, leadId: lead.id, type: next.type || "WhatsApp", action: next.action || "Follow-up", due: new Date(ms(next.due)), owner: lead.owner || by, status: "open", createdAt: at };
-    out = out.some((f) => f.id === nextId) ? out.map((f) => (f.id === nextId ? { ...f, ...task } : f)) : [...out, task];
-    Object.assign(leadPatch, { nextFollowUp: task.due, nextAction: task.action, waiting: null });
-    events.push({ id: eventIds.next || `ev-next-${nextId}`, type: "followup", by, at: new Date(at.getTime() + 1), when: task.due, action: task.action });
+    const step = { type: next.type || "WhatsApp", action: next.action || "Follow-up", due: new Date(ms(next.due)), callback: false, urgent: false, ...rule.flags };
+    // One open follow-up of each type per person: an existing one moves instead of getting a twin.
+    // Suggested renewals, check-ins and bookings are their own reasons, so they're left alone.
+    const same = out.find((f) => f.id === nextId) || out.find((f) => f.leadId === lead.id && f.status === "open" && f.type === step.type && !isBookingTask(f) && (step.type === "Payment" || !f.trigger));
+    nextTaskId = same ? same.id : nextId;
+    out = same
+      ? out.map((f) => (f.id === same.id ? { ...f, ...step, ...(ms(f.due) !== ms(step.due) ? { snoozes: [...(f.snoozes || []), { from: asDate(f.due), to: step.due, at, by }] } : {}) } : f))
+      : [...out, { id: nextId, leadId: lead.id, ...step, owner: lead.owner || by, status: "open", createdAt: at }];
+    if (row.taskId) out = out.map((f) => (f.id === row.taskId ? { ...f, nextTaskId } : f));
+    Object.assign(leadPatch, { nextFollowUp: step.due, nextAction: step.action, waiting: null });
+    events.push({ id: eventIds.next || `ev-next-${nextId}`, type: "followup", by, at: new Date(at.getTime() + 1), when: step.due, action: step.action });
   } else if (next?.kind === "wait") {
     const reviewAt = new Date(ms(next.reviewAt));
     Object.assign(leadPatch, { waiting: { reason: next.reason, reviewAt, setAt: at, by }, nextFollowUp: null });
     events.push({ id: eventIds.next || `ev-wait-${lead.id}-${at.getTime()}`, type: "edit", by, at: new Date(at.getTime() + 1), text: `Waiting: ${next.reason} · review ${fmtIstWhen(reviewAt, at)}` });
-  } else if (row?.kind === "review") {
-    leadPatch.waiting = null;
   }
-  return { followups: out, leadPatch, events };
+  return { followups: out, leadPatch, events, nextTaskId };
 }
 
-// Validation shared by the form and tests: an open opportunity must leave with a
-// scheduled next action or an explicit wait with a review time in the future.
-export function outcomeProblem({ outcome, next, payment, balance, now = new Date(), needsNext = true }) {
-  if (!outcome) return "Choose what happened.";
-  if (payment && balance?.known && Number(payment.amount) > balance.due) return "That's more than the balance due.";
-  if (CLOSING_OUTCOMES.has(outcome) || HANDOFF_OUTCOMES.has(outcome) || !needsNext) return null;
-  if (!next) return "Choose the next step.";
+// Validation shared by the form and tests: an outcome that leaves something to do must come
+// with a scheduled next action, or a wait with a review time, in the future.
+export function outcomeProblem({ outcome, next, reason, note, now = new Date() }) {
+  const rule = OUTCOMES[outcome];
+  if (!rule) return "Choose what happened.";
+  if (rule.handoff) return null;
+  if (rule.reason && !String(reason || "").trim()) return "Choose a reason.";
+  if (rule.note && !String(note || "").trim()) return "Say what the concern is.";
+  if (!next) return rule.next ? "Choose the next step." : null;
   const when = next.kind === "task" ? next.due : next.reviewAt;
   if (!when || !Number.isFinite(ms(when))) return "Pick a date and time.";
   if (ms(when) <= ms(now)) return "Pick a time in the future.";
@@ -489,17 +610,14 @@ export function snoozeTask(followups, taskId, until, now = new Date(), by = "You
   );
 }
 
-// Keyboard and screen-reader friendly label for a due time
+// When something is due, or how long the customer has been waiting
 export function dueText(row, now) {
-  if (!row.due) return row.kind === "newLead" && row.receivedAt ? `Received ${fmtIstWhen(row.receivedAt, now)}` : row.kind === "reply" ? "Waiting now" : "Not scheduled";
+  if (!row.due) return row.since ? `Waiting ${fmtSpan(ms(now) - ms(row.since))}` : "Not scheduled";
   if (row.overdueBy > 0) return `Overdue by ${fmtSpan(row.overdueBy)} · was ${fmtIstWhen(row.due, now)}`;
   return fmtIstWhen(row.due, now);
 }
 
-export function lastContactText(c, now) {
-  if (!c) return "No customer contact recorded";
-  return `Last customer contact: ${fmtIstDay(c.at, now)}${istDayDiff(c.at, now) === 0 ? `, ${fmtIstTime(c.at)}` : ""} · ${c.how}`;
-}
+export const lastContactText = (c, now) => (c ? `${fmtIstDay(c.at, now)}${istDayDiff(c.at, now) === 0 ? `, ${fmtIstTime(c.at)}` : ""} · ${c.how}` : "None recorded");
 
 /* ---------- Keeping tasks true to what happened ---------- */
 

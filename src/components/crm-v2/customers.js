@@ -240,6 +240,13 @@ export function stageText(l, now) {
   return { stage: "B", title: "Postpartum", detail: said ? `${said} at enquiry` : "Birth date not set" };
 }
 
+// One line for lists, leaving out what isn't known: "Pregnancy · Month 7", "Postpartum · Baby 12 days"
+export function careText(l, now) {
+  const s = stageText(l, now);
+  if (!s.stage) return "";
+  return /not set$/.test(s.detail) ? s.title : `${s.title} · ${s.detail.replace(/ · week.*/, "").replace("Baby: ", "Baby ")}`;
+}
+
 export function buildCustomers({ leads = [], data, followups = [], rules = DEFAULT_RULES, now = new Date() }) {
   const by = (rows) => {
     const m = new Map();
