@@ -14,7 +14,7 @@
   --cw-line-strong: 217 214 208; --cw-line-heavy: 201 198 192;
   --cw-surface-subtle: 250 250 248; --cw-surface-hover: 244 243 240; --cw-surface-active: 241 239 234;
   --cw-surface-sidebar: 247 246 243;
-  --cw-brand: 180 67 108; --cw-brand-strong: 138 46 82; --cw-brand-tint: 251 244 247; --cw-brand-line: 235 201 215;
+  --cw-brand: 110 96 212; --cw-brand-strong: 81 66 176; --cw-brand-tint: 246 244 254; --cw-brand-line: 216 210 248;
 }
 
 html, body { background: #fff; }

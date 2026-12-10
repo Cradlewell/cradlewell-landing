@@ -45,7 +45,7 @@ const ACTIVITY_TEMPLATES = {
    Design tokens
    ========================================================================== */
 
-const ACCENT = "#B4436C";
+const ACCENT = "#6E60D4";
 
 // Status tags get a 6px coloured dot; package names are plain grey text.
 // Packages the team actually sells (names used on real closures). Free text is still allowed in the Won dialog.
@@ -161,7 +161,7 @@ function GhostIcon({ title, onClick, active, children }) {
 const BTN_BASE = "inline-flex items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed";
 const BTN_SIZE = { sm: "h-7 px-2.5 text-small", md: "h-8 px-3 text-body", lg: "h-9 px-3.5 text-body" };
 const BTN_VARIANT = {
-  primary: "bg-ink text-white hover:bg-black",
+  primary: "bg-brand text-white hover:bg-brand-strong",
   secondary: "border border-line-control bg-white text-ink hover:border-line-strong hover:bg-surface-subtle",
   ghost: "text-ink-3 hover:bg-surface-hover hover:text-ink",
   danger: "bg-red-700 text-white hover:bg-red-800",
@@ -318,7 +318,7 @@ function Toast({ toast, onClose, raised }) {
       <div key={toast.id} className="cw-toast flex items-center gap-3 rounded-lg bg-ink text-white text-body-lg leading-5 pl-3.5 pr-2 py-2 shadow-lg">
         <span>{toast.message}</span>
         {toast.undo && (
-          <button onClick={toast.undo} className="rounded-md px-2 py-0.5 text-body-lg leading-5 font-medium text-[#F3B6CC] hover:bg-white/10">
+          <button onClick={toast.undo} className="rounded-md px-2 py-0.5 text-body-lg leading-5 font-medium text-[#C9C2FA] hover:bg-white/10">
             Undo
           </button>
         )}
@@ -1908,7 +1908,7 @@ function DeleteLeadModal({ lead, followups = [], consults = [], onCancel, onConf
         <SecondaryButton onClick={onCancel}>Cancel</SecondaryButton>
         <button
           onClick={onConfirm}
-          className="h-8 px-3 rounded-md text-body font-medium text-white bg-red-600 hover:bg-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+          className="h-8 px-3 rounded-md text-body font-medium text-white bg-brand hover:bg-brand-strong"
         >
           Delete lead
         </button>
@@ -2859,9 +2859,7 @@ function Composer({ lead, tab, setTab, focusKey, onWhatsApp, onNote, onCall, onF
             <button
               onClick={send}
               disabled={!text.trim() || slash}
-              className={`h-8 shrink-0 rounded-md px-3 text-small font-medium flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-35 ${
-                tab === "whatsapp" ? "bg-ink text-white hover:bg-black" : "bg-ink text-white hover:bg-black"
-              }`}
+              className={`h-8 shrink-0 rounded-md px-3 text-small font-medium flex items-center gap-1.5 transition-colors duration-150 disabled:opacity-35 bg-brand text-white hover:bg-brand-strong`}
             >
               {tab === "whatsapp" ? <><Send className="h-3.5 w-3.5" /> Send</> : <><StickyNote className="h-3.5 w-3.5" /> Add note</>}
             </button>
@@ -3891,7 +3889,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
               </div>
             </div>
             <div className="cw-rise hidden sm:flex shrink-0 items-center gap-2" style={{ animationDelay: "90ms" }}>
-              <button onClick={() => setTab("whatsapp")} title="WhatsApp (W)" aria-keyshortcuts="W" className="inline-flex flex-none justify-center h-8 rounded-md px-3 inline-flex items-center gap-1.5 text-small font-medium text-white bg-ink hover:bg-black"><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</button>
+              <button onClick={() => setTab("whatsapp")} title="WhatsApp (W)" aria-keyshortcuts="W" className="inline-flex flex-none justify-center h-8 rounded-md px-3 inline-flex items-center gap-1.5 text-small font-medium text-white bg-brand hover:bg-brand-strong"><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</button>
               <button onClick={(e) => setMenu(menu?.type === "more" ? null : { type: "more", anchor: e.currentTarget })} aria-label="More" className={`h-9 w-9 sm:h-8 sm:w-8 rounded-lg border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle ${menu?.type === "more" ? "bg-surface-hover" : ""}`}><MoreHorizontal className="h-4 w-4" /></button>
             </div>
           </div>
@@ -4035,7 +4033,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
       </div>
       {/* Phones: the main actions sit at the bottom, in thumb reach */}
       <div className="sm:hidden shrink-0 border-t border-line bg-white px-4 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom))] flex items-center gap-2">
-        <button onClick={() => setTab("whatsapp")} className="flex-1 h-11 rounded-md inline-flex items-center justify-center gap-1.5 text-body font-medium text-white bg-ink hover:bg-black"><WhatsAppIcon className="h-4 w-4" /> WhatsApp</button>
+        <button onClick={() => setTab("whatsapp")} className="flex-1 h-11 rounded-md inline-flex items-center justify-center gap-1.5 text-body font-medium text-white bg-brand hover:bg-brand-strong"><WhatsAppIcon className="h-4 w-4" /> WhatsApp</button>
         <button onClick={(e) => setMenu(menu?.type === "more" ? null : { type: "more", anchor: e.currentTarget })} aria-label="More" className="h-11 w-11 shrink-0 rounded-md border border-line-control flex items-center justify-center text-ink-3"><MoreHorizontal className="h-4 w-4" /></button>
       </div>
 
@@ -5943,7 +5941,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
           <PrimaryButton onClick={onTemplate} className="inline-flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" /> Send a template</PrimaryButton>
         </div>
       ) : (
-        <div className="relative rounded-xl border border-transparent bg-white focus-within:border-[#00a884] transition-colors duration-150">
+        <div className="relative rounded-xl border border-transparent bg-white focus-within:border-brand transition-colors duration-150">
           {slash && quick.length > 0 && (
             <div className="absolute left-2 bottom-full mb-2 w-96 max-w-[calc(100vw-3rem)] max-h-80 overflow-y-auto overscroll-contain rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
               <MenuHeading>Quick replies</MenuHeading>
@@ -5994,7 +5992,7 @@ function InboxComposer({ chat, lead, name, canSend, blockedReason, sending, erro
             <button onClick={onTemplate} title="Send an approved template" aria-label="Send an approved template" className="h-8 w-8 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink">
               <FileText className="h-4 w-4" />
             </button>
-            <button onClick={submit} disabled={(!text.trim() && !photo) || slash || sending} className="h-8 shrink-0 rounded-md px-3 text-small font-medium flex items-center gap-1.5 bg-[#00a884] text-white hover:bg-[#008f72] transition-colors duration-150 disabled:opacity-35">
+            <button onClick={submit} disabled={(!text.trim() && !photo) || slash || sending} className="h-8 shrink-0 rounded-md px-3 text-small font-medium flex items-center gap-1.5 bg-brand text-white hover:bg-brand-strong transition-colors duration-150 disabled:opacity-35">
               <Send className="h-3.5 w-3.5" /> {sending ? "Sending…" : "Send"}
             </button>
           </div>
@@ -6197,9 +6195,9 @@ ${text}` : "📷 Photo") : text, at: new Date() });
         )}
         <div className="px-2.5 pb-2 flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
           {INBOX_FILTERS.map((f) => (
-            <button key={f.id} onClick={() => { setFilter(f.id); setListLimit(60); }} className={`h-7 shrink-0 rounded-full px-2.5 text-small inline-flex items-center gap-1 transition-colors duration-150 ${filter === f.id ? "bg-[#d9fdd3] text-[#008069] font-medium" : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"}`}>
+            <button key={f.id} onClick={() => { setFilter(f.id); setListLimit(60); }} className={`h-7 shrink-0 rounded-full px-2.5 text-small inline-flex items-center gap-1 transition-colors duration-150 ${filter === f.id ? "bg-brand-tint text-brand-strong font-medium" : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"}`}>
               {f.label}
-              {f.id === "unread" && <span className={`tabular-nums ${filter === f.id ? "text-[#008069]/70" : "text-[#667781]"}`}>{counts[f.id]}</span>}
+              {f.id === "unread" && <span className={`tabular-nums ${filter === f.id ? "text-brand-strong/70" : "text-[#667781]"}`}>{counts[f.id]}</span>}
             </button>
           ))}
         </div>
@@ -7129,7 +7127,7 @@ function BookConsultModal({ leads, consults, now, initial = {}, onClose, onBook 
           {slots.length ? (
             <div className="grid grid-cols-5 gap-1.5 max-h-[132px] overflow-y-auto pr-1">
               {slots.map((s) => (
-                <button key={s.getTime()} type="button" onClick={() => setSlot(s.getTime())} className={`h-8 rounded-md border text-small tabular-nums transition-colors duration-150 ${slot === s.getTime() ? "border-ink bg-ink text-white" : "border-line-control text-ink-2 hover:border-line-heavy"}`}>
+                <button key={s.getTime()} type="button" onClick={() => setSlot(s.getTime())} className={`h-8 rounded-md border text-small tabular-nums transition-colors duration-150 ${slot === s.getTime() ? "border-brand bg-brand text-white" : "border-line-control text-ink-2 hover:border-line-heavy"}`}>
                   {fmtTime(s)}
                 </button>
               ))}
@@ -7212,7 +7210,7 @@ function ConsultOutcomeForm({ consult, lead, callNotes, onCancel, onSave }) {
       </div>
       <label className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 cursor-pointer">
         <span className="text-body">Payment link sent</span>
-        <button type="button" role="switch" aria-checked={sendLink} onClick={() => setSendLink((s) => !s)} disabled={outcome === "Paid on call" || outcome === "Not interested"} className={`relative h-5 w-9 rounded-full transition-colors duration-150 disabled:opacity-35 ${sendLink ? "bg-ink" : "bg-line-control"}`}>
+        <button type="button" role="switch" aria-checked={sendLink} onClick={() => setSendLink((s) => !s)} disabled={outcome === "Paid on call" || outcome === "Not interested"} className={`relative h-5 w-9 rounded-full transition-colors duration-150 disabled:opacity-35 ${sendLink ? "bg-brand" : "bg-line-control"}`}>
           <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform duration-150 ${sendLink ? "translate-x-4" : "translate-x-0"}`} />
         </button>
       </label>
@@ -7851,7 +7849,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
         {panel === "call" && (
           <div className="mt-4">
             <textarea autoFocus rows={9} value={call.notes} onChange={(e) => setCall((c) => ({ ...c, notes: e.target.value }))} placeholder="Notes while you talk: needs, objections, who decides, dates…" className="w-full resize-none rounded-lg border border-line-control px-3 py-2 text-body leading-relaxed outline-none placeholder:text-ink-placeholder focus:border-line-heavy" />
-            <PrimaryButton onClick={() => setPanel("outcome")} className="mt-3 w-full flex items-center justify-center gap-1.5 bg-red-600 hover:bg-red-700"><PhoneOff className="h-3.5 w-3.5" /> End call and log outcome</PrimaryButton>
+            <PrimaryButton onClick={() => setPanel("outcome")} className="mt-3 w-full flex items-center justify-center gap-1.5"><PhoneOff className="h-3.5 w-3.5" /> End call and log outcome</PrimaryButton>
           </div>
         )}
 
@@ -7906,7 +7904,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
             {sel.status === "scheduled" && (
               <div className="mt-5 flex items-center gap-1.5">
                 {st.key === "needs" ? (
-                  <PrimaryButton onClick={() => setPanel("outcome")} className="flex-1 flex items-center justify-center gap-1.5 bg-amber-600 hover:bg-amber-700"><Check className="h-3.5 w-3.5" /> Log outcome</PrimaryButton>
+                  <PrimaryButton onClick={() => setPanel("outcome")} className="flex-1 flex items-center justify-center gap-1.5"><Check className="h-3.5 w-3.5" /> Log outcome</PrimaryButton>
                 ) : (
                   <PrimaryButton onClick={() => { setCall({ startedAt: Date.now(), notes: "" }); setPanel("call"); }} className="flex-1 flex items-center justify-center gap-1.5"><Phone className="h-3.5 w-3.5" /> Start call</PrimaryButton>
                 )}
@@ -7960,7 +7958,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     return (
       <button
         onClick={(e) => { e.stopPropagation(); openConsult(c.id, "call"); }}
-        className={st.soon ? `${base} bg-ink text-white shadow-xs hover:bg-black` : secondary}
+        className={st.soon ? `${base} bg-brand text-white shadow-xs hover:bg-brand-strong` : secondary}
       >
         <Icon className="h-3.5 w-3.5" /> {c.mode === "Video" ? "Join" : "Call"}
       </button>
@@ -8116,7 +8114,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
           </div>
           <div className="flex justify-end gap-2 px-5 pb-5">
             <SecondaryButton onClick={() => setConfirmNoShow(false)}>Cancel</SecondaryButton>
-            <PrimaryButton onClick={markNoShow} className="bg-red-600 hover:bg-red-700">Mark no-show</PrimaryButton>
+            <PrimaryButton onClick={markNoShow}>Mark no-show</PrimaryButton>
           </div>
         </Modal>
       )}
@@ -8156,7 +8154,7 @@ function CancelConsultModal({ consult, lead, onClose, onConfirm }) {
       </div>
       <div className="flex justify-end gap-2 px-5 pb-5">
         <SecondaryButton onClick={onClose}>Keep consult</SecondaryButton>
-        <PrimaryButton onClick={() => onConfirm(reason, rebook)} className="bg-red-600 hover:bg-red-700">Cancel consult</PrimaryButton>
+        <PrimaryButton onClick={() => onConfirm(reason, rebook)}>Cancel consult</PrimaryButton>
       </div>
     </Modal>
   );
@@ -8244,7 +8242,7 @@ function PipeCard({ l, consults, now, fields, active, lifted }) {
         lifted
           ? "border-line-control shadow-[0_22px_48px_-14px_rgba(16,24,40,0.28),0_4px_10px_rgba(16,24,40,0.06)]"
           : active
-            ? "border-brand shadow-[0_0_0_1px_#B4436C]"
+            ? "border-brand shadow-[0_0_0_1px_#6E60D4]"
             : "border-line-control shadow-xs group-hover/card:border-line-strong group-hover/card:shadow-raise"
       } transition-[border-color,box-shadow] duration-150`}
     >
@@ -8281,7 +8279,7 @@ const ToolbarButton = ({ children, active, primary, ...p }) => (
   <button
     {...p}
     className={`h-8 rounded-md border px-3 inline-flex items-center gap-1.5 text-body transition-colors duration-150 ${
-      primary ? "border-transparent bg-ink font-medium text-white hover:bg-black" : active ? "border-line-heavy bg-surface-hover text-ink" : "border-line-control bg-white text-ink-2 hover:border-line-heavy hover:bg-surface-subtle"
+      primary ? "border-transparent bg-brand font-medium text-white hover:bg-brand-strong" : active ? "border-line-heavy bg-surface-hover text-ink" : "border-line-control bg-white text-ink-2 hover:border-line-heavy hover:bg-surface-subtle"
     }`}
   >
     {children}
@@ -9025,7 +9023,7 @@ function HBars({ data, valueKey = "value", fmt, onClick, height, highlight, trac
             isAnimationActive={false}
           >
             {data.map((d, i) => (
-              <Cell key={i} fill={isHi(d) ? "#B4436C" : CHART_BAR} />
+              <Cell key={i} fill={isHi(d) ? "#6E60D4" : CHART_BAR} />
             ))}
           </Bar>
           {avg != null && (
@@ -9347,7 +9345,7 @@ function ReportsPage({ onOpenLeads, followups }) {
             <div className="flex items-center gap-1.5 flex-wrap mb-5">
               <span className="text-small text-ink-4 mr-1">Slice by</span>
               {SEGMENT_DIMS.map((d) => (
-                <button key={d.id} onClick={() => setDim(d.id)} className={`h-7 rounded-full px-2.5 text-small transition-colors duration-150 ${dim === d.id ? "bg-ink text-white" : "border border-line-control text-ink-3 hover:text-ink"}`}>{d.label}</button>
+                <button key={d.id} onClick={() => setDim(d.id)} className={`h-7 rounded-full px-2.5 text-small transition-colors duration-150 ${dim === d.id ? "bg-brand text-white" : "border border-line-control text-ink-3 hover:text-ink"}`}>{d.label}</button>
               ))}
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-x-12 gap-y-8">
@@ -9575,7 +9573,7 @@ export function SToggle({ on, onChange, label }) {
         e.stopPropagation();
         onChange(!on);
       }}
-      className={`relative h-5 w-8 shrink-0 rounded-full transition-colors duration-150 ${on ? "bg-ink" : "bg-line-strong"}`}
+      className={`relative h-5 w-8 shrink-0 rounded-full transition-colors duration-150 ${on ? "bg-brand" : "bg-line-strong"}`}
     >
       <span className={`absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${on ? "translate-x-3" : "translate-x-0"}`} />
     </button>
@@ -9646,11 +9644,11 @@ function useReorder(onMove) {
       <GripVertical className="h-4 w-4" />
     </span>
   );
-  const rowCls = (i) => `${drag === i ? "opacity-40" : ""} ${over === i && drag !== i ? (drag < i ? "shadow-[inset_0_-2px_0_#B4436C]" : "shadow-[inset_0_2px_0_#B4436C]") : ""}`;
+  const rowCls = (i) => `${drag === i ? "opacity-40" : ""} ${over === i && drag !== i ? (drag < i ? "shadow-[inset_0_-2px_0_#6E60D4]" : "shadow-[inset_0_2px_0_#6E60D4]") : ""}`;
   return { rowProps, grip, rowCls };
 }
 
-const STAGE_COLORS = ["#A8A29E", "#14B8A6", "#3B82F6", "#0EA5E9", "#F59E0B", "#10B981", "#065F46", "#B4436C", "#EF4444"];
+const STAGE_COLORS = ["#A8A29E", "#14B8A6", "#3B82F6", "#0EA5E9", "#F59E0B", "#10B981", "#065F46", "#6E60D4", "#EF4444"];
 
 /* ---------- Pages ---------- */
 
@@ -11001,7 +10999,7 @@ function CRMApp({ initial }) {
           --cw-ink: 31 31 31; --cw-ink-2: 58 58 58; --cw-ink-3: 92 92 92; --cw-ink-4: 112 112 112; --cw-ink-placeholder: 138 134 128; --cw-ink-faint: 201 198 192;
           --cw-line-subtle: 243 242 239; --cw-line: 238 237 234; --cw-line-control: 230 228 223; --cw-line-strong: 217 214 208; --cw-line-heavy: 201 198 192;
           --cw-surface-subtle: 250 250 248; --cw-surface-hover: 244 243 240; --cw-surface-active: 241 239 234; --cw-surface-sidebar: 247 246 243;
-          --cw-brand: 180 67 108; --cw-brand-strong: 138 46 82; --cw-brand-tint: 251 244 247; --cw-brand-line: 235 201 215;
+          --cw-brand: 110 96 212; --cw-brand-strong: 81 66 176; --cw-brand-tint: 246 244 254; --cw-brand-line: 216 210 248;
         }
         :root { --duration-stagger: 40ms; --duration-micro: 80ms; --duration-quick: 150ms; --duration-fast: 250ms; --duration-medium: 350ms; --duration-slow: 400ms; --duration-very-slow: 500ms; --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1); --ease-in-out: ease-in-out; --ease-out: ease-out; --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1); --distance-micro: 4px; --distance-base: 8px; --scale-large: 0.96; --blur-small: 2px; --blur-medium: 3px; }
         @keyframes cwToastIn { from { opacity: 0; transform: translateY(var(--distance-base)); } to { opacity: 1; transform: translateY(0); } }

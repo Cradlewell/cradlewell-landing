@@ -71,9 +71,6 @@ export function useCustomerData() {
 
 /* ---------- Small pieces ---------- */
 
-// The website's brand purple, for this section only (the rest of the CRM keeps its own accent)
-const BRAND = { "--cw-brand": "95 71 255", "--cw-brand-strong": "74 53 224", "--cw-brand-tint": "246 244 255", "--cw-brand-line": "214 207 255" };
-
 function Progress({ pct, label }) {
   return (
     <span role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label} className="block h-1.5 overflow-hidden rounded-full bg-surface-active">
@@ -937,7 +934,7 @@ export default function PaidCustomers({ cx, customers, rules, leads, setLeads, f
   const pick = (fn) => () => { closeMenu(); fn(); };
 
   return (
-    <div ref={scroller} style={BRAND} className="h-[calc(100dvh-48px)] overflow-y-auto bg-white md:h-[100dvh]">
+    <div ref={scroller} className="h-[calc(100dvh-48px)] overflow-y-auto bg-white md:h-[100dvh]">
       {c && ready ? (
         <Profile
           key={c.id} c={c} tab={tab} setTab={setTab} dialog={setDlg} now={now} rules={rules} timelines={timelines} chats={chats} consults={consults} followups={followups} showToast={showToast} onWhatsApp={onWhatsApp}

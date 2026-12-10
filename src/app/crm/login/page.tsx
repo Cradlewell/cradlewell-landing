@@ -78,7 +78,7 @@ export default function CRMLoginPage() {
       <div className="cw-login" style={{ width: "100%", maxWidth: 360, animation: "cw-rise .4s cubic-bezier(0.22,1,0.36,1) both" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 24 }}>
           <div style={{
-            width: 24, height: 24, borderRadius: 6, background: "#B4436C", color: "#fff",
+            width: 24, height: 24, borderRadius: 6, background: "#6E60D4", color: "#fff",
             fontSize: 12, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center",
           }}>C</div>
           <span style={{ fontSize: 13, fontWeight: 600 }}>
@@ -172,15 +172,15 @@ export default function CRMLoginPage() {
               disabled={loading}
               style={{
                 width: "100%", height: 36,
-                background: "#1F1F1F", color: "#fff",
+                background: "#6E60D4", color: "#fff",
                 border: "none", borderRadius: 6,
                 fontSize: 13, fontWeight: 500, fontFamily: "inherit",
                 cursor: loading ? "not-allowed" : "pointer",
                 opacity: loading ? 0.5 : 1,
                 transition: "background-color .15s, opacity .15s",
               }}
-              onMouseEnter={(e) => { if (!loading) e.currentTarget.style.background = "#000"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = "#1F1F1F"; }}
+              onMouseEnter={(e) => { if (!loading) e.currentTarget.style.background = "#5142B0"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = "#6E60D4"; }}
             >
               {loading ? "Signing in…" : "Continue"}
             </button>
