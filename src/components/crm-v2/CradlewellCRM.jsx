@@ -10989,7 +10989,7 @@ function CRMApp({ initial }) {
       <style>{`
         /* Browser surfaces themed from the palette */
         ::selection { background: #F2D9E3; color: #1F1F1F; }
-        :focus-visible { outline: 2px solid #B4436C; outline-offset: 2px; }
+        :focus-visible { outline: 2px solid #8B7FE8; outline-offset: 2px; }
         input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offset: 0; }
         /* Phones: 16px fields so iOS Safari does not zoom in on focus */
         @media (max-width: 767px) { input:not([type="checkbox"]):not([type="radio"]), textarea, select { font-size: 16px; } }

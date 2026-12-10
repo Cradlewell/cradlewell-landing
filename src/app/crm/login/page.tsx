@@ -47,8 +47,8 @@ export default function CRMLoginPage() {
     transition: "border-color .15s, box-shadow .15s",
   };
   const focusOn = (e: React.FocusEvent<HTMLInputElement>) => {
-    e.target.style.borderColor = "#B4436C";
-    e.target.style.boxShadow = "0 0 0 3px rgba(180,67,108,.12)";
+    e.target.style.borderColor = "#8B7FE8";
+    e.target.style.boxShadow = "0 0 0 3px rgba(139,127,232,.18)";
   };
   const focusOff = (e: React.FocusEvent<HTMLInputElement>) => {
     e.target.style.borderColor = "rgb(230 228 223)";
