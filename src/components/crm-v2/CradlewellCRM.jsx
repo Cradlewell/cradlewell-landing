@@ -8,7 +8,7 @@ import {
   ArrowUp, ArrowDown, ExternalLink, AlertTriangle, CircleDot, Baby, Package, Megaphone, Building2, MapPin, Hash,
   EyeOff, Globe, Infinity as InfinityIcon, CalendarClock, UserRound, Zap, Weight, SunMoon, Timer, CircleX, CalendarCheck, CalendarPlus,
   HandHeart, Wallet, IdCard, CalendarRange, StickyNote, FileText, MoreHorizontal, Copy, ChevronLeft, Send, Paperclip, PhoneCall, Slash, ArrowRightLeft, Pencil, CheckCheck, PhoneMissed, Image as ImageIcon,
-  ArrowLeft, CircleCheck, Rows3, Video, PhoneOff, UserX, Sprout, List,
+  ArrowLeft, CircleCheck, Rows3, Video, UserX, Sprout, List,
   LogOut, Flag, ChevronUp, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
@@ -33,10 +33,10 @@ import {
 const ACTIVITY_TEMPLATES = {
   respond: ["Lead messaged on WhatsApp", "Package overview sent", "Brochure sent on WhatsApp"],
   new: ["Lead created", "Auto-welcome sent on WhatsApp", "Brochure sent on WhatsApp"],
-  overdue: ["Follow-up missed", "WhatsApp sent · no reply", "Discovery call · 6 min"],
-  due: ["Follow-up scheduled for today", "Call · 9 min", "Brochure sent on WhatsApp"],
+  overdue: ["Follow-up missed", "WhatsApp sent · no reply", "Lead created"],
+  due: ["Follow-up scheduled for today", "Package overview sent", "Brochure sent on WhatsApp"],
   payment: ["Payment link sent", "Consult completed", "Consult booked"],
-  schedule: ["Slot booked for today", "Call · 4 min", "Lead created"],
+  schedule: ["Slot booked for today", "Brochure sent on WhatsApp", "Lead created"],
 };
 
 // Stat deltas and the "My leads" filter options (mock)
@@ -374,9 +374,6 @@ function LeadDrawer({ lead, onClose, onToast }) {
               </div>
 
               <div className="flex gap-2">
-                <button onClick={() => openCall(l.phone)} className="flex-1 h-9 rounded-lg text-body-lg leading-5 font-medium text-white flex items-center justify-center gap-1.5" style={{ backgroundColor: ACCENT }}>
-                  <Phone className="h-4 w-4" /> Call
-                </button>
                 <button onClick={() => openWhatsApp(chatOf(l))} className="flex-1 h-9 rounded-lg text-body-lg leading-5 font-medium border border-line-control hover:bg-stone-50 flex items-center justify-center gap-1.5">
                   <MessageCircle className="h-4 w-4" /> WhatsApp
                 </button>
@@ -535,9 +532,9 @@ const QUEUE_TABS = [
 ];
 const KIND_FILTERS = { followups: { label: "Follow-ups only", test: (r) => !!r.taskId } };
 const QUEUE_PREVIEW = 4; // rows each list shows until "Show all" is clicked
-const KIND_ICON = { reply: MessageCircle, consultOutcome: CalendarCheck, newLead: UserPlus, payment: IndianRupee, booking: CalendarPlus, postConsult: CalendarCheck, contact: Phone, review: Clock, schedule: CalendarClock };
+const KIND_ICON = { reply: MessageCircle, consultOutcome: CalendarCheck, newLead: UserPlus, payment: IndianRupee, booking: CalendarPlus, postConsult: CalendarCheck, contact: WhatsAppIcon, review: Clock, schedule: CalendarClock };
 const WAIT_REASONS = ["Discussing with family", "Waiting for the baby's arrival", "Comparing options", "Will confirm after hospital discharge"];
-const ACTION_DEFAULT = { contact: "Call back", newLead: "Follow-up call", postConsult: "Follow up on the plan", reply: "Follow-up call", review: "Check in", booking: "Call to book a consultation", payment: "Payment follow-up", schedule: "Follow-up call" };
+const ACTION_DEFAULT = { contact: "Follow up on WhatsApp", newLead: "Follow up on WhatsApp", postConsult: "Follow up on the plan", reply: "Follow up on WhatsApp", review: "Check in", booking: "Book a consultation", payment: "Payment follow-up", schedule: "Follow up on WhatsApp" };
 const mdBtn = (v = "secondary") => `${btn(v, "sm")} h-8`;
 
 // Fields for picking a due time: shortcuts plus a custom IST date-time, with a plain-language preview
@@ -594,8 +591,8 @@ function ActionDialog({ mode, row, lead, now, onCancel, onSubmit, onHandoff }) {
   const [note, setNote] = useState("");
   const [amount, setAmount] = useState("");
   const [nextKind, setNextKind] = useState("task");
-  const [type, setType] = useState(row.type && FU_TYPES.includes(row.type) ? row.type : kind === "payment" ? "Payment" : "Call");
-  const [action, setAction] = useState(ACTION_DEFAULT[kind] || "Follow-up call");
+  const [type, setType] = useState(row.type && FU_TYPES.includes(row.type) ? row.type : kind === "payment" ? "Payment" : "WhatsApp");
+  const [action, setAction] = useState(ACTION_DEFAULT[kind] || "Follow up on WhatsApp");
   const [when, setWhen] = useState({ preset: "tomorrow", custom: "" });
   const [waitReason, setWaitReason] = useState(WAIT_REASONS[0]);
   const [review, setReview] = useState({ preset: "custom", custom: toIstInput(inDaysAt(now, 3)) });
@@ -808,7 +805,7 @@ function SummaryCard({ label, icon: Icon, onClick, ariaLabel, children }) {
 }
 
 function ActionRow({ row, now, selected, called, onSelect, onOpenLead, onWhatsApp, onRecord, onSnooze, onSchedule, onRecordConsult }) {
-  const Icon = KIND_ICON[row.kind] || Phone;
+  const Icon = KIND_ICON[row.kind] || Clock;
   const late = row.overdueBy > 0;
   const ref = useRef(null);
   useEffect(() => {
@@ -969,7 +966,7 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
       keys = [["leads", lead.id]];
     } else {
       // A new lead without a task: the snooze becomes its first-contact task
-      setFollowups((fs) => (fs.some((f) => f.id === ids.taskId) ? fs.map((f) => (f.id === ids.taskId ? { ...f, due: at } : f)) : [...fs, { id: ids.taskId, leadId: lead.id, type: "Call", action: NEXT_ACTION_BY_STAGE.New, due: at, owner: lead.owner || ME, status: "open", createdAt: now2 }]));
+      setFollowups((fs) => (fs.some((f) => f.id === ids.taskId) ? fs.map((f) => (f.id === ids.taskId ? { ...f, due: at } : f)) : [...fs, { id: ids.taskId, leadId: lead.id, type: "WhatsApp", action: NEXT_ACTION_BY_STAGE.New, due: at, owner: lead.owner || ME, status: "open", createdAt: now2 }]));
       setLeads((ls) => ls.map((l) => (l.id === lead.id ? { ...l, nextFollowUp: at } : l)));
       keys = [["followups", ids.taskId]];
     }
@@ -1949,7 +1946,7 @@ function LostOrDeferModal({ pending, count, onCancel, onConfirm }) {
               onChange={(e) => setDate(e.target.value)}
               className="w-full h-9 rounded-md border border-line-control px-3 text-body outline-none focus:border-line-heavy"
             />
-            <div className="mt-2 text-small leading-4 text-ink-4">A reconnect call is added for this date, and the lead&apos;s other open tasks are cleared.</div>
+            <div className="mt-2 text-small leading-4 text-ink-4">A reconnect follow-up is added for this date, and the lead&apos;s other open tasks are cleared.</div>
             <div className="text-small leading-4 text-ink-4 mt-4 mb-2">Note</div>
             <textarea
               value={note}
@@ -2377,12 +2374,9 @@ function LeadPanel({ lead, now, onClose, onSnooze, onToast, onOpenRecord }) {
               </div>
             </div>
 
-            <div className="mt-5 grid grid-cols-4 gap-1.5">
+            <div className="mt-5 grid grid-cols-3 gap-1.5">
               <SecondaryButton onClick={() => openWhatsApp(chatOf(l))} className="px-0 flex items-center justify-center gap-1.5 text-small">
                 <WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp
-              </SecondaryButton>
-              <SecondaryButton onClick={() => openCall(l.phone)} className="px-0 flex items-center justify-center gap-1.5 text-small">
-                <Phone className="h-3.5 w-3.5 shrink-0" /> Call
               </SecondaryButton>
               <SecondaryButton onClick={(e) => setSnoozeAnchor(snoozeAnchor ? null : e.currentTarget)} className="px-0 flex items-center justify-center gap-1.5 text-small">
                 <AlarmClock className="h-3.5 w-3.5 shrink-0" /> Snooze
@@ -2562,12 +2556,12 @@ function HeaderIconButton({ title, active, onClick, children }) {
 const PIPELINE = ["New", "Qualified", "Consult booked", "Consult done", "Payment pending", "Won"];
 
 const NEXT_ACTION_BY_STAGE = {
-  New: "First call to understand needs",
+  New: "First message to understand needs",
   Qualified: "Book a consult",
-  "Consult booked": "Consult call",
+  "Consult booked": "Consultation",
   "Consult done": "Share plan and payment link",
   "Payment pending": "Check on the payment link",
-  Won: "Onboarding call before care starts",
+  Won: "Onboarding message before care starts",
   Deferred: "Reconnect as promised",
   Lost: "",
 };
@@ -2734,10 +2728,9 @@ function EditDate({ value, onSave, withTime, display, emptyLabel }) {
 
 /* ---------- Composer ---------- */
 
-function Composer({ lead, tab, setTab, focusKey, onWhatsApp, onNote, onCall, onFollowUp, only, prefill, placeholder: customPlaceholder, onAttach }) {
+function Composer({ lead, tab, setTab, focusKey, onWhatsApp, onNote, onFollowUp, only, prefill, placeholder: customPlaceholder, onAttach }) {
   const [text, setText] = useState("");
   const [tplIdx, setTplIdx] = useState(0);
-  const [call, setCall] = useState({ duration: "", outcome: "Interested", notes: "" });
   const [fu, setFu] = useState(() => ({ when: toLocalInput(atTen(1)), action: lead.nextAction || NEXT_ACTION_BY_STAGE[lead.stage] || "" }));
   const ref = useRef(null);
 
@@ -2771,7 +2764,6 @@ function Composer({ lead, tab, setTab, focusKey, onWhatsApp, onNote, onCall, onF
   const tabs = [
     ["whatsapp", "WhatsApp"],
     ["note", "Note"],
-    ["call", "Log call"],
     ["followup", "Follow-up"],
   ];
 
@@ -2866,56 +2858,6 @@ function Composer({ lead, tab, setTab, focusKey, onWhatsApp, onNote, onCall, onF
           </div>
         )}
 
-        {tab === "call" && (
-          <div className="px-3 pb-3 pt-2 space-y-2.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <label className="flex items-center gap-1.5 text-small text-ink-4">
-                Duration
-                <input
-                  ref={ref}
-                  type="number"
-                  min="1"
-                  value={call.duration}
-                  onChange={(e) => setCall((c) => ({ ...c, duration: e.target.value }))}
-                  className="w-16 h-7 rounded-md border border-line-control px-2 text-body text-ink outline-none tabular-nums focus:border-line-heavy"
-                />
-                min
-              </label>
-              <span className="h-4 w-px bg-surface-active mx-1" />
-              {OUTCOMES.map((o) => (
-                <button
-                  key={o}
-                  onClick={() => setCall((c) => ({ ...c, outcome: o }))}
-                  className={`h-7 rounded-md border px-2 text-small inline-flex items-center gap-1.5 transition-colors duration-150 ${
-                    call.outcome === o ? "border-ink bg-surface-hover text-ink" : "border-line-control text-ink-3 hover:border-line-strong"
-                  }`}
-                >
-                  <span className={`h-1.5 w-1.5 rounded-full ${TAG_DOTS[o]}`} />
-                  {o}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-end gap-2">
-              <textarea
-                rows={2}
-                value={call.notes}
-                onChange={(e) => setCall((c) => ({ ...c, notes: e.target.value }))}
-                placeholder="What was discussed?"
-                className="flex-1 resize-none rounded-md border border-line px-2 py-1.5 text-body outline-none placeholder:text-ink-placeholder focus:border-line-heavy"
-              />
-              <PrimaryButton
-                disabled={!Number(call.duration)}
-                onClick={() => {
-                  onCall({ duration: Number(call.duration), outcome: call.outcome, notes: call.notes.trim() });
-                  setCall({ duration: "", outcome: "Interested", notes: "" });
-                }}
-              >
-                Log call
-              </PrimaryButton>
-            </div>
-          </div>
-        )}
-
         {tab === "followup" && (
           <div className="px-3 pb-3 pt-2 flex items-center gap-2 flex-wrap">
             <input
@@ -2928,7 +2870,7 @@ function Composer({ lead, tab, setTab, focusKey, onWhatsApp, onNote, onCall, onF
             <input
               value={fu.action}
               onChange={(e) => setFu((f) => ({ ...f, action: e.target.value }))}
-              placeholder="Next action, e.g. Call about payment"
+              placeholder="Next action, e.g. Ask about payment"
               className="flex-1 min-w-[200px] h-8 rounded-md border border-line-control px-2 text-body outline-none placeholder:text-ink-placeholder focus:border-line-heavy"
             />
             <PrimaryButton disabled={!fu.when || !fu.action.trim()} onClick={() => onFollowUp(new Date(fu.when), fu.action.trim())}>
@@ -2956,7 +2898,7 @@ function NextFollowUpModal({ lead, outcome, onSave, onCancel }) {
           <input autoFocus type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={`${inputCls} tabular-nums`} />
         </Field>
         <Field label="Action" required>
-          <input value={action} onChange={(e) => setAction(e.target.value)} placeholder="e.g. Call Arjun about the payment link" className={inputCls} />
+          <input value={action} onChange={(e) => setAction(e.target.value)} placeholder="e.g. Message Arjun about the payment link" className={inputCls} />
         </Field>
       </div>
       <div className="flex justify-end gap-2 px-5 pb-5">
@@ -3029,11 +2971,6 @@ function useRecordActions({ lead, timeline, onUpdate, onEvent, showToast, dismis
       onUpdate(lead.id, touch("WhatsApp"));
     },
     addNote: (text) => onEvent(lead.id, { id: uid(), type: "note", by: ME, at: new Date(), text }),
-    logCall: (c) => {
-      onEvent(lead.id, { id: uid(), type: "call", label: "Call", by: ME, at: new Date(), ...c });
-      onUpdate(lead.id, { ...touch("Call"), tag: c.outcome });
-      showToast(`Call logged · ${c.outcome}`);
-    },
     setFollowUp: (when, action) => {
       set({ nextFollowUp: when, nextAction: action, needsReply: false }, { id: uid(), type: "followup", by: ME, at: new Date(), when, action });
       showToast(`Follow-up set for ${fmtDay(when)}, ${fmtTime(when)}`);
@@ -3509,47 +3446,6 @@ function CareTimeline({ lead, now, compact }) {
   );
 }
 
-function CallsTab({ calls, now, onLog }) {
-  const [form, setForm] = useState(null);
-  return (
-    <div className="cw-fade-in max-w-[820px]">
-      <div className="flex items-center mb-3">
-        <span className="text-body text-ink-4">{calls.length ? `${calls.length} call${calls.length > 1 ? "s" : ""}` : "No calls yet"}</span>
-        {!form && <button onClick={() => setForm({ duration: "5", outcome: "Interested", notes: "" })} className="ml-auto h-8 rounded-md border border-line-control px-2.5 inline-flex items-center gap-1.5 text-small text-ink-2 hover:bg-surface-subtle"><Plus className="h-3.5 w-3.5" /> Log call</button>}
-      </div>
-      {form && (
-        <div className="mb-4 rounded-xl border border-line-control p-3.5 space-y-3">
-          <div className="grid grid-cols-[110px_1fr] gap-3">
-            <label className="text-small text-ink-4">Minutes<input type="number" min={0} value={form.duration} onChange={(e) => setForm({ ...form, duration: e.target.value })} className={`${editInput} mt-1`} /></label>
-            <label className="text-small text-ink-4">Outcome<select value={form.outcome} onChange={(e) => setForm({ ...form, outcome: e.target.value })} className={`${editInput} mt-1`}>{OUTCOMES.map((o) => <option key={o}>{o}</option>)}</select></label>
-          </div>
-          <textarea rows={3} autoFocus value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="What was discussed?" className="w-full resize-none rounded-md border border-line-control px-2.5 py-2 text-body outline-none focus:border-line-heavy" />
-          <div className="flex justify-end gap-2">
-            <SecondaryButton onClick={() => setForm(null)}>Cancel</SecondaryButton>
-            <PrimaryButton onClick={() => { onLog({ duration: +form.duration || 0, outcome: form.outcome, notes: form.notes.trim() }); setForm(null); }}>Log call</PrimaryButton>
-          </div>
-        </div>
-      )}
-      <ul className="divide-y divide-line-subtle border-t border-line-subtle">
-        {calls.map((c) => (
-          <li key={c.id} className="py-3 flex gap-3">
-            <span className="mt-px h-[22px] w-[22px] shrink-0 rounded-md bg-surface-hover text-ink-3 flex items-center justify-center">{c.label === "Consult" ? <CalendarCheck className="h-3 w-3" /> : <PhoneCall className="h-3 w-3" />}</span>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 text-body">
-                <span className="font-medium text-ink">{c.label === "Consult" ? "Consultation" : "Call"}</span>
-                <span className="text-ink-4 tabular-nums">{c.duration ? `${c.duration} min` : "No answer"}</span>
-                {c.outcome && <Tag label={c.outcome} className="text-small" />}
-                <span className="ml-auto text-small text-ink-4 tabular-nums">{fmtDay(c.at)}, {fmtTime(c.at)}</span>
-              </div>
-              {c.notes && <div className="mt-1 text-body leading-relaxed text-ink-2">{c.notes}</div>}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 function FollowUpsTab({ items, now, onAdd, onDone }) {
   const [form, setForm] = useState(null);
   const [doneMenu, setDoneMenu] = useState(null);
@@ -3575,7 +3471,7 @@ function FollowUpsTab({ items, now, onAdd, onDone }) {
     <div className="cw-fade-in max-w-[820px]">
       <div className="flex items-center mb-2">
         <span className="text-body text-ink-4">{open.length} open</span>
-        {!form && <button onClick={() => setForm({ type: "Call", when: toLocalInput(atTen(1)), action: "" })} className="ml-auto h-8 rounded-md border border-line-control px-2.5 inline-flex items-center gap-1.5 text-small text-ink-2 hover:bg-surface-subtle"><Plus className="h-3.5 w-3.5" /> New follow-up</button>}
+        {!form && <button onClick={() => setForm({ type: "WhatsApp", when: toLocalInput(atTen(1)), action: "" })} className="ml-auto h-8 rounded-md border border-line-control px-2.5 inline-flex items-center gap-1.5 text-small text-ink-2 hover:bg-surface-subtle"><Plus className="h-3.5 w-3.5" /> New follow-up</button>}
       </div>
       {form && (
         <div className="mb-4 rounded-xl border border-line-control p-3.5 space-y-3">
@@ -3634,7 +3530,6 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
   const sorted = [...timeline].sort((a, b) => b.at - a.at);
   const notes = sorted.filter((e) => e.type === "note");
   const files = sorted.filter((e) => e.type === "file");
-  const calls = sorted.filter((e) => e.type === "call");
   const bookedFor = consults.filter((c) => c.leadId === lead.id && c.status === "scheduled").sort((a, b) => a.start - b.start)[0];
   const activity = sorted.map((e) => (e.type === "stage" && e.to === "Consult booked" && bookedFor && !e.when ? { ...e, when: bookedFor.start } : e));
   const myFus = followups.filter((f) => f.leadId === lead.id && f.status !== "leaving");
@@ -3647,7 +3542,6 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
   const tabs = [
     ["overview", "Overview"],
     ["whatsapp", "WhatsApp", waCount],
-    ["calls", "Calls", calls.length],
     ["activity", "Activity", sorted.length],
     ["followups", "Follow-ups", openFus],
     ...(isCustomer ? [["services", SELL_EXPERTS ? "Services" : "Care plan", SELL_EXPERTS ? liveSessions(lead).length : null]] : []),
@@ -3727,7 +3621,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
   const nextAfter = (days) => {
     if (days == null) { onUpdate(lead.id, { nextFollowUp: null, needsReply: false }); showToast(`Marked as ${menu.outcome} · no follow-up`); closeMenu(); return; }
     const d = new Date(); d.setDate(d.getDate() + days); d.setHours(10, 0, 0, 0);
-    addFollowup({ type: "Call", due: d, action: NEXT_ACTION_BY_STAGE[lead.stage] || "Follow-up call" });
+    addFollowup({ type: "WhatsApp", due: d, action: NEXT_ACTION_BY_STAGE[lead.stage] || "Follow up on WhatsApp" });
     closeMenu();
   };
   // "Done" in the header completes the lead's earliest open task (it used to only tag the lead)
@@ -3946,7 +3840,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
                           <button onClick={(e) => setMenu({ type: "priority", anchor: e.currentTarget })} className="group mt-0.5 inline-flex items-center gap-1.5 text-body-lg font-medium text-ink"><span className={`h-1.5 w-1.5 rounded-full ${PRIORITY_DOT[priority]}`} />{priority}<ChevronDown className="h-3.5 w-3.5 text-ink-4 opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 transition-opacity" /></button>
                         </div>
                         <div><Lbl>Source</Lbl><Val>{lead.source}</Val></div>
-                        <div><Lbl auto="Updated automatically from the latest call, message or payment">Last interaction</Lbl><Val>{lastInteraction}</Val></div>
+                        <div><Lbl auto="Updated automatically from the latest message, consult or payment">Last interaction</Lbl><Val>{lastInteraction}</Val></div>
                         <div>
                           <Lbl>Outcome tag</Lbl>
                           <button onClick={(e) => setMenu({ type: "tag", anchor: e.currentTarget })} className="group mt-0.5 inline-flex items-center gap-1.5 text-body-lg font-medium text-ink">{lead.tag ? <><span className={`h-1.5 w-1.5 rounded-full ${TAG_DOTS[lead.tag] || "bg-line-heavy"}`} />{lead.tag}</> : <span className="font-normal text-ink-faint">—</span>}<ChevronDown className="h-3.5 w-3.5 text-ink-4 opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 transition-opacity" /></button>
@@ -3965,8 +3859,6 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
                 </div>
               </div>
             )}
-
-            {tab === "calls" && <CallsTab calls={calls} now={now} onLog={actions.logCall} />}
 
             {tab === "followups" && <FollowUpsTab items={myFus} now={now} onAdd={(f) => { addFollowup(f); showToast(`Follow-up set for ${fmtDay(f.due)}, ${fmtTime(f.due)}`); }} onDone={fuDone} />}
 
@@ -3993,7 +3885,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
                   <KeyNotes notes={keyNotes} onChange={setKeyNotes} />
                 </section>
                 <section>
-                  <h3 className="text-body font-medium text-ink mb-2">Call and visit notes</h3>
+                  <h3 className="text-body font-medium text-ink mb-2">Notes from conversations and visits</h3>
                   <div className="rounded-xl border border-line-control focus-within:border-line-heavy transition-colors">
                     <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="Write a note about this lead…" className="w-full resize-none rounded-xl px-3.5 py-3 text-body outline-none placeholder:text-ink-placeholder" />
                     <div className="flex justify-end px-2 pb-2">
@@ -4350,8 +4242,8 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
   const createLead = (f) => {
     const t = Date.now();
     const date = f.date ? startOfDay(new Date(`${f.date}T10:00:00`)) : null;
-    // A real first-call task, so the lead shows up in Follow-ups and My day (not just a date on the lead)
-    const firstCall = { id: uid(), leadId: `N${t}`, type: "Call", action: NEXT_ACTION_BY_STAGE.New, due: workHours(roundQuarter(new Date(t + 3600000))), owner: ME, status: "open", createdAt: new Date(t) };
+    // A real first-contact task, so the lead shows up in Follow-ups and My day (not just a date on the lead)
+    const firstTask = { id: uid(), leadId: `N${t}`, type: "WhatsApp", action: NEXT_ACTION_BY_STAGE.New, due: workHours(roundQuarter(new Date(t + 3600000))), owner: ME, status: "open", createdAt: new Date(t) };
     const nextNo = Math.max(0, ...leads.map((l) => l.customerNo || 0)) + 1;
     const lead = {
       id: `N${t}`,
@@ -4383,8 +4275,8 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
       lastActivity: { type: "Created", at: new Date(t), by: null, none: true },
       unread: 0,
       needsReply: false,
-      nextFollowUp: firstCall.due,
-      nextAction: firstCall.action,
+      nextFollowUp: firstTask.due,
+      nextAction: firstTask.action,
       lostReason: null,
       deferredUntil: null,
       deferNote: "",
@@ -4394,11 +4286,11 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
       paymentLinkOpened: false,
     };
     setLeads((prev) => [lead, ...prev]);
-    setFollowups?.((fs) => [...fs, firstCall]);
+    setFollowups?.((fs) => [...fs, firstTask]);
     setNewOpen(false);
     setPanelId(lead.id);
-    showToast(`${lead.name} added · first call due ${fmtTime(firstCall.due)}${dayDiff(firstCall.due, new Date(t)) ? `, ${fmtDay(firstCall.due)}` : ""}`, () => {
-      setFollowups?.((fs) => fs.filter((x) => x.id !== firstCall.id));
+    showToast(`${lead.name} added · first follow-up due ${fmtTime(firstTask.due)}${dayDiff(firstTask.due, new Date(t)) ? `, ${fmtDay(firstTask.due)}` : ""}`, () => {
+      setFollowups?.((fs) => fs.filter((x) => x.id !== firstTask.id));
       setLeads((prev) => prev.filter((l) => l.id !== lead.id));
       setPanelId(null);
       dismissToast();
@@ -4893,11 +4785,6 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
                           <span className="mt-0.5 block text-small text-ink-4 tabular-nums">{l.phone ? `${l.phone} · ` : ""}Created {fmtShortDateY(l.createdAt)}, {fmtTime(l.createdAt)}</span>
                         </span>
                       </button>
-                      {l.phone && (
-                        <a href={telHref(l.phone)} aria-label={`Call ${l.name}`} className="h-11 w-11 shrink-0 rounded-full border border-line-control flex items-center justify-center text-ink-2 active:bg-surface-hover">
-                          <Phone className="h-4 w-4" />
-                        </a>
-                      )}
                     </li>
                   );
                 })}
@@ -4983,9 +4870,6 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
                               <span className="flex justify-end gap-0.5 opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 transition-opacity duration-150" onClick={(e) => e.stopPropagation()}>
                                 <GhostIcon title="WhatsApp" onClick={() => openWhatsApp(chatOf(l))}>
                                   <WhatsAppIcon className="h-[15px] w-[15px]" />
-                                </GhostIcon>
-                                <GhostIcon title="Call" onClick={() => openCall(l.phone)}>
-                                  <Phone className="h-[14px] w-[14px]" strokeWidth={1.75} />
                                 </GhostIcon>
                               </span>
                             </td>
@@ -6152,18 +6036,18 @@ ${text}` : "📷 Photo") : text, at: new Date() });
   const createLead = () => {
     const t = Date.now();
     const nextNo = Math.max(0, ...leads.map((l) => l.customerNo || 0)) + 1;
-    const firstCall = { id: uid(), leadId: `N${t}`, type: "Call", action: NEXT_ACTION_BY_STAGE.New, due: workHours(roundQuarter(new Date(t + 3600000))), owner: ME, status: "open", createdAt: new Date(t) };
+    const firstTask = { id: uid(), leadId: `N${t}`, type: "WhatsApp", action: NEXT_ACTION_BY_STAGE.New, due: workHours(roundQuarter(new Date(t + 3600000))), owner: ME, status: "open", createdAt: new Date(t) };
     const lastIn = chat.lastInboundAt || lastMessage(chat)?.at || new Date(t);
     const nl = {
       id: `N${t}`, customerNo: nextNo, customerId: customerId(nextNo), name: "WhatsApp contact", ...(isWaUser(chat.phone) ? { phone: "", waUserId: chat.phone } : { phone: chat.phone }), priority: null, createdAt: new Date(t),
       stage: "New", careKind: "P", dueDate: null, babyDob: null, babies: 1, birthWeights: [], currentWeights: [], services: [], shiftType: null, shiftHours: null,
       careStart: null, careEnd: null, package: null, hospital: null, zone: null, address: "", source: "WhatsApp", score: 50, tag: null,
       lastActivity: { type: "WhatsApp", at: lastIn, by: null, none: false, inbound: true, uncontacted: true }, unread: 0, needsReply: needsHumanReply(chat),
-      nextFollowUp: firstCall.due, nextAction: firstCall.action, lostReason: null, deferredUntil: null, deferNote: "", paymentStatus: "Not sent", amountPaid: 0,
+      nextFollowUp: firstTask.due, nextAction: firstTask.action, lostReason: null, deferredUntil: null, deferNote: "", paymentStatus: "Not sent", amountPaid: 0,
       bookingStatus: "Not booked", paymentLinkOpened: false, inboxReadAt: new Date(t),
     };
     setLeads((prev) => [nl, ...prev]);
-    setFollowups?.((fs) => [...fs, firstCall]);
+    setFollowups?.((fs) => [...fs, firstTask]);
     showToast(`Added as a lead (${nl.customerId}). Open the record to add their name and details.`);
   };
 
@@ -6339,8 +6223,9 @@ ${text}` : "📷 Photo") : text, at: new Date() });
    FOLLOW-UPS — mock data
    ========================================================================== */
 
-const FU_TYPES = ["Call", "WhatsApp", "Payment", "Consult"];
+const FU_TYPES = ["WhatsApp", "Payment", "Consult"];
 const FU_TYPE_COLOR = {
+  // Only finished follow-ups still have this type (see dbFollowupToUi)
   Call: { block: "bg-blue-50 border-blue-400 text-blue-900", dot: "bg-blue-500" },
   WhatsApp: { block: "bg-emerald-50 border-emerald-500 text-emerald-900", dot: "bg-emerald-500" },
   Payment: { block: "bg-amber-50 border-amber-500 text-amber-900", dot: "bg-amber-500" },
@@ -6394,12 +6279,12 @@ const fuDueLabel = (f, now, group) => {
   return { text: `${f.due.toLocaleDateString("en-GB", { weekday: "short" })} ${f.due.getDate()} · ${fmtTime(f.due)}`, late: false };
 };
 
-const primaryForType = (t) => ({ Call: "Call", WhatsApp: "WhatsApp", Payment: "Send link", Consult: "Reschedule" }[t]);
+const primaryForType = (t) => ({ Payment: "Send link", Consult: "Reschedule" }[t] || "WhatsApp");
 
 /* ---------- Modals ---------- */
 
 function NextFollowUpTypedModal({ outcome, leadName, defaultType, onSave, onCancel }) {
-  const [type, setType] = useState(defaultType || "Call");
+  const [type, setType] = useState(defaultType || "WhatsApp");
   const [when, setWhen] = useState(() => toLocalInput(atTen(outcome === "Deferred" ? 7 : 2)));
   const [action, setAction] = useState("");
   return (
@@ -6422,7 +6307,7 @@ function NextFollowUpTypedModal({ outcome, leadName, defaultType, onSave, onCanc
           <input autoFocus type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={`${inputCls} tabular-nums`} />
         </Field>
         <Field label="Action">
-          <input value={action} onChange={(e) => setAction(e.target.value)} placeholder="e.g. Call about the payment link" className={inputCls} />
+          <input value={action} onChange={(e) => setAction(e.target.value)} placeholder="e.g. Ask about the payment link" className={inputCls} />
         </Field>
       </div>
       <div className="flex justify-end gap-2 px-5 pb-5">
@@ -6437,7 +6322,7 @@ function NextFollowUpTypedModal({ outcome, leadName, defaultType, onSave, onCanc
 
 function NewFollowUpModal({ leads, onClose, onCreate }) {
   const [leadName, setLeadName] = useState("");
-  const [type, setType] = useState("Call");
+  const [type, setType] = useState("WhatsApp");
   const [when, setWhen] = useState(() => toLocalInput(atTen(1)));
   const [note, setNote] = useState("");
   const lead = leads.find((l) => l.name === leadName);
@@ -6728,9 +6613,8 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
 
   const primaryAction = (f, e) => {
     const fl = leadById(f.leadId);
-    if (f.type === "Call") openCall(fl?.phone);
-    else if (f.type === "WhatsApp" || f.type === "Payment") openWhatsApp(chatOf(fl));
-    else openMenu("reschedule", e, { id: f.id });
+    if (f.type === "Consult") openMenu("reschedule", e, { id: f.id });
+    else openWhatsApp(chatOf(fl));
   };
 
   const toggle = (id) =>
@@ -6769,7 +6653,7 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
 
             <div className={`absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 rounded-lg pl-6 pr-1 py-1 bg-gradient-to-r from-transparent via-surface-subtle to-surface-subtle transition-opacity duration-150 ${menuOpen ? "opacity-100" : "opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-within:opacity-100"}`}>
               <SmallButton onClick={(e) => primaryAction(f, e)}>
-                {f.type === "WhatsApp" ? <WhatsAppIcon className="h-3.5 w-3.5" /> : f.type === "Payment" ? <IndianRupee className="h-3.5 w-3.5" /> : f.type === "Call" ? <Phone className="h-3.5 w-3.5" /> : <CalendarClock className="h-3.5 w-3.5" />}
+                {f.type === "Payment" ? <IndianRupee className="h-3.5 w-3.5" /> : f.type === "Consult" ? <CalendarClock className="h-3.5 w-3.5" /> : <WhatsAppIcon className="h-3.5 w-3.5" />}
                 {primaryForType(f.type)}
               </SmallButton>
               <SmallButton onClick={(e) => openMenu("snooze", e, { id: f.id })}>
@@ -7245,8 +7129,8 @@ const CC_START = 8; // 8 AM
 const CC_END = 22; // 10 PM
 const CC_HOUR = 112; // px per hour
 const MODE_STYLE = {
-  Video: { block: "bg-[#EFF6FE] border-[#C9DEF7]", active: "border-[#3B82F6] shadow-[0_0_0_1px_#3B82F6]", time: "text-[#2F6FD6]", dot: "bg-[#3B82F6]", label: "Video call" },
-  Phone: { block: "bg-[#F6F1FB] border-[#DCCDEB]", active: "border-[#8B5CC7] shadow-[0_0_0_1px_#8B5CC7]", time: "text-[#7B3FB8]", dot: "bg-[#8B5CC7]", label: "Phone call" },
+  Video: { block: "bg-[#EFF6FE] border-[#C9DEF7]", active: "border-[#3B82F6] shadow-[0_0_0_1px_#3B82F6]", time: "text-[#2F6FD6]", dot: "bg-[#3B82F6]", label: "Video" },
+  Phone: { block: "bg-[#F6F1FB] border-[#DCCDEB]", active: "border-[#8B5CC7] shadow-[0_0_0_1px_#8B5CC7]", time: "text-[#7B3FB8]", dot: "bg-[#8B5CC7]", label: "Phone" },
 };
 const modeStyle = (m) => MODE_STYLE[m] || MODE_STYLE.Video;
 const fmtT2 = (d) => d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true });
@@ -7325,7 +7209,7 @@ function ConsultPopover({ c, lead, st, anchor, onClose, onDetails, onJoin }) {
       <div className="mt-4 flex gap-2">
         {(st.key === "next" || st.key === "live" || st.key === "upcoming") && (
           <button onClick={onJoin} className={`flex-1 ${btn("primary", "lg")}`}>
-            {c.mode === "Video" ? <Video className="h-3.5 w-3.5" /> : <Phone className="h-3.5 w-3.5" />} {c.mode === "Video" ? "Join" : "Call"}
+            {c.mode === "Video" ? <Video className="h-3.5 w-3.5" /> : <Phone className="h-3.5 w-3.5" />} {c.mode === "Video" ? "Join" : "Start"}
           </button>
         )}
         <button onClick={onDetails} className="h-9 flex-1 rounded-lg border border-line-control text-body text-ink inline-flex items-center justify-center gap-1.5 hover:bg-surface-subtle">
@@ -7417,8 +7301,8 @@ function ConsultCalendar({ consults, leads, now, nextId, onMove, onSelect, onJoi
         {/* Calendar header */}
         <div className="h-12 shrink-0 px-4 flex items-center gap-3 border-b border-line-control">
           <span className="text-body-lg font-semibold text-ink">{anchorDate.toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</span>
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-small text-[#2F6FD6]"><span className="h-2 w-2 rounded-full bg-[#3B82F6]" />Video call</span>
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-small text-[#7B3FB8]"><span className="h-2 w-2 rounded-full bg-[#8B5CC7]" />Phone call</span>
+          <span className="hidden sm:inline-flex items-center gap-1.5 text-small text-[#2F6FD6]"><span className="h-2 w-2 rounded-full bg-[#3B82F6]" />Video</span>
+          <span className="hidden sm:inline-flex items-center gap-1.5 text-small text-[#7B3FB8]"><span className="h-2 w-2 rounded-full bg-[#8B5CC7]" />Phone</span>
           <div className="ml-auto flex items-center gap-2">
             <div className="h-8 flex items-center rounded-md border border-line-control overflow-hidden">
               {[["day", "Day"], ["week", "Week"], ["month", "Month"]].map(([k, l], i) => (
@@ -7708,7 +7592,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     const evs = [{ id: uid(), type: "followup", by: ME, at: new Date(), when: b.start, action: `Consult booked · ${b.mode}` }];
     if (["New", "Qualified"].includes(l.stage)) evs.unshift({ id: uid(), type: "stage", from: l.stage, to: "Consult booked", by: ME, at: new Date() });
     logEvents(l.id, evs);
-    updateLead(l.id, { ...(["New", "Qualified"].includes(l.stage) ? { stage: "Consult booked" } : {}), nextFollowUp: b.start, nextAction: "Consult call" });
+    updateLead(l.id, { ...(["New", "Qualified"].includes(l.stage) ? { stage: "Consult booked" } : {}), nextFollowUp: b.start, nextAction: "Consultation" });
     setBookOpen(null);
     setSelectedId(nc.id);
     showToast(`Consult booked for ${l.name} · ${fmtDay(b.start)}, ${fmtTime(b.start)}`, () => {
@@ -7723,7 +7607,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     const snapshot = consults;
     patchConsult(id, { start, rescheduledFrom: c.rescheduledFrom || c.start });
     logEvents(c.leadId, [{ id: uid(), type: "followup", by: ME, at: new Date(), when: start, action: `Consult rescheduled from ${fmtDay(c.start)}, ${fmtTime(c.start)}` }]);
-    updateLead(c.leadId, { nextFollowUp: start, nextAction: "Consult call" });
+    updateLead(c.leadId, { nextFollowUp: start, nextAction: "Consultation" });
     showToast(`Rescheduled to ${fmtDay(start)}, ${fmtTime(start)}`, () => {
       setConsults(snapshot);
       dismissToast();
@@ -7747,10 +7631,10 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     const stageEvs = releaseBooking(c, l, at);
     logEvents(l.id, [...stageEvs, { id: uid(), type: "edit", by: ME, at, text: `Consult marked no-show · ${fmtTime(c.start)}` }]);
     const due = workHours(roundQuarter(new Date(Date.now() + 4 * 3600000)));
-    setFollowups((fs) => [...fs, { id: uid(), leadId: l.id, type: "Call", action: "Call to rebook consult", due, owner: ME, status: "open", auto: "Consult no-show", createdAt: at }]);
-    updateLead(l.id, { ...(stageEvs.length ? { stage: "Qualified" } : {}), nextFollowUp: due, nextAction: "Call to rebook consult", tag: "Not responding" });
+    setFollowups((fs) => [...fs, { id: uid(), leadId: l.id, type: "WhatsApp", action: "Rebook consult", due, owner: ME, status: "open", auto: "Consult no-show", createdAt: at }]);
+    updateLead(l.id, { ...(stageEvs.length ? { stage: "Qualified" } : {}), nextFollowUp: due, nextAction: "Rebook consult", tag: "Not responding" });
     setConfirmNoShow(false);
-    showToast(`Marked no-show · rebook call set for ${dayDiff(due, now) === 0 ? "today" : "tomorrow"}, ${fmtTime(due)}`);
+    showToast(`Marked no-show · rebook follow-up set for ${dayDiff(due, now) === 0 ? "today" : "tomorrow"}, ${fmtTime(due)}`);
   };
 
   const cancelConsult = (reason, rebook) => {
@@ -7764,10 +7648,10 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     logEvents(l.id, [...stageEvs, { id: uid(), type: "edit", by: ME, at, text: `Consult on ${fmtDay(c.start)}, ${fmtTime(c.start)} cancelled · ${reason}` }]);
     const due = rebook ? workHours(roundQuarter(new Date(Date.now() + DAY))) : null;
     const fuId = rebook ? uid() : null;
-    if (rebook) setFollowups((fs) => [...fs, { id: fuId, leadId: l.id, type: "Call", action: "Call to rebook consult", due, owner: ME, status: "open", auto: "Consult cancelled", createdAt: at }]);
-    updateLead(l.id, { ...(stageEvs.length ? { stage: "Qualified" } : {}), nextFollowUp: due, nextAction: rebook ? "Call to rebook consult" : null });
+    if (rebook) setFollowups((fs) => [...fs, { id: fuId, leadId: l.id, type: "WhatsApp", action: "Rebook consult", due, owner: ME, status: "open", auto: "Consult cancelled", createdAt: at }]);
+    updateLead(l.id, { ...(stageEvs.length ? { stage: "Qualified" } : {}), nextFollowUp: due, nextAction: rebook ? "Rebook consult" : null });
     setConfirmCancel(false);
-    showToast(`Consult cancelled${rebook ? " · rebook call set for tomorrow" : ""}`, () => {
+    showToast(`Consult cancelled${rebook ? " · rebook follow-up set for tomorrow" : ""}`, () => {
       setConsults(snapshot.consults);
       updateLead(l.id, { stage: snapshot.lead.stage, nextFollowUp: snapshot.lead.nextFollowUp, nextAction: snapshot.lead.nextAction });
       if (fuId) setFollowups((fs) => fs.filter((f) => f.id !== fuId));
@@ -7806,7 +7690,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     if (o.next) {
       patch = { ...patch, nextFollowUp: o.next, nextAction: o.sendLink ? "Check on the payment link" : "Follow up after consult" };
       evs.unshift({ id: uid(), type: "followup", by: ME, at: new Date(at.getTime() + 3000), when: o.next, action: patch.nextAction });
-      setFollowups((fs) => [...fs, { id: uid(), leadId: l.id, type: o.sendLink ? "Payment" : "Call", action: patch.nextAction, due: o.next, owner: ME, status: "open", createdAt: at }]);
+      setFollowups((fs) => [...fs, { id: uid(), leadId: l.id, type: o.sendLink ? "Payment" : "WhatsApp", action: patch.nextAction, due: o.next, owner: ME, status: "open", createdAt: at }]);
     }
     updateLead(l.id, patch);
     logEvents(l.id, evs);
@@ -7835,7 +7719,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
       <div className="p-4">
         <div className="flex items-center gap-1.5 text-caption text-ink-4">
           {panel === "call" ? (
-            <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> In call · <span className="tabular-nums">{String(Math.floor(elapsed / 60)).padStart(2, "0")}:{String(elapsed % 60).padStart(2, "0")}</span></span>
+            <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> In consult · <span className="tabular-nums">{String(Math.floor(elapsed / 60)).padStart(2, "0")}:{String(elapsed % 60).padStart(2, "0")}</span></span>
           ) : panel === "outcome" ? (
             <span className="font-medium text-ink">Log outcome · {fmtTime(sel.start)}</span>
           ) : (
@@ -7849,7 +7733,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
         {panel === "call" && (
           <div className="mt-4">
             <textarea autoFocus rows={9} value={call.notes} onChange={(e) => setCall((c) => ({ ...c, notes: e.target.value }))} placeholder="Notes while you talk: needs, objections, who decides, dates…" className="w-full resize-none rounded-lg border border-line-control px-3 py-2 text-body leading-relaxed outline-none placeholder:text-ink-placeholder focus:border-line-heavy" />
-            <PrimaryButton onClick={() => setPanel("outcome")} className="mt-3 w-full flex items-center justify-center gap-1.5"><PhoneOff className="h-3.5 w-3.5" /> End call and log outcome</PrimaryButton>
+            <PrimaryButton onClick={() => setPanel("outcome")} className="mt-3 w-full flex items-center justify-center gap-1.5"><Check className="h-3.5 w-3.5" /> End and log outcome</PrimaryButton>
           </div>
         )}
 
@@ -7875,7 +7759,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
               section(
                 "No-show",
                 <div className="text-body text-ink-3">
-                  A call to rebook is in Follow-ups.
+                  A follow-up to rebook is in Follow-ups.
                   {chatOf(l) && (
                     <button
                       onClick={() => openWhatsApp(chatOf(l), `Hi ${firstName(l)}, we missed you for the consult today. No worries at all — would you like to pick a new time? Reply with a day that suits you.`)}
@@ -7906,7 +7790,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
                 {st.key === "needs" ? (
                   <PrimaryButton onClick={() => setPanel("outcome")} className="flex-1 flex items-center justify-center gap-1.5"><Check className="h-3.5 w-3.5" /> Log outcome</PrimaryButton>
                 ) : (
-                  <PrimaryButton onClick={() => { setCall({ startedAt: Date.now(), notes: "" }); setPanel("call"); }} className="flex-1 flex items-center justify-center gap-1.5"><Phone className="h-3.5 w-3.5" /> Start call</PrimaryButton>
+                  <PrimaryButton onClick={() => { setCall({ startedAt: Date.now(), notes: "" }); setPanel("call"); }} className="flex-1 flex items-center justify-center gap-1.5"><CalendarCheck className="h-3.5 w-3.5" /> Start consult</PrimaryButton>
                 )}
                 <button onClick={(e) => setResAnchor(resAnchor ? null : e.currentTarget)} title="Reschedule" aria-label="Reschedule" className="h-8 w-8 rounded-md border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle hover:text-ink"><CalendarClock className="h-4 w-4" /></button>
                 <button
@@ -7960,7 +7844,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
         onClick={(e) => { e.stopPropagation(); openConsult(c.id, "call"); }}
         className={st.soon ? `${base} bg-brand text-white shadow-xs hover:bg-brand-strong` : secondary}
       >
-        <Icon className="h-3.5 w-3.5" /> {c.mode === "Video" ? "Join" : "Call"}
+        <Icon className="h-3.5 w-3.5" /> {c.mode === "Video" ? "Join" : "Start"}
       </button>
     );
   };
@@ -7971,7 +7855,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
             <h1 className="text-h1 font-medium tracking-[-0.01em]">Consultations</h1>
-            <p className="mt-1 text-body text-ink-4">Join, then record the outcome. Ending a call never marks a sale as won.</p>
+            <p className="mt-1 text-body text-ink-4">Join, then record the outcome. Ending a consult never marks a sale as won.</p>
           </div>
           <div className="flex items-center gap-2">
             <div className="h-8 flex items-center rounded-md border border-line-control bg-surface-subtle p-0.5">
@@ -8110,7 +7994,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
       {confirmNoShow && sel && (
         <Modal title="Mark as no-show?" onClose={() => setConfirmNoShow(false)} width={400}>
           <div className="p-5 text-body leading-relaxed text-ink-2">
-            {selLead?.name} didn&apos;t join the {fmtTime(sel.start)} consult. A call to rebook is added to your follow-ups in about 4 hours{selLead?.stage === "Consult booked" ? ", and the lead moves back to Qualified" : ""}. You can send them a WhatsApp from the consult afterwards.
+            {selLead?.name} didn&apos;t join the {fmtTime(sel.start)} consult. A follow-up to rebook is added in about 4 hours{selLead?.stage === "Consult booked" ? ", and the lead moves back to Qualified" : ""}. You can send them a WhatsApp from the consult afterwards.
           </div>
           <div className="flex justify-end gap-2 px-5 pb-5">
             <SecondaryButton onClick={() => setConfirmNoShow(false)}>Cancel</SecondaryButton>
@@ -8149,7 +8033,7 @@ function CancelConsultModal({ consult, lead, onClose, onConfirm }) {
         </div>
         <label className="mt-3 flex items-center gap-2.5 text-body cursor-pointer">
           <input type="checkbox" checked={rebook} onChange={(e) => setRebook(e.target.checked)} className="accent-ink" />
-          Add a call to rebook tomorrow
+          Add a follow-up to rebook tomorrow
         </label>
       </div>
       <div className="flex justify-end gap-2 px-5 pb-5">
@@ -8225,7 +8109,7 @@ function pipeStatus(l, consults, now) {
   if (l.needsReply) return { text: "Unread WhatsApp · reply now", tone: "text-red-700" };
   if (consult) return { text: `Consult ${dayDiff(consult.start, now) === 0 ? "today" : dayDiff(consult.start, now) === 1 ? "tomorrow" : fmtDay(consult.start)}, ${fmtTime(consult.start)}`, tone: "text-ink-3" };
   if (l.paymentStatus === "Link sent") return { text: `Payment link ${l.paymentLinkOpened ? "opened, not paid" : "sent, not opened"}`, tone: "text-ink-3" };
-  if (l.nextFollowUp && dayDiff(l.nextFollowUp, now) < 0) return { text: `Follow-up ${-dayDiff(l.nextFollowUp, now)}d late · ${l.nextAction || NEXT_ACTION_BY_STAGE[l.stage] || "call"}`, tone: "text-red-700" };
+  if (l.nextFollowUp && dayDiff(l.nextFollowUp, now) < 0) return { text: `Follow-up ${-dayDiff(l.nextFollowUp, now)}d late · ${l.nextAction || NEXT_ACTION_BY_STAGE[l.stage] || "follow up"}`, tone: "text-red-700" };
   return { text: l.nextAction || NEXT_ACTION_BY_STAGE[l.stage] || "Follow up", tone: "text-ink-3" };
 }
 
@@ -10457,15 +10341,10 @@ export default function CradlewellCRM() {
   );
 }
 
-const telHref = (phone) => `tel:${String(phone || "").replace(/[^\d+]/g, "")}`;
 const waHref = (phone, text) => {
   let d = String(phone || "").replace(/\D/g, "");
   if (d.length === 10) d = `91${d}`;
   return `https://wa.me/${d}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
-};
-export const openCall = (phone) => {
-  if (phone) window.location.href = telHref(phone);
-  else window.alert("This customer hasn't shared a phone number. Ask for it on WhatsApp, then add it to their details.");
 };
 // How to reach a lead on WhatsApp, and what to show as their number. Someone with a username may hide it.
 export const chatOf = (l) => l?.phone || l?.waUserId || "";

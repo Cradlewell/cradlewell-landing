@@ -565,7 +565,7 @@ export function DetailsDialog({ lead, onSave, onClose }) {
 }
 
 export function FollowUpDialog({ lead, task, owners, onSave, onClose }) {
-  const [f, setF] = useState(() => ({ type: task?.type || "Call", at: toIstInput(task && task.due > new Date() ? task.due : tomorrowAt(new Date())), action: task?.action || "", owner: task?.owner || lead.owner || "You", priority: task?.priority || "Medium", notes: task?.notes || "" }));
+  const [f, setF] = useState(() => ({ type: task?.type || "WhatsApp", at: toIstInput(task && task.due > new Date() ? task.due : tomorrowAt(new Date())), action: task?.action || "", owner: task?.owner || lead.owner || "You", priority: task?.priority || "Medium", notes: task?.notes || "" }));
   const text = (key, max = 120) => ({ value: f[key], maxLength: max, onChange: (e) => setF((x) => ({ ...x, [key]: e.target.value })), className: inputCls });
   const at = fromIstInput(f.at);
   return (
@@ -575,7 +575,7 @@ export function FollowUpDialog({ lead, task, owners, onSave, onClose }) {
       <Field label="Reason" required><input autoFocus placeholder="e.g. Discuss nursing extension" {...text("action", 300)} /></Field>
       <Pair>
         <Field label="Date and time" required><input type="datetime-local" {...text("at")} /></Field>
-        <Field label="Type"><select {...text("type")}>{["Call", "WhatsApp", "Payment", "Consult"].map((t) => <option key={t}>{t}</option>)}</select></Field>
+        <Field label="Type"><select {...text("type")}>{["WhatsApp", "Payment", "Consult"].map((t) => <option key={t}>{t}</option>)}</select></Field>
         <Field label="Assigned to"><input list="cx-owners-fu" {...text("owner")} /><datalist id="cx-owners-fu">{owners.map((o) => <option key={o} value={o} />)}</datalist></Field>
         <Field label="Priority"><select {...text("priority")}>{["High", "Medium", "Low"].map((p) => <option key={p}>{p}</option>)}</select></Field>
       </Pair>

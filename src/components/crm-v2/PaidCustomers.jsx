@@ -642,7 +642,7 @@ function Payments({ c, now, dialog, showToast }) {
   );
 }
 
-const KINDS = { call: "Calls", whatsapp: "WhatsApp", note: "Notes", consult: "Consultations", purchase: "Purchases", payment: "Payments", renewal: "Renewals" };
+const KINDS = { whatsapp: "WhatsApp", note: "Notes", consult: "Consultations", purchase: "Purchases", payment: "Payments", renewal: "Renewals" };
 const KIND_ICON = { call: PhoneCall, whatsapp: MessageCircle, note: StickyNote, consult: CalendarCheck, payment: IndianRupee, purchase: HeartHandshake, renewal: RefreshCw };
 const SESSION_END = { completed: "completed", no_show: "missed", cancelled: "cancelled" };
 const CONSULT_END = { done: "done", noshow: "missed", cancelled: "cancelled" };
@@ -683,7 +683,7 @@ function History({ events, now, onAdd }) {
   return (
     <div className="max-w-[860px]">
       <form onSubmit={(e) => { e.preventDefault(); if (!f.text.trim()) return; onAdd(f.kind, f.text.trim()); setF({ ...f, text: "" }); }} className="flex flex-wrap gap-2 rounded-[10px] border border-line-control p-3">
-        <select aria-label="Type of interaction" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })} className={`${inputCls} !w-[170px]`}><option value="note">Sales note</option><option value="call">Phone call</option><option value="renewal">Renewal discussion</option></select>
+        <select aria-label="Type of interaction" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })} className={`${inputCls} !w-[170px]`}><option value="note">Sales note</option><option value="renewal">Renewal discussion</option></select>
         <input aria-label="Interaction notes" value={f.text} maxLength={2000} onChange={(e) => setF({ ...f, text: e.target.value })} placeholder="What was said or agreed?" className={`${inputCls} min-w-[200px] flex-1`} />
         <Primary type="submit" disabled={!f.text.trim()}>Add</Primary>
       </form>
@@ -863,8 +863,7 @@ export default function PaidCustomers({ cx, customers, rules, leads, setLeads, f
     run({ completed: "Session completed", no_show: "Marked as no-show. The session can be booked again.", cancelled: "Booking cancelled", scheduled: "Moved back to scheduled" }[status], { action: "booking", booking: bookingRow(b, { status }) });
   };
   const addInteraction = (lead, kind, text) => {
-    log(lead.id, kind === "call" ? { type: "call", label: "Call", notes: text } : { type: "note", text, ...(kind === "renewal" ? { topic: "renewal" } : {}) });
-    if (kind === "call") patchLead(lead.id, { lastActivity: { type: "Call", at: new Date(), by: "You", none: false } });
+    log(lead.id, { type: "note", text, ...(kind === "renewal" ? { topic: "renewal" } : {}) });
     showToast("Added to the history");
   };
   const completeTask = (lead, f) => {

@@ -259,13 +259,15 @@ export function uiLeadToDb(l, { packageValue, serviceDays }) {
 
 export function dbFollowupToUi(r) {
   const m = unpack(r.meta || {}) || {};
+  const type = m.type || FU_TYPE[r.type] || "Call";
   return {
     owner: "You",
     auto: null,
     ...m,
     id: r.id,
     leadId: r.lead_id,
-    type: m.type || FU_TYPE[r.type] || "Call",
+    // The CRM has no calls: an open call is done on WhatsApp. Finished ones keep what they were.
+    type: type === "Call" && !r.completed ? "WhatsApp" : type,
     action: m.action || r.note || r.type || "Follow-up",
     due: toDate(r.due_at) || new Date(),
     // "cancelled" is stored as completed so other readers of the table never
@@ -281,7 +283,7 @@ export function uiFollowupToDb(f) {
   return {
     id: f.id,
     lead_id: f.leadId,
-    type: f.type || "Call",
+    type: f.type || "WhatsApp",
     due_at: (f.due instanceof Date ? f.due : new Date()).toISOString(),
     note: f.action || "",
     completed: done,
@@ -303,8 +305,8 @@ export function phoneDigits(raw) {
 
 /* ---------- Tasks that follow a lead's stage ---------- */
 
-// Stages where the lead needs no more calls. Deferred pauses it instead: its
-// tasks are replaced by one reconnect call on the chosen date.
+// Stages where the lead needs no more follow-ups. Deferred pauses it instead: its
+// tasks are replaced by one reconnect follow-up on the chosen date.
 const CLOSED_STAGES = ["Won", "Lost"];
 const UNDO_REOPEN_MS = 10 * 60000;
 
@@ -314,9 +316,9 @@ export const stageKey = (l) => `${l.stage}|${l.stage === "Deferred" && l.deferre
 
 // moved: leads whose stageKey changed; before: id → previous stage.
 // Open tasks are cancelled when a lead is won, lost or deferred (a won lead
-// keeps its payment tasks). Deferring adds a reconnect call on the date.
+// keeps its payment tasks). Deferring adds a reconnect follow-up on the date.
 // Moving back to an active stage soon after (an undo) reopens what was
-// cancelled and drops the reconnect call.
+// cancelled and drops the reconnect follow-up.
 export function settleTasks(followups, moved, before, now = new Date()) {
   let out = followups;
   for (const l of moved) {
@@ -334,7 +336,7 @@ export function settleTasks(followups, moved, before, now = new Date()) {
           {
             id: `fu-def-${l.id}-${now.getTime()}`,
             leadId: l.id,
-            type: "Call",
+            type: "WhatsApp",
             action: `Reconnect after deferral${l.deferNote ? ` · ${l.deferNote}` : ""}`,
             due: new Date(l.deferredUntil),
             owner: l.owner || "You",

@@ -2,7 +2,7 @@
 // Uses Node's built-in runner, so there is nothing extra to install.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { settleTasks, stageKey, phoneDigits, uiLeadToDb, dbLeadToUi } from "../src/components/crm-v2/data.js";
+import { settleTasks, stageKey, phoneDigits, uiLeadToDb, dbLeadToUi, dbFollowupToUi } from "../src/components/crm-v2/data.js";
 
 const NOW = new Date("2026-11-16T10:00:00Z");
 const task = (id, extra = {}) => ({ id, leadId: "L1", type: "Call", action: "Call", due: NOW, status: "open", ...extra });
@@ -154,4 +154,12 @@ test("a lead without a phone number keeps its WhatsApp user ID until a number is
   assert.deepEqual([l.phone, l.waUserId], ["", id]);
   assert.equal(uiLeadToDb(l, fns).phone, id); // saving another detail must not lose it
   assert.equal(uiLeadToDb({ ...l, phone: "9800000001" }, fns).phone, "9800000001");
+});
+
+test("an open call follow-up becomes a WhatsApp one; finished calls keep their history", () => {
+  const row = { id: "f1", lead_id: "L1", type: "Call back", due_at: NOW.toISOString(), note: "Check in", completed: false, meta: {} };
+  assert.equal(dbFollowupToUi(row).type, "WhatsApp");
+  assert.equal(dbFollowupToUi({ ...row, meta: { type: "Call" } }).type, "WhatsApp");
+  assert.equal(dbFollowupToUi({ ...row, completed: true }).type, "Call");
+  assert.equal(dbFollowupToUi({ ...row, type: "Payment reminder" }).type, "Payment");
 });

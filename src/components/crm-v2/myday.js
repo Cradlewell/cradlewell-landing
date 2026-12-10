@@ -267,7 +267,7 @@ export function buildMyDay({ leads = [], followups = [], consults = [], timeline
       id: `task:${f.id}`,
       kind,
       taskId: f.id,
-      type: f.type || "Call",
+      type: f.type || "WhatsApp",
       priority: PRIORITY[kind],
       reason: reasonFor(kind, f, lead),
       nextAction: f.action || null,
@@ -285,7 +285,7 @@ export function buildMyDay({ leads = [], followups = [], consults = [], timeline
     const created = asDate(l.createdAt);
     if (!created || created < r.newLeadsSince) continue;
     hasAction.add(l.id);
-    today.push({ ...base(l), id: `new:${l.id}`, kind: "newLead", type: "Call", priority: PRIORITY.newLead, reason: "New lead · not contacted yet", nextAction: "First call", due: null, receivedAt: created, overdueBy: 0 });
+    today.push({ ...base(l), id: `new:${l.id}`, kind: "newLead", type: "WhatsApp", priority: PRIORITY.newLead, reason: "New lead · not contacted yet", nextAction: "First message", due: null, receivedAt: created, overdueBy: 0 });
   }
 
   // 3. Customer replies waiting for a person
@@ -318,7 +318,7 @@ export function buildMyDay({ leads = [], followups = [], consults = [], timeline
     hasAction.add(l.id);
     const late = ms(w.reviewAt) < t;
     if (!late && istDayDiff(w.reviewAt, now) !== 0) continue; // a valid wait: nothing to do yet
-    (late ? overdue : today).push({ ...base(l), id: `review:${l.id}`, kind: "review", type: "Call", priority: PRIORITY.review, reason: `Review: ${w.reason || "waiting on the customer"}`, nextAction: "Check in and decide the next step", due: w.reviewAt, overdueBy: late ? t - ms(w.reviewAt) : 0, waiting: w });
+    (late ? overdue : today).push({ ...base(l), id: `review:${l.id}`, kind: "review", type: "WhatsApp", priority: PRIORITY.review, reason: `Review: ${w.reason || "waiting on the customer"}`, nextAction: "Check in and decide the next step", due: w.reviewAt, overdueBy: late ? t - ms(w.reviewAt) : 0, waiting: w });
   }
 
   // 6. Open opportunities with nothing planned
@@ -330,7 +330,7 @@ export function buildMyDay({ leads = [], followups = [], consults = [], timeline
     // When anything last happened on the lead: it arrived, enquired, changed stage or was worked on
     const lastTouch = Math.max(...[l.createdAt, l.enquiredAt, l.stageSince, l.lastActivity?.at].map((d) => ms(d)).filter(Number.isFinite), 0);
     const recent = t - lastTouch <= r.schedulingRecentDays * DAY;
-    scheduling.push({ ...base(l), id: `plan:${l.id}`, kind: "schedule", type: "Call", priority: STAGE_ORDER[l.stage] || 9, reason: s.reason, note: s.note || null, stale: s.stale, staleDays: s.days, recent, lastTouch: lastTouch ? new Date(lastTouch) : null, nextAction: null, due: null, overdueBy: 0, suggestedDate: asDate(l.nextFollowUp) });
+    scheduling.push({ ...base(l), id: `plan:${l.id}`, kind: "schedule", type: "WhatsApp", priority: STAGE_ORDER[l.stage] || 9, reason: s.reason, note: s.note || null, stale: s.stale, staleDays: s.days, recent, lastTouch: lastTouch ? new Date(lastTouch) : null, nextAction: null, due: null, overdueBy: 0, suggestedDate: asDate(l.nextFollowUp) });
   }
 
   const byPriority = (a, b) => a.priority - b.priority || (a.due ? ms(a.due) : Infinity) - (b.due ? ms(b.due) : Infinity) || ms(a.receivedAt || 0) - ms(b.receivedAt || 0) || String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id));
@@ -425,7 +425,7 @@ export const HANDOFF_OUTCOMES = new Set(["Consultation booked"]);
 export function applyOutcome({ followups, lead, row, outcome, note = "", next = null, payment = null, now = new Date(), by = "You", nextId, eventIds = {} }) {
   const at = new Date(ms(now));
   const reached = CONTACT_OUTCOMES.has(outcome);
-  const channel = row?.type || "Call";
+  const channel = row?.type || "WhatsApp";
   let out = followups;
   if (row?.taskId) {
     out = out.map((f) =>
@@ -449,7 +449,7 @@ export function applyOutcome({ followups, lead, row, outcome, note = "", next = 
     events.push({ id: eventIds.done || `ev-${row?.id}-${at.getTime()}`, type: "followup", done: true, by, at, outcome, action: row?.nextAction || row?.reason || "", channel, ...(note ? { notes: note } : {}), ...(payment?.amount ? { amount: Number(payment.amount) } : {}) });
   }
   if (next?.kind === "task") {
-    const task = { id: nextId, leadId: lead.id, type: next.type || "Call", action: next.action || "Follow-up", due: new Date(ms(next.due)), owner: lead.owner || by, status: "open", createdAt: at };
+    const task = { id: nextId, leadId: lead.id, type: next.type || "WhatsApp", action: next.action || "Follow-up", due: new Date(ms(next.due)), owner: lead.owner || by, status: "open", createdAt: at };
     out = out.some((f) => f.id === nextId) ? out.map((f) => (f.id === nextId ? { ...f, ...task } : f)) : [...out, task];
     Object.assign(leadPatch, { nextFollowUp: task.due, nextAction: task.action, waiting: null });
     events.push({ id: eventIds.next || `ev-next-${nextId}`, type: "followup", by, at: new Date(at.getTime() + 1), when: task.due, action: task.action });
@@ -573,7 +573,7 @@ export function followUpDatesToTasks(followups, changedLeads, consults, now = ne
     }
     const id = `fu-date-${l.id}-${ms(when)}`;
     if (out.some((f) => f.id === id)) continue;
-    out = [...out, { id, leadId: l.id, type: "Call", action: l.nextAction || "Follow-up call", due: when, owner: l.owner || "You", status: "open", auto: "Follow-up date", createdAt: new Date(ms(now)) }];
+    out = [...out, { id, leadId: l.id, type: "WhatsApp", action: l.nextAction || "Follow up on WhatsApp", due: when, owner: l.owner || "You", status: "open", auto: "Follow-up date", createdAt: new Date(ms(now)) }];
   }
   return out;
 }

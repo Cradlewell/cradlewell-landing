@@ -353,24 +353,24 @@ export function customerTriggers(c, rules, now) {
   const add = (key, trigger, type, action, priority, serviceId = null, orderId = null) => out.push({ id: `fu-cx-${key}`, trigger, type, action, priority, serviceId, orderId });
   for (const s of c.services) {
     const why = renewalReason(s, c.services, rules);
-    if (why === "expiry") add(`exp-${s.id}-${s.end_date}`, "expiry", "Call", `Discuss nursing extension · ends ${s.daysLeft === 0 ? "today" : `in ${plural(s.daysLeft, "day")}`}`, "High", s.id);
-    if (why === "sessions") add(`low-${s.id}`, "sessions", "Call", `Discuss more ${s.name} sessions · ${s.left} left`, "Medium", s.id);
+    if (why === "expiry") add(`exp-${s.id}-${s.end_date}`, "expiry", "WhatsApp", `Discuss nursing extension · ends ${s.daysLeft === 0 ? "today" : `in ${plural(s.daysLeft, "day")}`}`, "High", s.id);
+    if (why === "sessions") add(`low-${s.id}`, "sessions", "WhatsApp", `Discuss more ${s.name} sessions · ${s.left} left`, "Medium", s.id);
     if (s.kind === "expert" && s.status === "Upcoming" && !s.booked && !s.done) {
       const from = [ymdIst(new Date(s.created_at || now)), s.start_date].filter(Boolean).sort().at(-1);
-      if (daysUntil(from, ymdIst(now)) <= -rules.notStartedDays) add(`ns-${s.id}`, "notStarted", "Call", `Help schedule ${s.name} · ${plural(s.left, "session")} not started`, "Medium", s.id);
+      if (daysUntil(from, ymdIst(now)) <= -rules.notStartedDays) add(`ns-${s.id}`, "notStarted", "WhatsApp", `Help schedule ${s.name} · ${plural(s.left, "session")} not started`, "Medium", s.id);
     }
   }
   for (const p of c.purchases) if (p.due > 0) add(`pay-${p.id}`, "payment", "Payment", `Collect ₹${Math.round(p.due).toLocaleString("en-IN")} due on ${p.orderNo}`, "High", null, p.id);
   if (c.stage === "P" && c.lead.dueDate instanceof Date) {
     const days = daysUntil(ymdIst(c.lead.dueDate), ymdIst(now));
     const hasNurse = c.services.some((s) => s.kind === "nursing" && ["Active", "Upcoming"].includes(s.status));
-    if (days <= rules.deliveryDays && days >= -14 && !hasNurse) add(`del-${c.id}-${ymdIst(c.lead.dueDate)}`, "delivery", "Call", "Discuss postpartum support · delivery is close", "High");
+    if (days <= rules.deliveryDays && days >= -14 && !hasNurse) add(`del-${c.id}-${ymdIst(c.lead.dueDate)}`, "delivery", "WhatsApp", "Discuss postpartum support · delivery is close", "High");
   }
   if (c.status === "Completed") {
     const ends = c.services.filter((s) => s.status === "Completed").map((s) => (s.kind === "nursing" ? s.end_date : s.bookings.filter((b) => b.status === "completed").at(-1)?.start_at?.slice(0, 10) || s.valid_until)).filter(Boolean).sort();
     const last = ends.at(-1);
     const ago = last ? -daysUntil(last, ymdIst(now)) : null;
-    if (ago != null && ago >= 0 && ago <= rules.feedbackDays) add(`fb-${c.id}-${c.purchases[0]?.id}`, "feedback", "Call", "Collect feedback · all services completed", "Low");
+    if (ago != null && ago >= 0 && ago <= rules.feedbackDays) add(`fb-${c.id}-${c.purchases[0]?.id}`, "feedback", "WhatsApp", "Collect feedback · all services completed", "Low");
   }
   return out;
 }
