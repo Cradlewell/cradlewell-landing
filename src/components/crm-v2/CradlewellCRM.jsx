@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback, useLayoutEffe
 import {
   Home, MessageSquare, ListChecks, CalendarDays, Kanban, BarChart3, Users, Flame, Clock,
   Calendar, IndianRupee, PauseCircle, Plus, MessageCircle, Phone, Settings, Search,
-  ChevronDown, ChevronRight, Menu, X, Check, AlarmClock, CornerDownLeft, ArrowRight, UserPlus, AlertCircle, Table2, ListFilter, ArrowUpDown, Layers, Upload,
+  ChevronDown, ChevronRight, Menu, X, Check, AlarmClock, CornerDownLeft, ArrowRight, UserPlus, AlertCircle, ListFilter, ArrowUpDown, Layers, Upload,
   ArrowUp, ArrowDown, ExternalLink, AlertTriangle, CircleDot, Baby, Package, Megaphone, Building2, MapPin, Hash,
   EyeOff, Globe, Infinity as InfinityIcon, CalendarClock, UserRound, Zap, Weight, SunMoon, Timer, CircleX, CalendarCheck, CalendarPlus,
   HandHeart, Wallet, IdCard, CalendarRange, StickyNote, FileText, MoreHorizontal, Copy, ChevronLeft, Send, Paperclip, PhoneCall, Slash, ArrowRightLeft, Pencil, CheckCheck, PhoneMissed, Image as ImageIcon,
@@ -8315,7 +8315,7 @@ function useCardFlip(rootRef) {
   });
 }
 
-function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast, setTimelines, onOpenRecord, onAddLead, onOpenTable, onBookConsult }) {
+function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast, setTimelines, onOpenRecord, onAddLead, onBookConsult }) {
   const [prio, setPrio] = useState("All");
   const [care, setCare] = useState("All");
   const [source, setSource] = useState("All");
@@ -8625,8 +8625,6 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
           <EyeOff className="h-3.5 w-3.5" /> Fields{hiddenFields > 0 && <span className="tabular-nums text-ink-4">· {hiddenFields} hidden</span>}
         </ToolbarButton>
         <div className="ml-auto flex items-center gap-2">
-          <span className="hidden md:inline-flex"><ToolbarButton onClick={onOpenTable}><Table2 className="h-3.5 w-3.5" /> Table</ToolbarButton></span>
-
           <ToolbarButton primary onClick={onAddLead}><Plus className="h-3.5 w-3.5" /> New lead</ToolbarButton>
         </div>
       </div>
@@ -11142,7 +11140,6 @@ function CRMApp({ initial }) {
                 setActiveNav("leads");
               }}
               onAddLead={() => { setNewLeadRequest(Date.now()); setActiveNav("leads"); }}
-              onOpenTable={() => navigate("leads")}
               onBookConsult={bookConsult}
             />
           ) : activeNav === "consultations" ? (
