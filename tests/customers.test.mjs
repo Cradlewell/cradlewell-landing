@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_RULES, EMPTY_FILTERS, buildCustomers, countServiceDays, customerStatus, customerTriggers, customersCsv, extendBy, lastServiceDay,
+  DEFAULT_RULES, EMPTY_FILTERS, buildCustomers, countServiceDays, customerStatus, customerTriggers, customersCsv, extendBy, groupServices, lastServiceDay,
   matchesFilters, matchesSearch, packageDays, serviceView, sortCustomers, syncCustomerTasks, CARDS,
 } from "../src/components/crm-v2/customers.js";
 
@@ -75,11 +75,11 @@ test("a session is used only when completed: booked and no-show sessions aren't"
 
 test("customer status, payment and renewal are independent", () => {
   const c = get("1");
-  assert.deepEqual([c.status, c.paymentStatus, c.due, c.mix], ["Active", "Partially paid", 10000, ["Nurse + Experts", "Multiple Services"]]);
+  assert.deepEqual([c.status, c.paymentStatus, c.due], ["Active", "Partially paid", 10000]);
   assert.equal(c.nextExpiry, "2026-12-17");
   assert.equal(c.renewalDue, true); // lactation has 2 sessions left
   assert.equal(c.detail, "Baby: 25 days");
-  assert.deepEqual([get("2").mix, get("2").renewalDue], [["Nurse Only", "Single Service"], false]);
+  assert.deepEqual([get("2").renewalDue], [false]);
   assert.deepEqual([get("4").status, get("5").status], ["Upcoming", "Completed"]);
   assert.match(get("3").detail, /^Month 5 · week 2\d$/);
   const st = (...xs) => customerStatus(xs.map((status) => ({ status })));
@@ -118,17 +118,21 @@ test("refunds: owed, paid in full, and partly", () => {
 test("search, filters and sorting", () => {
   const all = build();
   const ids = (f) => all.filter((c) => matchesFilters(c, { ...EMPTY_FILTERS, ...f })).map((c) => c.id).join();
-  assert.equal(ids({ mix: ["Experts Only"] }), "3,4,5");
   assert.equal(ids({ service: ["yoga"] }), "3,5");
-  assert.equal(ids({ service: ["yoga"], status: ["Completed"] }), "5"); // that service in that status
   assert.equal(ids({ payment: ["Partially paid"] }), "1");
-  assert.equal(ids({ owner: ["Meera"] }), "2");
-  assert.equal(ids({ expiresFrom: "2026-12-20", expiresTo: "2026-12-31" }), "2");
-  assert.equal(ids({ boughtFrom: "2026-12-01" }), "");
+  assert.equal(ids({ card: "due" }), "1");
+  assert.equal(ids({ card: "active", service: ["yoga"] }), "3");
   const found = (q) => LEADS.filter((l) => matchesSearch(l, q)).map((l) => l.id).join();
   assert.deepEqual([found("priya"), found("+91 98000 00002"), found("cw-c-0003"), found("zz")], ["1", "2", "3", ""]);
   assert.deepEqual(sortCustomers(all, { key: "expiry", dir: "asc" }).map((c) => c.id).slice(0, 2), ["1", "2"]);
   assert.deepEqual(sortCustomers(all, { key: "expiry", dir: "desc" }).map((c) => c.id).slice(0, 2), ["2", "1"]); // no expiry stays last
+});
+
+test("a service bought again or extended is one entry with a count", () => {
+  const s = (name, status = "Completed") => ({ name, status });
+  const g = (...xs) => groupServices(xs).map((x) => `${x.name} ${x.items.length}`);
+  assert.deepEqual(g(s("Night"), s("Yoga"), s("Night"), s("Night"), s("Diet", "Cancelled")), ["Night 3", "Yoga 1"]);
+  assert.deepEqual(g(s("Diet", "Cancelled")), ["Diet 1"]);
 });
 
 test("each situation suggests its follow-up, once", () => {

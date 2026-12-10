@@ -544,19 +544,18 @@ export function RulesDialog({ rules, act, onClose, onDone }) {
 const dayOf = (d) => (d instanceof Date && !isNaN(d) ? ymdIst(d) : "");
 const dateFrom = (ymd) => (ymd ? new Date(`${ymd}T00:00:00+05:30`) : null);
 
-export function DetailsDialog({ lead, owners, onSave, onClose }) {
-  const [f, setF] = useState({ email: lead.email || "", owner: lead.owner || "", care: lead.careUnknown ? "" : lead.careKind, due: dayOf(lead.dueDate), dob: dayOf(lead.babyDob), hospital: lead.hospital || "", zone: lead.zone || "", address: lead.address || "" });
+export function DetailsDialog({ lead, onSave, onClose }) {
+  const [f, setF] = useState({ email: lead.email || "", care: lead.careUnknown ? "" : lead.careKind, due: dayOf(lead.dueDate), dob: dayOf(lead.babyDob), hospital: lead.hospital || "", zone: lead.zone || "", address: lead.address || "" });
   const text = (key, max = 120) => ({ value: f[key], maxLength: max, onChange: (e) => setF((x) => ({ ...x, [key]: e.target.value })), className: inputCls });
   const born = f.care === "B";
   return (
     <FormDialog title={`Edit details · ${lead.name}`} width={560} onClose={onClose}
       problem={() => (f.email.trim() && !/^\S+@\S+\.\S+$/.test(f.email.trim()) ? "Check the email address." : born && f.dob > ymdIst(new Date()) ? "The birth date can't be in the future." : null)}
-      onSave={() => onSave({ email: f.email.trim() || null, owner: f.owner.trim() || null, hospital: f.hospital.trim() || null, zone: f.zone.trim() || null, address: f.address.trim(), dueDate: dateFrom(f.due), babyDob: dateFrom(f.dob), ...(f.care ? { careKind: f.care, careUnknown: false } : {}) })}>
+      onSave={() => onSave({ email: f.email.trim() || null, hospital: f.hospital.trim() || null, zone: f.zone.trim() || null, address: f.address.trim(), dueDate: dateFrom(f.due), babyDob: dateFrom(f.dob), ...(f.care ? { careKind: f.care, careUnknown: false } : {}) })}>
       <Pair>
         <Field label="Care stage"><select {...text("care")}>{!f.care && <option value="">Not recorded</option>}<option value="P">Pregnancy</option><option value="B">Postpartum (baby born)</option></select><Hint>Purchases and the customer ID stay the same</Hint></Field>
         {born ? <Field label="Baby's birth date"><input type="date" max={ymdIst(new Date())} {...text("dob")} /></Field> : <Field label="Expected delivery date"><input type="date" {...text("due")} /></Field>}
         <Field label="Email"><input type="email" {...text("email", 200)} /></Field>
-        <Field label="Sales owner"><input list="cx-owners" placeholder="Unassigned" {...text("owner")} /><datalist id="cx-owners">{owners.map((o) => <option key={o} value={o} />)}</datalist></Field>
         <Field label="Hospital"><input {...text("hospital")} /></Field>
         <Field label="Area"><input {...text("zone")} /></Field>
         <Field label="Address" className="sm:col-span-2"><input {...text("address", 500)} /></Field>

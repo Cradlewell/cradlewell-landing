@@ -54,7 +54,6 @@ export const extendBy = (end, days, sundaysOff) => (days > 0 ? lastServiceDay(ad
 
 /* ---------- Services ---------- */
 
-export const SERVICE_STATUS = ["Upcoming", "Active", "Completed", "On hold", "Cancelled"];
 
 // Length in days written in an older package name: "3-Days Trial", "60", "1 Month Night Shift service"
 export function packageDays(name) {
@@ -151,7 +150,8 @@ export function serviceView(s, bookings = [], now = new Date()) {
 
 /* ---------- Money ---------- */
 
-export const PAYMENT_STATUS = ["Fully paid", "Partially paid", "Not paid", "Refund pending", "Refunded"];
+// What the list can be filtered by; an order can also be "Not paid" or "Not recorded"
+export const PAYMENT_STATUS = ["Fully paid", "Partially paid", "Refund pending", "Refunded"];
 
 const paymentStatus = ({ value, paid, due, refundDue, refunded }) => {
   if (refundDue > 0) return "Refund pending";
@@ -199,16 +199,12 @@ export function customerStatus(services) {
   return ["Active", "Upcoming", "On hold", "Completed"].find(has) || "Cancelled";
 }
 
-export function serviceMix(services) {
+// The same service bought again or extended is one entry with a count. Cancelled ones show only if nothing else is left.
+export function groupServices(services) {
   const live = services.filter((s) => s.status !== "Cancelled");
-  const use = live.length ? live : services;
-  const nurse = use.some((s) => s.kind === "nursing");
-  const expert = use.some((s) => s.kind === "expert");
-  const kinds = new Set(use.map((s) => s.catalog_id)).size;
-  return [
-    nurse && expert ? "Nurse + Experts" : nurse ? "Nurse Only" : expert ? "Experts Only" : null,
-    kinds > 1 ? "Multiple Services" : kinds === 1 ? "Single Service" : null,
-  ].filter(Boolean);
+  const groups = new Map();
+  for (const s of live.length ? live : services) groups.set(s.name, [...(groups.get(s.name) || []), s]);
+  return [...groups].map(([name, items]) => ({ name, items }));
 }
 
 // Already continued: the customer has a later purchase of the same service
@@ -281,7 +277,6 @@ export function buildCustomers({ leads = [], data, followups = [], rules = DEFAU
       paymentStatus: paymentStatus(money),
       status: customerStatus(views),
       activeCount: active.length,
-      mix: serviceMix(views),
       renewals,
       renewalDue: renewals.length > 0,
       nextExpiry: active.map((s) => s.expiry).filter(Boolean).sort()[0] || null,
@@ -305,26 +300,16 @@ export const CARDS = {
   due: (c) => c.due > 0,
 };
 
-export const EMPTY_FILTERS = { stage: [], mix: [], service: [], status: [], payment: [], renewal: false, due: false, owner: [], boughtFrom: "", boughtTo: "", expiresFrom: "", expiresTo: "" };
+// card: the overview card picked (active, renewal or due)
+export const EMPTY_FILTERS = { service: [], payment: [], card: "" };
 
 export const filterCount = (f) => Object.values(f).filter((v) => (Array.isArray(v) ? v.length : v)).length;
 
-const between = (ymd, from, to) => !!ymd && (!from || ymd >= from) && (!to || ymd <= to);
-
 export function matchesFilters(c, f) {
-  const any = (list, test) => !list.length || list.some(test);
   return (
-    any(f.stage, (v) => c.stage === v) &&
-    any(f.mix, (v) => c.mix.includes(v)) &&
-    any(f.service, (v) => c.services.some((s) => s.catalog_id === v)) &&
-    // "Purchased service" and "Service status" together mean that service in that status
-    any(f.status, (v) => c.services.some((s) => s.status === v && (!f.service.length || f.service.includes(s.catalog_id)))) &&
-    any(f.payment, (v) => c.paymentStatus === v) &&
-    (!f.renewal || c.renewalDue) &&
-    (!f.due || c.due > 0) &&
-    any(f.owner, (v) => (c.lead.owner || "Unassigned") === v) &&
-    (!(f.boughtFrom || f.boughtTo) || c.purchases.some((p) => p.at && between(ymdIst(p.at), f.boughtFrom, f.boughtTo))) &&
-    (!(f.expiresFrom || f.expiresTo) || c.services.some((s) => ["Active", "Upcoming"].includes(s.status) && between(s.expiry, f.expiresFrom, f.expiresTo)))
+    (!f.service.length || c.services.some((s) => f.service.includes(s.catalog_id))) &&
+    (!f.payment.length || f.payment.includes(c.paymentStatus)) &&
+    (!f.card || CARDS[f.card](c))
   );
 }
 
@@ -345,7 +330,6 @@ export const SORTS = {
   paid: (c) => c.paid,
   expiry: (c) => c.nextExpiry,
   followup: (c) => c.nextTask?.due?.getTime() ?? null,
-  owner: (c) => (c.lead.owner || "").toLowerCase() || null,
   since: (c) => c.since?.getTime() ?? null,
 };
 // Customers without the value go last whichever way it's sorted
@@ -435,12 +419,12 @@ const cell = (v) => {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 export function customersCsv(list) {
-  const head = ["Customer ID", "Name", "Phone", "Care stage", "Stage detail", "Services", "Status", "Renewal due", "Order value", "Paid", "Outstanding", "Payment status", "Next expiry", "Next follow-up", "Follow-up purpose", "Sales owner", "Customer since"];
+  const head = ["Customer ID", "Name", "Phone", "Care stage", "Stage detail", "Services", "Status", "Renewal due", "Order value", "Paid", "Outstanding", "Payment status", "Next expiry", "Next follow-up", "Follow-up purpose", "Customer since"];
   const rows = list.map((c) => [
     c.lead.customerId, c.lead.name, c.lead.phone, c.title, c.detail,
     c.services.map((s) => `${s.name} (${s.total ? `${s.done}/${s.total} ${s.unit}s` : s.label})`).join("; "),
     c.status, c.renewalDue ? "Yes" : "No", c.value, c.paid, c.due, c.paymentStatus, c.nextExpiry,
-    c.nextTask ? ymdIst(c.nextTask.due) : "", c.nextTask?.action, c.lead.owner || "Unassigned", c.since ? ymdIst(c.since) : "",
+    c.nextTask ? ymdIst(c.nextTask.due) : "", c.nextTask?.action, c.since ? ymdIst(c.since) : "",
   ]);
   return [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
 }

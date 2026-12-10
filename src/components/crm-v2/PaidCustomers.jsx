@@ -6,13 +6,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Activity, AlertCircle, ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Baby, CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
   Clock, Download, HeartHandshake, IndianRupee, List, Mail, MessageCircle, MoreHorizontal, Pencil, Phone, PhoneCall, Plus, Printer,
-  RefreshCw, RotateCcw, Search, SlidersHorizontal, Sprout, StickyNote, UserRound, Users, Wallet, X,
+  RefreshCw, RotateCcw, Search, Sprout, StickyNote, Users, Wallet, X,
 } from "lucide-react";
 import { crmPath } from "@/lib/crm-host";
-import { ACT_ICON, FixedMenu, MenuItem, MenuSep, SToggle, SecondaryButton, WhatsAppIcon, describeEvent, fmtINR, inputCls, openCall, uid } from "./CradlewellCRM";
+import { ACT_ICON, FixedMenu, MenuItem, MenuSep, SecondaryButton, WhatsAppIcon, describeEvent, fmtINR, inputCls, uid } from "./CradlewellCRM";
 import { fmtIstTime, fmtIstWhen, istDayDiff } from "./myday";
 import {
-  CARDS, EMPTY_FILTERS, PAYMENT_STATUS, SERVICE_STATUS, addDays, countServiceDays, customerTriggers, customersCsv, daysUntil, filterCount,
+  CARDS, EMPTY_FILTERS, PAYMENT_STATUS, addDays, countServiceDays, customerTriggers, customersCsv, daysUntil, filterCount, groupServices,
   lastServiceDay, matchesFilters, matchesSearch, sortCustomers, ymdIst,
 } from "./customers";
 import {
@@ -87,7 +87,7 @@ function Tip({ text, children }) {
   const [at, setAt] = useState(null);
   const show = (e) => { const r = e.currentTarget.getBoundingClientRect(); setAt({ left: Math.min(r.left, window.innerWidth - 260), top: r.bottom + 6 }); };
   return (
-    <span tabIndex={0} role="note" aria-label={text.join(", ")} onMouseEnter={show} onMouseLeave={() => setAt(null)} onFocus={show} onBlur={() => setAt(null)} className="inline-flex rounded-md">
+    <span tabIndex={0} role="note" aria-label={text.join(", ")} onMouseEnter={show} onMouseLeave={() => setAt(null)} onFocus={show} onBlur={() => setAt(null)} className="inline-flex max-w-full rounded-md">
       {children}
       {at && (
         <span aria-hidden="true" style={{ position: "fixed", ...at }} className="z-[75] w-max max-w-[244px] rounded-md bg-ink px-2.5 py-2 text-small leading-[18px] text-white shadow-float">
@@ -98,23 +98,27 @@ function Tip({ text, children }) {
   );
 }
 
+// One line however much was bought: two services, a count for repeats, and the rest behind "+N"
 function ServiceChips({ services, plain }) {
-  const live = services.filter((s) => s.status !== "Cancelled");
-  const shown = live.length ? live : services;
-  if (!shown.length) return <Dash />;
-  const extra = shown.length - 3;
-  const more = <span className="inline-flex h-6 items-center rounded-md bg-brand-tint px-1.5 text-small font-medium text-brand-strong">+{extra}</span>;
-  return (
-    <span className="flex flex-wrap gap-1">
-      {shown.slice(0, 3).map((s) => (
-        <span key={s.id} className="inline-flex h-6 max-w-[170px] items-center gap-1 rounded-md bg-surface-hover px-1.5 text-small text-ink-2">
-          <ServiceIcon id={s.catalog_id} className="h-3 w-3 shrink-0 text-ink-4" />
-          <span className="truncate">{s.name}</span>
+  const groups = groupServices(services);
+  if (!groups.length) return <Dash />;
+  const extra = groups.length - 2;
+  const chips = (
+    <span className="flex min-w-0 max-w-full items-center gap-1">
+      {groups.slice(0, 2).map(({ name, items }) => (
+        <span key={name} className="inline-flex h-6 min-w-0 items-center gap-1 rounded-md bg-surface-hover px-1.5 text-small text-ink-2">
+          <ServiceIcon id={items[0].catalog_id} className="h-3 w-3 shrink-0 text-ink-4" />
+          <span className="truncate">{name}</span>
+          {items.length > 1 && <span className="shrink-0 font-medium text-ink-4">×{items.length}</span>}
         </span>
       ))}
-      {extra > 0 && (plain ? more : <Tip text={shown.map((s) => `${s.name} · ${s.label}`)}>{more}</Tip>)}
+      {extra > 0 && <span className="inline-flex h-6 shrink-0 items-center rounded-md bg-brand-tint px-1.5 text-small font-medium text-brand-strong">+{extra}</span>}
     </span>
   );
+  if (plain || services.length < 2) return chips;
+  const all = groups.flatMap((g) => g.items);
+  const lines = all.slice(0, 12).map((s) => [s.name, s.start_date && fmtDay(s.start_date), s.label].filter(Boolean).join(" · "));
+  return <Tip text={all.length > 12 ? [...lines, `and ${all.length - 12} more`] : lines}>{chips}</Tip>;
 }
 
 const rowStatus = (c) => (c.status === "Upcoming" && c.services[0]?.label === "Dates needed" ? "Dates needed" : null);
@@ -132,14 +136,14 @@ const OVERVIEW = [
 const TABS = [["all", "All Customers"], ["P", "Pregnancy"], ["B", "Postpartum"]];
 const TAB_COUNT = { all: "total", P: "pregnancy", B: "postpartum" };
 // What each card shows: it replaces whatever was filtered
-const CARD_VIEW = { total: {}, pregnancy: { tab: "P" }, postpartum: { tab: "B" }, active: { filters: { status: ["Active"] } }, renewal: { filters: { renewal: true } }, due: { filters: { due: true } } };
-const COLUMNS = [["customer", "Customer", "w-[210px]"], ["stage", "Care Stage", "w-[140px]"], [null, "Purchased Services", "w-[260px]"], ["status", "Service Status", "w-[130px]"], ["paid", "Amount Paid", "w-[160px]"], ["expiry", "Next Expiry", "w-[110px]"], ["followup", "Next Follow-up", "w-[190px]"], ["owner", "Sales Owner", "w-[120px]"], [null, "Actions", "w-[120px]"]];
+const CARD_VIEW = { total: {}, pregnancy: { tab: "P" }, postpartum: { tab: "B" }, active: { card: "active" }, renewal: { card: "renewal" }, due: { card: "due" } };
+const COLUMNS = [["customer", "Customer", "w-[210px]"], ["stage", "Care Stage", "w-[140px]"], [null, "Purchased Services", "w-[320px]"], ["status", "Service Status", "w-[130px]"], ["paid", "Amount Paid", "w-[160px]"], ["expiry", "Next Expiry", "w-[110px]"], ["followup", "Next Follow-up", "w-[190px]"], [null, "Actions", "w-[90px]"]];
 const PAGE = 25;
 const FIRST_VIEW = { tab: "all", filters: EMPTY_FILTERS, query: "", sort: { key: "since", dir: "desc" }, page: 0 };
 
 const filterBtn = (on) => `inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-small transition-colors duration-150 ${on ? "border-brand-line bg-brand-tint text-brand-strong" : "border-line-control bg-white text-ink-3 hover:border-line-strong hover:text-ink"}`;
 
-function FilterMenu({ label, value, options, onChange, single }) {
+function FilterMenu({ label, value, options, onChange }) {
   const [anchor, setAnchor] = useState(null);
   const close = useCallback(() => setAnchor(null), []);
   const names = options.filter(([v]) => value.includes(v)).map(([, name]) => name);
@@ -154,51 +158,12 @@ function FilterMenu({ label, value, options, onChange, single }) {
           {options.map(([v, name]) => {
             const picked = value.includes(v);
             return (
-              <MenuItem key={v} onClick={() => { onChange(single ? (picked ? [] : [v]) : picked ? value.filter((x) => x !== v) : [...value, v]); if (single) close(); }}>
-                <span aria-hidden="true" className={`flex h-4 w-4 items-center justify-center border ${single ? "rounded-full" : "rounded"} ${picked ? "border-brand bg-brand text-white" : "border-line-heavy"}`}>{picked && <Check className="h-3 w-3" strokeWidth={3} />}</span>
+              <MenuItem key={v} onClick={() => { onChange(picked ? value.filter((x) => x !== v) : [...value, v]); }}>
+                <span aria-hidden="true" className={`flex h-4 w-4 items-center justify-center rounded border ${picked ? "border-brand bg-brand text-white" : "border-line-heavy"}`}>{picked && <Check className="h-3 w-3" strokeWidth={3} />}</span>
                 {name}{picked && <span className="sr-only"> (selected)</span>}
               </MenuItem>
             );
           })}
-        </FixedMenu>
-      )}
-    </>
-  );
-}
-
-function MoreFilters({ filters, set, owners }) {
-  const [anchor, setAnchor] = useState(null);
-  const close = useCallback(() => setAnchor(null), []);
-  const on = [filters.renewal, filters.due, filters.owner.length, filters.boughtFrom || filters.boughtTo, filters.expiresFrom || filters.expiresTo].filter(Boolean).length;
-  const range = (label, from, to) => (
-    <fieldset className="px-2 pt-2">
-      <legend className="pt-2 text-small text-ink-4">{label}</legend>
-      <div className="mt-1 grid grid-cols-2 gap-1.5">
-        <input type="date" aria-label={`${label} from`} value={filters[from]} max={filters[to] || undefined} onChange={(e) => set({ [from]: e.target.value })} className={`${inputCls} px-2`} />
-        <input type="date" aria-label={`${label} to`} value={filters[to]} min={filters[from] || undefined} onChange={(e) => set({ [to]: e.target.value })} className={`${inputCls} px-2`} />
-      </div>
-    </fieldset>
-  );
-  return (
-    <>
-      <button type="button" aria-expanded={!!anchor} onClick={(e) => setAnchor(anchor ? null : e.currentTarget)} className={filterBtn(on > 0)}>
-        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" /> More{on > 0 && <span className="font-medium">{on}</span>}
-      </button>
-      {anchor && (
-        <FixedMenu anchor={anchor} onClose={close} width={310}>
-          <div className="space-y-1 pb-2">
-            {[["renewal", "Renewal due"], ["due", "Payment pending"]].map(([k, label]) => (
-              <div key={k} className="flex h-9 items-center justify-between px-2 text-body">{label}<SToggle on={filters[k]} onChange={(v) => set({ [k]: v })} label={label} /></div>
-            ))}
-            <label className="block px-2 text-small text-ink-4">Sales owner
-              <select value={filters.owner[0] || ""} onChange={(e) => set({ owner: e.target.value ? [e.target.value] : [] })} className={`${inputCls} mt-1 px-2`}>
-                <option value="">Anyone</option>
-                {owners.map((o) => <option key={o}>{o}</option>)}
-              </select>
-            </label>
-            {range("Purchase date", "boughtFrom", "boughtTo")}
-            {range("Service expiry date", "expiresFrom", "expiresTo")}
-          </div>
         </FixedMenu>
       )}
     </>
@@ -253,11 +218,10 @@ function CustomerList({ customers, ready, error, onRetry, catalog, view, setView
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const at = Math.min(page, pages - 1);
   const shown = rows.slice(at * PAGE, at * PAGE + PAGE);
-  const owners = [...new Set(customers.map((c) => c.lead.owner || "Unassigned"))].sort();
   const clear = () => patch({ tab: "all", filters: EMPTY_FILTERS, query: "" });
 
-  const wants = (id) => ({ tab: CARD_VIEW[id].tab || "all", filters: { ...EMPTY_FILTERS, ...CARD_VIEW[id].filters } });
-  const isOn = (id) => !query.trim() && JSON.stringify({ tab, filters }) === JSON.stringify(wants(id));
+  const wants = (id) => ({ tab: CARD_VIEW[id].tab || "all", filters: { ...EMPTY_FILTERS, card: CARD_VIEW[id].card || "" } });
+  const isOn = (id) => (filters.card ? filters.card === id : !CARD_VIEW[id].card && (CARD_VIEW[id].tab || "all") === tab);
   const pickCard = (id) => (isOn(id) ? clear() : patch({ ...wants(id), query: "" }));
 
   const exportCsv = () => {
@@ -302,12 +266,8 @@ function CustomerList({ customers, ready, error, onRetry, catalog, view, setView
       <TabBar label="Care stage" value={tab} onChange={(id) => patch({ tab: id })} tabs={TABS.map(([id, name]) => [id, name, ready ? `(${counts[TAB_COUNT[id]]})` : null])} />
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <FilterMenu single label="Care stage" value={tab === "all" ? [] : [tab]} options={TABS.slice(1)} onChange={(v) => patch({ tab: v[0] || "all" })} />
-        <FilterMenu label="Combination" value={filters.mix} options={["Nurse Only", "Nurse + Experts", "Experts Only", "Single Service", "Multiple Services"].map((x) => [x, x])} onChange={(mix) => setF({ mix })} />
         <FilterMenu label="Service" value={filters.service} options={catalog.map((k) => [k.id, k.name])} onChange={(service) => setF({ service })} />
-        <FilterMenu label="Status" value={filters.status} options={SERVICE_STATUS.map((x) => [x, x])} onChange={(status) => setF({ status })} />
         <FilterMenu label="Payment" value={filters.payment} options={PAYMENT_STATUS.map((x) => [x, x])} onChange={(payment) => setF({ payment })} />
-        <MoreFilters filters={filters} set={setF} owners={owners} />
         {narrowed && <button type="button" onClick={clear} className="h-8 px-2 text-small font-medium text-brand hover:text-brand-strong">Clear filters</button>}
         <span role="status" className="ml-auto text-small tabular-nums text-ink-4">{ready && count(rows.length, "customer")}</span>
       </div>
@@ -337,7 +297,7 @@ function CustomerList({ customers, ready, error, onRetry, catalog, view, setView
           </ul>
 
           <div className="mt-3 hidden overflow-x-auto rounded-[10px] border border-line lg:block">
-            <table className="w-full min-w-[1440px] table-fixed border-separate border-spacing-0 text-body">
+            <table className="w-full min-w-[1350px] table-fixed border-separate border-spacing-0 text-body">
               <thead>
                 <tr className="text-left text-small text-ink-4">
                   {COLUMNS.map(([key, label, w], i) => (
@@ -364,10 +324,8 @@ function CustomerList({ customers, ready, error, onRetry, catalog, view, setView
                     <td className="group-hover:bg-surface-subtle"><PaidCell c={c} /></td>
                     <td className="group-hover:bg-surface-subtle"><ExpiryCell c={c} now={now} /></td>
                     <td className="group-hover:bg-surface-subtle"><FollowCell c={c} now={now} /></td>
-                    <td className="truncate text-ink-3 group-hover:bg-surface-subtle">{c.lead.owner || <span className="text-ink-4">Unassigned</span>}</td>
                     <td className="group-hover:bg-surface-subtle" onClick={(e) => e.stopPropagation()}>
                       <span className="flex items-center">
-                        <IconButton label={`Call ${c.lead.name}`} onClick={() => openCall(c.lead.phone)}><Phone className="h-4 w-4" /></IconButton>
                         <IconButton label={`WhatsApp ${c.lead.name}`} onClick={() => onWhatsApp(c.lead.phone)}><WhatsAppIcon className="h-4 w-4" /></IconButton>
                         <IconButton label={`More for ${c.lead.name}`} onClick={(e) => onMenu(c, e.currentTarget)}><MoreHorizontal className="h-4 w-4" /></IconButton>
                       </span>
@@ -406,7 +364,7 @@ const Facts = ({ rows }) => (
 );
 const EditButton = (props) => <Small {...props}><Pencil className="h-3 w-3" /> Edit</Small>;
 
-function Overview({ c, latest, now, rules, go, dialog }) {
+function Overview({ c, latest, now, rules, go, dialog, onWhatsApp }) {
   const l = c.lead;
   const needs = customerTriggers(c, rules, now);
   const b = c.nextBooking;
@@ -415,7 +373,7 @@ function Overview({ c, latest, now, rules, go, dialog }) {
     if (t.trigger === "payment") return <Small onClick={() => dialog({ type: "payment", orderId: t.orderId })}>Record payment</Small>;
     if (t.trigger === "notStarted") return <Small onClick={() => dialog({ type: "booking", serviceId: s.id })}>Schedule session</Small>;
     if (t.trigger === "expiry" || t.trigger === "sessions") return <Small onClick={() => dialog({ type: "extend", s })}>{s.kind === "nursing" ? "Extend service" : "Add sessions"}</Small>;
-    return <Small onClick={() => openCall(l.phone)}><Phone className="h-3 w-3" /> Call</Small>;
+    return <Small onClick={() => onWhatsApp(l.phone)}><WhatsAppIcon className="h-3 w-3" /> WhatsApp</Small>;
   };
   return (
     <div className="space-y-4">
@@ -447,7 +405,7 @@ function Overview({ c, latest, now, rules, go, dialog }) {
           ]} />
         </Card>
         <Card title="Personal information" action={<EditButton onClick={() => dialog({ type: "details" })} />}>
-          <Facts rows={[["Phone", l.phone], ["Email", l.email], ["Area", l.zone], ["Address", l.address], ["Lead source", l.source], ["Sales owner", l.owner || "Unassigned"], ["Customer since", c.since ? fmtDay(ymdIst(c.since), now) : null]]} />
+          <Facts rows={[["Phone", l.phone], ["Email", l.email], ["Area", l.zone], ["Address", l.address], ["Lead source", l.source], ["Customer since", c.since ? fmtDay(ymdIst(c.since), now) : null]]} />
         </Card>
         <Card title={c.stage === "P" ? "Pregnancy" : "Baby"} action={<EditButton onClick={() => dialog({ type: "details" })} />}>
           <Facts rows={[["Care stage", c.title], [c.stage === "P" ? "Progress" : "Age", c.detail], c.stage === "P" ? ["Due date", l.dueDate ? fmtDay(ymdIst(l.dueDate), now) : null] : ["Birth date", l.babyDob ? fmtDay(ymdIst(l.babyDob), now) : null], ["Babies", l.babies], ["Hospital", l.hospital]]} />
@@ -819,11 +777,9 @@ function Profile({ c, tab, setTab, dialog, menu, onBack, onMore, now, rules, tim
             <span className="tabular-nums"><Phone aria-hidden="true" />{l.phone || "No phone"}</span>
             <span><Mail aria-hidden="true" />{l.email || "No email"}</span>
             <span><StageIcon aria-hidden="true" />{[c.title, c.detail].filter(Boolean).join(" · ")}</span>
-            <span><UserRound aria-hidden="true" />{l.owner || "Unassigned"}</span>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <SecondaryButton onClick={() => openCall(l.phone)}><Phone className="h-3.5 w-3.5" /> Call</SecondaryButton>
           <SecondaryButton onClick={() => onWhatsApp(l.phone)}><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</SecondaryButton>
           <SecondaryButton onClick={() => dialog({ type: "payment" })}><IndianRupee className="h-3.5 w-3.5" /> Record Payment</SecondaryButton>
           <SecondaryButton onClick={() => dialog({ type: "followup" })}><CalendarPlus className="h-3.5 w-3.5" /> Add Follow-up</SecondaryButton>
@@ -839,7 +795,7 @@ function Profile({ c, tab, setTab, dialog, menu, onBack, onMore, now, rules, tim
       <TabBar label="Customer details" value={tab} onChange={(id) => go(id)} tabs={PROFILE_TABS.map(([id, name]) => [id, name, badge[id] || null])} />
 
       <div role="tabpanel" aria-label={PROFILE_TABS.find(([id]) => id === tab)[1]} className="pt-5">
-        {tab === "overview" && <Overview c={c} latest={events.find((e) => CONTACT.has(e.kind))} now={now} rules={rules} go={go} dialog={dialog} />}
+        {tab === "overview" && <Overview c={c} latest={events.find((e) => CONTACT.has(e.kind))} now={now} rules={rules} go={go} dialog={dialog} onWhatsApp={onWhatsApp} />}
         {tab === "services" && (c.services.length ? (
           <>
             {!c.activeCount && <p className="mb-3 text-body text-ink-4">{c.status === "Completed" ? "All services are completed." : "No active services right now."}</p>}
@@ -1021,7 +977,7 @@ export default function PaidCustomers({ cx, customers, rules, leads, setLeads, f
       {dlg?.type === "cancel" && c && <CancelServiceDialog s={dlg.s} order={c.purchases.find((o) => o.id === dlg.s.closure_id)} act={cx.act} onClose={close} onDone={saved} />}
       {dlg?.type === "value" && c && <OrderValueDialog p={dlg.p} act={cx.act} onClose={close} onDone={saved} />}
       {dlg?.type === "rules" && <RulesDialog rules={rules} act={cx.act} onClose={close} onDone={showToast} />}
-      {dlg?.type === "details" && target && <DetailsDialog lead={target.lead} owners={owners} onSave={saveDetails} onClose={close} />}
+      {dlg?.type === "details" && target && <DetailsDialog lead={target.lead} onSave={saveDetails} onClose={close} />}
       {dlg?.type === "followup" && target && <FollowUpDialog lead={target.lead} task={dlg.task} owners={owners} onSave={saveTask} onClose={close} />}
     </div>
   );
