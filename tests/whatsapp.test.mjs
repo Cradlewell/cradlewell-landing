@@ -169,6 +169,7 @@ test("care stage from what the customer wrote: born, expecting, or not said", ()
     "She was born early, her due date was 20 Dec",
     "Baby at home",
     "👶 Baby is Born",
+    "Baby at home 👶",
     "Baby born 10 days back, need japa care",
   ];
   for (const t of born) assert.equal(babyStageFromText(t), "B", t);
@@ -183,5 +184,7 @@ test("care stage from what the customer wrote: born, expecting, or not said", ()
   ];
   for (const t of expecting) assert.notEqual(babyStageFromText(t), "B", t);
   for (const t of expecting.slice(0, 4)) assert.equal(babyStageFromText(t), "P", t);
+  // The WhatsApp flow's pregnancy buttons, old and new
+  for (const t of ["Pregnant", "Pregnant 🤰", "I am pregnant", "Expecting a baby", "Still expecting"]) assert.equal(babyStageFromText(t), "P", t);
   for (const t of ["Hi", "What is the price?", "Please call me", "Month 4", ""]) assert.equal(babyStageFromText(t), null, t);
 });

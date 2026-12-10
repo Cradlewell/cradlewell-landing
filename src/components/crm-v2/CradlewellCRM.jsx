@@ -1437,7 +1437,7 @@ const fmtFollowUp = (l, now) => {
 // get() may return an array (e.g. services); a filter matches if any value is selected
 const FILTER_FIELDS = [
   { id: "stage", label: "Sales stage", values: STAGES.map((s) => s.id), get: (l) => l.stage },
-  { id: "care", label: "Care stage", values: ["Pregnancy", "Born"], get: (l) => (l.careKind === "P" ? "Pregnancy" : "Born") },
+  { id: "care", label: "Care stage", values: ["Pregnancy", "Born"], get: (l) => (l.careUnknown ? "" : l.careKind === "P" ? "Pregnancy" : "Born") },
   { id: "services", label: "Required service", values: SERVICES, get: (l) => l.services },
   { id: "programs", label: "Postnatal program", values: POSTNATAL_PROGRAMS, get: (l) => l.programs || [] },
   { id: "prenatal", label: "Prenatal program", values: PRENATAL_PROGRAMS, get: (l) => l.prenatalPrograms || [] },
@@ -1459,15 +1459,14 @@ const FIELD = Object.fromEntries(FILTER_FIELDS.map((f) => [f.id, f]));
 const fieldMatches = (l, f, value) => [].concat(FIELD[f].get(l)).includes(value);
 
 // Won leads are customers: they leave the Leads tabs and live in Paid customers
+// A lead that hasn't said whether they're expecting or the baby is born shows only under All
 const LEAD_TABS = [
+  { id: "all", label: "All", fn: (l) => l.stage !== "Won" },
   { id: "pregnancy", label: "Pregnancy", fn: (l) => l.stage !== "Won" && l.careKind === "P" && !l.careUnknown },
   { id: "born", label: "Baby born", fn: (l) => l.stage !== "Won" && l.careKind === "B" && !l.careUnknown },
-  { id: "unknown", label: "Not known yet", fn: (l) => l.stage !== "Won" && !!l.careUnknown },
-  // No tab button: only saved views and My day's "new leads" link use it
-  { id: "all", label: "All", hidden: true, fn: (l) => l.stage !== "Won" },
 ];
 const DRAG_LEAD = "text/x-cw-lead";
-const CARE_DROP = { pregnancy: "P", born: "B", unknown: "?" }; // tabs a lead can be dropped on, and the care stage they set
+const CARE_DROP = { pregnancy: "P", born: "B" }; // tabs a lead can be dropped on, and the care stage they set
 // While dragging, the pointer carries a small chip with the lead's ID and name, not the whole row
 function leadDragImage(e, l) {
   const chip = document.createElement("div");
@@ -1477,7 +1476,7 @@ function leadDragImage(e, l) {
   e.dataTransfer.setDragImage(chip, 12, 16);
   setTimeout(() => chip.remove(), 0);
 }
-const leadTab = (l) => (l.careUnknown ? "unknown" : l.careKind === "B" ? "born" : "pregnancy");
+const leadTab = (l) => (l.careUnknown ? "all" : l.careKind === "B" ? "born" : "pregnancy");
 // Leads and Pipeline search: name, phone number (spaces, dashes and a +91 / 0
 // prefix are ignored, 3+ digits) or customer ID (CW-C-0575, or just 575)
 const leadMatchesSearch = (l, query) => {
@@ -4175,7 +4174,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
   const [activeView, setActiveView] = useState(null);
   // Opened from another section (the inbox): Back goes there, not to the Leads list
   const [backTo, setBackTo] = useState(null); // { nav, label }
-  const [tab, setTab] = useState("pregnancy");
+  const [tab, setTab] = useState("all");
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState({}); // field id -> [values]
   const [sort, setSort] = useState(DEFAULT_SORT);
@@ -4226,7 +4225,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
     setQuery("");
     setSelected(new Set());
     setActiveView(v);
-    setTab(v?.tab || "all");
+    setTab(LEAD_TABS.some((t) => t.id === v?.tab) ? v.tab : "all"); // a view may have saved a tab that's gone
     setFilters(v?.filters || {});
     setSort(v?.sort || DEFAULT_SORT);
   }, [viewRequest]);
@@ -4241,14 +4240,14 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
     if (activeView.sort) setSort(DEFAULT_SORT);
     if (activeView.custom) {
       setFilters({});
-      setTab("pregnancy");
+      setTab("all");
     }
     setActiveView(null);
   };
   useEffect(() => {
     if (firstTime(recordRequest)) {
       const rl = leads.find((x) => x.id === recordRequest.id);
-      setTab(rl ? leadTab(rl) : "pregnancy");
+      setTab(rl ? leadTab(rl) : "all");
       setRecordId(recordRequest.id);
       setBackTo(recordRequest.back || null);
     }
@@ -4269,7 +4268,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
     if (!id) return;
     const ids = selected.has(id) ? [...selected] : [id];
     const kind = CARE_DROP[toTab];
-    setLeads((prev) => prev.map((l) => (ids.includes(l.id) ? (kind === "?" ? { ...l, careUnknown: true } : { ...l, careKind: kind, careUnknown: false }) : l)));
+    setLeads((prev) => prev.map((l) => (ids.includes(l.id) ? { ...l, careKind: kind, careUnknown: false } : l)));
     setSelected(new Set());
     const one = leads.find((l) => l.id === ids[0]);
     showToast(`${ids.length > 1 ? `${ids.length} leads` : one?.name || "Lead"} moved to ${LEAD_TABS.find((t) => t.id === toTab).label}`);
@@ -4518,7 +4517,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
       case "stage":
         return editableCell("stage", l, <StageLabel lead={l} />);
       case "care":
-        return <span className="text-ink whitespace-nowrap tabular-nums">{l.careUnknown ? <span className="text-ink-4">Not known yet</span> : born ? careLabel(l, now) : (careStage(l, now).split(" · ")[1] || <span className="text-ink-4">Expecting</span>)}</span>;
+        return <span className="text-ink whitespace-nowrap tabular-nums">{l.careUnknown ? NA : born ? careLabel(l, now) : (careStage(l, now).split(" · ")[1] || <span className="text-ink-4">Expecting</span>)}</span>;
       case "value": {
         const v = packageValue(l);
         return v ? num(fmtINR(v)) : NA;
@@ -4788,7 +4787,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
 
         {/* View tabs */}
         <div className="cw-fade-in mt-6 flex items-center gap-5 border-b border-line overflow-x-auto" style={{ animationDelay: "70ms" }}>
-          {LEAD_TABS.filter((t) => !t.hidden || tab === t.id).map((t) => (
+          {LEAD_TABS.map((t) => (
             <button
               key={t.id}
               onClick={() => {
