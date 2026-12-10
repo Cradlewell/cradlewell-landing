@@ -36,6 +36,7 @@ module.exports = {
           tint: rgb("--cw-brand-tint"),
           line: rgb("--cw-brand-line"),
         },
+        wa: { DEFAULT: rgb("--cw-wa"), strong: rgb("--cw-wa-strong") },
       },
       fontSize: {
         micro: "10px",

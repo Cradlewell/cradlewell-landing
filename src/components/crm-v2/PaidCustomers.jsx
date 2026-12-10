@@ -5,11 +5,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, AlertCircle, ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Baby, CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronDown, ChevronLeft, ChevronRight,
-  Clock, Download, HeartHandshake, IndianRupee, List, Mail, MessageCircle, MoreHorizontal, Pencil, Phone, PhoneCall, Plus, Printer,
+  Clock, Download, HeartHandshake, IndianRupee, List, Mail, MoreHorizontal, Pencil, Phone, PhoneCall, Plus, Printer,
   RefreshCw, RotateCcw, Search, Sprout, StickyNote, Users, Wallet, X,
 } from "lucide-react";
 import { crmPath } from "@/lib/crm-host";
-import { ACT_ICON, FixedMenu, MenuItem, MenuSep, SecondaryButton, WhatsAppIcon, chatOf, describeEvent, fmtINR, inputCls, uid } from "./CradlewellCRM";
+import { ACT_ICON, FixedMenu, MenuItem, MenuSep, SecondaryButton, WhatsAppIcon, chatOf, describeEvent, fmtINR, inputCls, uid, waText } from "./CradlewellCRM";
 import { fmtIstTime, fmtIstWhen, istDayDiff } from "./myday";
 import {
   CARDS, EMPTY_FILTERS, PAYMENT_STATUS, addDays, countServiceDays, customerTriggers, customersCsv, daysUntil, filterCount, groupServices,
@@ -181,7 +181,7 @@ const ExpiryCell = ({ c, now }) => {
   return <><span className={soon ? "font-medium text-amber-700" : "text-ink-2"}>{fmtDay(c.nextExpiry, now)}</span>{soon && <span className="block text-small text-amber-700">{left === 0 ? "Today" : `${count(left, "day")} left`}</span>}</>;
 };
 const FollowCell = ({ c, now }) =>
-  c.nextTask ? <><span className={c.nextTask.due < now ? "text-red-700" : "text-ink-2"}>{fmtIstWhen(c.nextTask.due, now)}</span><span className="block truncate text-small text-ink-4" title={c.nextTask.action}>{c.nextTask.action}</span></> : <Dash />;
+  c.nextTask ? <><span className={c.nextTask.due < now ? "text-red-700" : "text-ink-2"}>{fmtIstWhen(c.nextTask.due, now)}</span><span className="block truncate text-small text-ink-4" title={c.nextTask.action}>{waText(c.nextTask.action)}</span></> : <Dash />;
 
 function Skeleton() {
   const bar = (w) => <div className={`h-3 animate-pulse rounded bg-surface-active motion-reduce:animate-none ${w}`} />;
@@ -356,7 +356,7 @@ const Card = ({ title, action, children, className = "" }) => (
 );
 const Facts = ({ rows }) => (
   <dl className="grid grid-cols-[minmax(96px,auto)_1fr] gap-x-4 gap-y-2 text-body">
-    {rows.map(([k, v]) => <React.Fragment key={k}><dt className="text-ink-4">{k}</dt><dd className="min-w-0 break-words text-ink">{v || <Dash />}</dd></React.Fragment>)}
+    {rows.map(([k, v]) => <React.Fragment key={k}><dt className="text-ink-4">{k}</dt><dd className="min-w-0 break-words text-ink">{waText(v) || <Dash />}</dd></React.Fragment>)}
   </dl>
 );
 const EditButton = (props) => <Small {...props}><Pencil className="h-3 w-3" /> Edit</Small>;
@@ -370,7 +370,7 @@ function Overview({ c, latest, now, rules, go, dialog, onWhatsApp }) {
     if (t.trigger === "payment") return <Small onClick={() => dialog({ type: "payment", orderId: t.orderId })}>Record payment</Small>;
     if (t.trigger === "notStarted") return <Small onClick={() => dialog({ type: "booking", serviceId: s.id })}>Schedule session</Small>;
     if (t.trigger === "expiry" || t.trigger === "sessions") return <Small onClick={() => dialog({ type: "extend", s })}>{s.kind === "nursing" ? "Extend service" : "Add sessions"}</Small>;
-    return <Small onClick={() => onWhatsApp(chatOf(l))}><WhatsAppIcon className="h-3 w-3" /> WhatsApp</Small>;
+    return <Small onClick={() => onWhatsApp(chatOf(l))}><WhatsAppIcon className="h-3 w-3" /> {waText("WhatsApp")}</Small>;
   };
   return (
     <div className="space-y-4">
@@ -397,7 +397,7 @@ function Overview({ c, latest, now, rules, go, dialog, onWhatsApp }) {
         <Card title="Coming up">
           <Facts rows={[
             ["Next booking", b ? <>{fmtIstWhen(b.start_at, now)}<span className="block text-small text-ink-4">{b.service.name}{b.professional ? ` · ${b.professional}` : ""}</span></> : "No upcoming bookings"],
-            ["Next follow-up", c.nextTask ? <>{fmtIstWhen(c.nextTask.due, now)}<span className="block text-small text-ink-4">{c.nextTask.action}</span></> : "None"],
+            ["Next follow-up", c.nextTask ? <>{fmtIstWhen(c.nextTask.due, now)}<span className="block text-small text-ink-4">{waText(c.nextTask.action)}</span></> : "None"],
             ["Latest contact", latest ? <>{fmtIstWhen(latest.at, now)}<span className="block text-small text-ink-4">{latest.title}</span></> : null],
           ]} />
         </Card>
@@ -460,7 +460,7 @@ function ServiceCard({ s, now, order, menu, go, dialog }) {
 
 const Segment = ({ options, value, onChange, label }) => (
   <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
-    {options.map(([id, name]) => <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)} className={`h-7 rounded-md px-2.5 text-small transition-colors duration-150 ${value === id ? "bg-brand-tint font-medium text-brand-strong" : "text-ink-3 hover:bg-surface-hover"}`}>{name}</button>)}
+    {options.map(([id, name]) => <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)} className={`h-7 rounded-md px-2.5 text-small transition-colors duration-150 ${value === id ? "bg-brand-tint font-medium text-brand-strong" : "text-ink-3 hover:bg-surface-hover"}`}>{waText(name)}</button>)}
   </div>
 );
 
@@ -643,7 +643,7 @@ function Payments({ c, now, dialog, showToast }) {
 }
 
 const KINDS = { whatsapp: "WhatsApp", note: "Notes", consult: "Consultations", purchase: "Purchases", payment: "Payments", renewal: "Renewals" };
-const KIND_ICON = { call: PhoneCall, whatsapp: MessageCircle, note: StickyNote, consult: CalendarCheck, payment: IndianRupee, purchase: HeartHandshake, renewal: RefreshCw };
+const KIND_ICON = { call: PhoneCall, whatsapp: WhatsAppIcon, note: StickyNote, consult: CalendarCheck, payment: IndianRupee, purchase: HeartHandshake, renewal: RefreshCw };
 const SESSION_END = { completed: "completed", no_show: "missed", cancelled: "cancelled" };
 const CONSULT_END = { done: "done", noshow: "missed", cancelled: "cancelled" };
 
@@ -698,7 +698,7 @@ function History({ events, now, onAdd }) {
               return (
                 <li key={e.id} className="flex items-start gap-3 border-b border-line-subtle py-2.5">
                   <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-hover text-ink-3"><Icon className="h-3.5 w-3.5" /></span>
-                  <span className="min-w-0 flex-1 text-body"><span className="font-medium">{e.title}</span>{e.text && <span className="block whitespace-pre-line break-words text-ink-3">{e.text}</span>}</span>
+                  <span className="min-w-0 flex-1 text-body"><span className="font-medium">{waText(e.title)}</span>{e.text && <span className="block whitespace-pre-line break-words text-ink-3">{e.text}</span>}</span>
                   <span className="max-w-[160px] shrink-0 text-right text-small tabular-nums text-ink-4">{fmtIstTime(e.at)}{e.by && <span className="block truncate" title={e.by}>{e.by}</span>}</span>
                 </li>
               );
@@ -722,8 +722,8 @@ function FollowUps({ tasks, now, dialog, onDone }) {
         {open.map((f) => (
           <li key={f.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[10px] border border-line-control px-4 py-3">
             <span className="min-w-[220px] flex-1 text-body">
-              <span className="block font-medium">{f.action}</span>
-              <span className="mt-0.5 block text-small text-ink-4"><span className={f.due < now ? "font-medium text-red-700" : ""}>{fmtIstWhen(f.due, now)}{f.due < now ? " · overdue" : ""}</span> · {f.type} · {f.owner}{f.priority ? ` · ${f.priority} priority` : ""}{f.trigger ? " · suggested" : ""}</span>
+              <span className="block font-medium">{waText(f.action)}</span>
+              <span className="mt-0.5 block text-small text-ink-4"><span className={f.due < now ? "font-medium text-red-700" : ""}>{fmtIstWhen(f.due, now)}{f.due < now ? " · overdue" : ""}</span> · {waText(f.type)} · {f.owner}{f.priority ? ` · ${f.priority} priority` : ""}{f.trigger ? " · suggested" : ""}</span>
               {f.notes && <span className="mt-1 block text-small text-ink-3">{f.notes}</span>}
             </span>
             <span className="flex gap-2"><Small onClick={() => dialog({ type: "followup", task: f })}>Reschedule</Small><Small onClick={() => onDone(f)}><Check className="h-3 w-3" /> Mark as Completed</Small></span>
@@ -777,7 +777,7 @@ function Profile({ c, tab, setTab, dialog, menu, onBack, onMore, now, rules, tim
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <SecondaryButton onClick={() => onWhatsApp(chatOf(l))}><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</SecondaryButton>
+          <SecondaryButton onClick={() => onWhatsApp(chatOf(l))}><WhatsAppIcon className="h-3.5 w-3.5" /> {waText("WhatsApp")}</SecondaryButton>
           <SecondaryButton onClick={() => dialog({ type: "payment" })}><IndianRupee className="h-3.5 w-3.5" /> Record Payment</SecondaryButton>
           <SecondaryButton onClick={() => dialog({ type: "followup" })}><CalendarPlus className="h-3.5 w-3.5" /> Add Follow-up</SecondaryButton>
           {addFirst}

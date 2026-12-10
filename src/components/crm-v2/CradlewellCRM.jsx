@@ -9,7 +9,7 @@ import {
   EyeOff, Globe, Infinity as InfinityIcon, CalendarClock, UserRound, Zap, Weight, SunMoon, Timer, CircleX, CalendarCheck, CalendarPlus,
   HandHeart, Wallet, IdCard, CalendarRange, StickyNote, FileText, MoreHorizontal, Copy, ChevronLeft, Send, Paperclip, PhoneCall, Slash, ArrowRightLeft, Pencil, CheckCheck, PhoneMissed, Image as ImageIcon,
   ArrowLeft, CircleCheck, Rows3, Video, UserX, Sprout, List,
-  LogOut, Flag, ChevronUp, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
+  LogOut, Flag, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
 import { EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser } from "./whatsapp-inbox";
@@ -132,14 +132,21 @@ function Kbd({ children }) {
 }
 
 // Simple WhatsApp-style glyph: speech bubble with a handset inside
-export function WhatsAppIcon({ className = "h-4 w-4" }) {
+// `plain` takes the text colour around it instead, for use on a solid green button
+export function WhatsAppIcon({ className = "h-4 w-4", plain }) {
   return (
-    <svg viewBox="0 0 24 24" className={`shrink-0 ${className}`} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={`shrink-0 ${className} ${plain ? "" : "!text-wa"}`} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M3.5 20.5l1.3-4.1A8.5 8.5 0 1 1 8 19.6z" />
       <path d="M9.2 8.6c-.3.9 0 2.3 1.1 3.6 1.2 1.4 2.8 2.2 3.9 2l.9-1-1.6-1.1-.8.6c-.6-.3-1.4-1-1.8-1.7l.6-.8-1-1.7z" fill="currentColor" strokeWidth="0.6" />
     </svg>
   );
 }
+
+// Shows the word "WhatsApp" in WhatsApp green wherever it appears in a label
+export const waText = (t) =>
+  typeof t === "string" && t.includes("WhatsApp")
+    ? t.split(/(WhatsApp)/).map((p, i) => (p === "WhatsApp" ? <span key={i} className="text-wa-strong">{p}</span> : p))
+    : t;
 
 function GhostIcon({ title, onClick, active, children }) {
   return (
@@ -375,7 +382,7 @@ function LeadDrawer({ lead, onClose, onToast }) {
 
               <div className="flex gap-2">
                 <button onClick={() => openWhatsApp(chatOf(l))} className="flex-1 h-9 rounded-lg text-body-lg leading-5 font-medium border border-line-control hover:bg-stone-50 flex items-center justify-center gap-1.5">
-                  <MessageCircle className="h-4 w-4" /> WhatsApp
+                  <WhatsAppIcon className="h-4 w-4" /> {waText("WhatsApp")}
                 </button>
               </div>
 
@@ -387,7 +394,7 @@ function LeadDrawer({ lead, onClose, onToast }) {
                 ].map(([k, v]) => (
                   <div key={k} className="flex gap-4">
                     <dt className="w-20 shrink-0 text-small leading-4 text-ink-4 pt-0.5">{k}</dt>
-                    <dd className="text-ink">{v || "—"}</dd>
+                    <dd className="text-ink">{waText(v) || "—"}</dd>
                   </div>
                 ))}
               </dl>
@@ -398,7 +405,7 @@ function LeadDrawer({ lead, onClose, onToast }) {
                   {activities.map((a, i) => (
                     <li key={a} className="pl-4 relative">
                       <span className="absolute -left-[4.5px] top-1.5 h-2 w-2 rounded-full bg-line-strong" />
-                      <div className="text-body-lg leading-5">{a}</div>
+                      <div className="text-body-lg leading-5">{waText(a)}</div>
                       <div className="text-small leading-4 text-ink-4">{["Today", "Yesterday", "2 days ago"][i]}</div>
                     </li>
                   ))}
@@ -481,7 +488,7 @@ function CommandPalette({ open, onClose, leads, onSelect }) {
                   <Avatar name={l.name} tone="neutral" />
                   <div className="flex-1 min-w-0">
                     <div className="text-body-lg leading-5 font-medium">{l.name}</div>
-                    <div className="text-small leading-4 text-ink-3 truncate">{[l.stage, l.source].filter(Boolean).join(" · ")}</div>
+                    <div className="text-small leading-4 text-ink-3 truncate">{waText([l.stage, l.source].filter(Boolean).join(" · "))}</div>
                   </div>
                   {i === idx && <CornerDownLeft className="h-3.5 w-3.5 text-ink-4" />}
                 </button>
@@ -532,7 +539,7 @@ const QUEUE_TABS = [
 ];
 const KIND_FILTERS = { followups: { label: "Follow-ups only", test: (r) => !!r.taskId } };
 const QUEUE_PREVIEW = 4; // rows each list shows until "Show all" is clicked
-const KIND_ICON = { reply: MessageCircle, consultOutcome: CalendarCheck, newLead: UserPlus, payment: IndianRupee, booking: CalendarPlus, postConsult: CalendarCheck, contact: WhatsAppIcon, review: Clock, schedule: CalendarClock };
+const KIND_ICON = { reply: WhatsAppIcon, consultOutcome: CalendarCheck, newLead: UserPlus, payment: IndianRupee, booking: CalendarPlus, postConsult: CalendarCheck, contact: WhatsAppIcon, review: Clock, schedule: CalendarClock };
 const WAIT_REASONS = ["Discussing with family", "Waiting for the baby's arrival", "Comparing options", "Will confirm after hospital discharge"];
 const ACTION_DEFAULT = { contact: "Follow up on WhatsApp", newLead: "Follow up on WhatsApp", postConsult: "Follow up on the plan", reply: "Follow up on WhatsApp", review: "Check in", booking: "Book a consultation", payment: "Payment follow-up", schedule: "Follow up on WhatsApp" };
 const mdBtn = (v = "secondary") => `${btn(v, "sm")} h-8`;
@@ -688,7 +695,7 @@ function ActionDialog({ mode, row, lead, now, onCancel, onSubmit, onHandoff }) {
                     {FU_TYPES.map((t) => (
                       <button key={t} type="button" aria-pressed={type === t} onClick={() => setType(t)} className={`h-8 rounded-md border px-2.5 text-small inline-flex items-center gap-1.5 transition-colors duration-150 ${type === t ? "border-ink bg-surface-hover" : "border-line-control text-ink-3 hover:border-line-strong"}`}>
                         <span className={`h-1.5 w-1.5 rounded-full ${FU_TYPE_COLOR[t].dot}`} />
-                        {t}
+                        {waText(t)}
                       </button>
                     ))}
                   </div>
@@ -837,8 +844,8 @@ function ActionRow({ row, now, selected, called, onSelect, onOpenLead, onWhatsAp
             {row.stage && row.kind === "schedule" && <span className="text-small text-ink-4">· {row.stage}</span>}
           </div>
           <div className="mt-0.5 text-body text-ink-2">
-            {row.reason}
-            {row.nextAction && row.nextAction !== row.reason && row.kind !== "schedule" && <span className="text-ink-4"> · Next: {row.nextAction}</span>}
+            {waText(row.reason)}
+            {row.nextAction && row.nextAction !== row.reason && row.kind !== "schedule" && <span className="text-ink-4"> · Next: {waText(row.nextAction)}</span>}
           </div>
           <div className="mt-1 text-small leading-4 text-ink-4 tabular-nums">
             {row.kind !== "schedule" && (
@@ -847,20 +854,20 @@ function ActionRow({ row, now, selected, called, onSelect, onOpenLead, onWhatsAp
                 {" · "}
               </>
             )}
-            {lastContactText(row.lastContact, now)}
+            {waText(lastContactText(row.lastContact, now))}
           </div>
           {(row.note || row.automation || row.amount) && (
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-small leading-4 text-ink-4">
               {row.amount && <span>{row.amount.known ? `${fmtINR(row.amount.due)} due of ${fmtINR(row.amount.total)}` : "Amount not recorded yet"}</span>}
               {row.note && <span>{row.note[0].toUpperCase() + row.note.slice(1)}</span>}
-              {row.automation && <span className="inline-flex items-center gap-1"><WhatsAppIcon className="h-3 w-3" /> {row.automation}</span>}
+              {row.automation && <span className="inline-flex items-center gap-1"><WhatsAppIcon className="h-3 w-3" /> {waText(row.automation)}</span>}
             </div>
           )}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 pl-10 sm:pl-0 sm:justify-end sm:self-center" onClick={(e) => e.stopPropagation()}>
         {row.chat && row.kind !== "schedule" && (
-          <button type="button" onClick={onWhatsApp} className={mdBtn()} aria-label={`WhatsApp ${row.name}`}><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</button>
+          <button type="button" onClick={onWhatsApp} className={mdBtn()} aria-label={`WhatsApp ${row.name}`}><WhatsAppIcon className="h-3.5 w-3.5" /> {waText("WhatsApp")}</button>
         )}
         {row.kind === "schedule" && <button type="button" onClick={onOpenLead} className={mdBtn()}>Review lead</button>}
         {canSnooze && <button type="button" onClick={onSnooze} className={mdBtn("ghost")} aria-label={`Snooze ${row.name}`}><AlarmClock className="h-3.5 w-3.5" /> Snooze</button>}
@@ -2047,7 +2054,7 @@ function SearchSelect({ value, onChange, options, placeholder = "Search…" }) {
                 onClick={() => pick(o)}
                 className={`w-full flex items-center h-8 px-2 rounded-md text-body text-left ${i === idx ? "bg-surface-hover" : ""}`}
               >
-                <span className="flex-1">{o}</span>
+                <span className="flex-1">{waText(o)}</span>
                 {o === value && <Check className="h-3.5 w-3.5 text-ink-3" />}
               </button>
             ))
@@ -2376,7 +2383,7 @@ function LeadPanel({ lead, now, onClose, onSnooze, onToast, onOpenRecord }) {
 
             <div className="mt-5 grid grid-cols-3 gap-1.5">
               <SecondaryButton onClick={() => openWhatsApp(chatOf(l))} className="px-0 flex items-center justify-center gap-1.5 text-small">
-                <WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp
+                <WhatsAppIcon className="h-3.5 w-3.5" /> {waText("WhatsApp")}
               </SecondaryButton>
               <SecondaryButton onClick={(e) => setSnoozeAnchor(snoozeAnchor ? null : e.currentTarget)} className="px-0 flex items-center justify-center gap-1.5 text-small">
                 <AlarmClock className="h-3.5 w-3.5 shrink-0" /> Snooze
@@ -2447,11 +2454,11 @@ function LeadPanel({ lead, now, onClose, onSnooze, onToast, onOpenRecord }) {
               <PanelRow label="Lead source">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="text-ink-4"><SourceIcon source={l.source} /></span>
-                  {l.source}
+                  {waText(l.source)}
                 </span>
               </PanelRow>
               <PanelRow label="Last interaction">
-                {l.lastActivity.none ? <Muted>No interactions</Muted> : <span className="tabular-nums">{l.lastActivity.type} · {fmtRel(now - l.lastActivity.at)}</span>}
+                {l.lastActivity.none ? <Muted>No interactions</Muted> : <span className="tabular-nums">{waText(l.lastActivity.type)} · {fmtRel(now - l.lastActivity.at)}</span>}
               </PanelRow>
               <PanelRow label="Next follow-up"><FollowUp lead={l} now={now} /></PanelRow>
               <PanelRow label="Created"><span className="tabular-nums">{fmtDate(l.createdAt)}</span></PanelRow>
@@ -2795,7 +2802,7 @@ function Composer({ lead, tab, setTab, focusKey, onWhatsApp, onNote, onFollowUp,
               onClick={() => setTab(id)}
               className={`relative h-7 text-small transition-colors duration-150 ${tab === id ? "text-ink font-medium" : "text-ink-4 hover:text-ink"}`}
             >
-              {label}
+              {waText(label)}
               {tab === id && <span className="absolute -bottom-px left-0 right-0 h-[1.5px] rounded-full bg-ink" />}
             </button>
           ))}
@@ -3239,8 +3246,8 @@ function ActivityList({ events, now, limit, wrap }) {
           <li key={ev.id} className="cw-row-in flex items-start gap-3 py-2.5 min-w-0" style={{ animationDelay: `${Math.min(i, 7) * 40}ms` }}>
             <span className="mt-px h-[22px] w-[22px] shrink-0 rounded-md bg-surface-hover text-ink-3 flex items-center justify-center"><Icon className="h-3 w-3" strokeWidth={2} /></span>
             <div className={`min-w-0 flex-1 text-body leading-[22px] ${wrap ? "line-clamp-2" : "truncate"}`}>
-              <span className="font-medium text-ink">{title}</span>
-              {preview && <span className="text-ink-4"> {preview}</span>}
+              <span className="font-medium text-ink">{waText(title)}</span>
+              {preview && <span className="text-ink-4"> {waText(preview)}</span>}
             </div>
             <span className="shrink-0 text-small leading-[22px] text-ink-4 tabular-nums">{shortRel(ev.at, now)}</span>
           </li>
@@ -3266,7 +3273,7 @@ const OvCard = ({ title, right, children, className = "", style, delay = 0 }) =>
     {children}
   </section>
 );
-const Val = ({ children }) => <div className="mt-0.5 text-body-lg font-medium text-ink break-words">{children === null || children === undefined || children === "" ? <span className="font-normal text-ink-faint">—</span> : children}</div>;
+const Val = ({ children }) => <div className="mt-0.5 text-body-lg font-medium text-ink break-words">{children === null || children === undefined || children === "" ? <span className="font-normal text-ink-faint">—</span> : waText(children)}</div>;
 const editInput = "w-full h-8 rounded-md border border-line-control bg-white px-2 text-body outline-none focus:border-line-heavy";
 
 // A card of label/value pairs with a pencil that turns it into a small form
@@ -3458,7 +3465,7 @@ function FollowUpsTab({ items, now, onAdd, onDone }) {
     return (
       <li key={f.id} className="group h-11 flex items-center gap-3 text-body">
         <FuTypeIcon type={f.type} size="sm" />
-        <span className={`min-w-0 flex-1 truncate ${f.status === "done" ? "text-ink-4" : "text-ink"}`}>{f.action}</span>
+        <span className={`min-w-0 flex-1 truncate ${f.status === "done" ? "text-ink-4" : "text-ink"}`}>{waText(f.action)}</span>
         {f.status === "done" && f.outcome && <Tag label={f.outcome} className="text-small" />}
         <span className={`shrink-0 text-small tabular-nums ${f.status === "open" && d.late ? "text-red-700" : "text-ink-4"}`}>{f.status === "open" && g === "today" ? `Today, ${when}` : when}</span>
         {f.status === "open" && (
@@ -3513,7 +3520,7 @@ function FollowUpsTab({ items, now, onAdd, onDone }) {
   );
 }
 
-function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, showToast, dismissToast, onRequestStage, crumbRoot = "Leads", initialTab, onSell, consults = [], onDelete, followups = [], setFollowups, nav }) {
+function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, showToast, dismissToast, onRequestStage, crumbRoot = "Leads", initialTab, onSell, consults = [], onDelete, followups = [], setFollowups }) {
   const actions = useRecordActions({ lead, timeline, onUpdate, onEvent, showToast, dismissToast, onRequestStage });
   const isCustomer = lead.stage === "Won";
   const [tab, setTab] = useState(initialTab || "overview");
@@ -3555,7 +3562,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
     if (el) setInd({ left: el.offsetLeft, width: el.offsetWidth });
   }, [tab, tabs.length]);
 
-  /* ----- Keyboard: same keys as My day (J/K move, W WhatsApp, S snooze, E done, Esc back) ----- */
+  /* ----- Keyboard: same keys as My day (W WhatsApp, S snooze, E done, Esc back) ----- */
   const snoozeRef = useRef(null);
   const doneRef = useRef(null);
   useEffect(() => {
@@ -3565,9 +3572,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (document.querySelector('[role="dialog"]')) return;
       const key = e.key.toLowerCase();
-      if (key === "j" && nav?.next) nav.next();
-      else if (key === "k" && nav?.prev) nav.prev();
-      else if (key === "w") setTab("whatsapp");
+      if (key === "w") setTab("whatsapp");
       else if (key === "s" && snoozeRef.current) setMenu({ type: "snooze", anchor: snoozeRef.current });
       else if (key === "e" && doneRef.current) setMenu({ type: "done", anchor: doneRef.current });
       else if (e.key === "Escape") onBack();
@@ -3602,10 +3607,10 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
     grey: ["border-line-control bg-surface-subtle", "text-ink", "text-ink-4"],
   }[due?.tone || "grey"];
   const primary = unread || /whatsapp|reply/i.test(actionText || "")
-    ? { label: "Reply", Icon: MessageCircle, run: () => setTab("whatsapp") }
+    ? { label: "Reply", Icon: WhatsAppIcon, run: () => setTab("whatsapp") }
     : lead.stage === "Payment pending" || /link/i.test(actionText || "")
       ? { label: "Send link", Icon: Send, run: () => { openWhatsApp(chatOf(lead)); actions.setPayment("Link sent"); showToast("WhatsApp opened · paste the payment link. Marked as link sent"); } }
-      : { label: "WhatsApp", Icon: MessageCircle, run: () => setTab("whatsapp") };
+      : { label: "WhatsApp", Icon: WhatsAppIcon, run: () => setTab("whatsapp") };
   const ActionIcon = primary.Icon;
   const snoozeTo = (k) => {
     const d = new Date();
@@ -3752,13 +3757,6 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
             <button onClick={() => onBack()} title="Back (Esc)" className="inline-flex items-center gap-1 text-small text-ink-4 hover:text-ink transition-colors duration-150">
               <ChevronLeft className="h-3.5 w-3.5" /> {crumbRoot}
             </button>
-            {nav && (
-              <div className="ml-auto flex items-center gap-1 text-small text-ink-4 tabular-nums">
-                <span className="mr-1.5 hidden sm:inline">{nav.index + 1} of {nav.total}</span>
-                <button onClick={nav.prev} disabled={!nav.prev} title="Previous lead (K)" aria-label="Previous lead" aria-keyshortcuts="K" className="h-7 rounded-md border border-line-control px-1.5 inline-flex items-center gap-1 hover:bg-surface-subtle disabled:opacity-35 disabled:cursor-not-allowed"><ChevronUp className="h-3.5 w-3.5" /><Kbd>K</Kbd></button>
-                <button onClick={nav.next} disabled={!nav.next} title="Next lead (J)" aria-label="Next lead" aria-keyshortcuts="J" className="h-7 rounded-md border border-line-control px-1.5 inline-flex items-center gap-1 hover:bg-surface-subtle disabled:opacity-35 disabled:cursor-not-allowed"><ChevronDown className="h-3.5 w-3.5" /><Kbd>J</Kbd></button>
-              </div>
-            )}
           </div>
 
           {/* Header */}
@@ -3783,7 +3781,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
               </div>
             </div>
             <div className="cw-rise hidden sm:flex shrink-0 items-center gap-2" style={{ animationDelay: "90ms" }}>
-              <button onClick={() => setTab("whatsapp")} title="WhatsApp (W)" aria-keyshortcuts="W" className="inline-flex flex-none justify-center h-8 rounded-md px-3 inline-flex items-center gap-1.5 text-small font-medium text-white bg-brand hover:bg-brand-strong"><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</button>
+              <button onClick={() => setTab("whatsapp")} title="WhatsApp (W)" aria-keyshortcuts="W" className="inline-flex flex-none justify-center h-8 rounded-md px-3 inline-flex items-center gap-1.5 text-small font-medium text-ink bg-wa hover:bg-wa/80"><WhatsAppIcon plain className="h-3.5 w-3.5" /> WhatsApp</button>
               <button onClick={(e) => setMenu(menu?.type === "more" ? null : { type: "more", anchor: e.currentTarget })} aria-label="More" className={`h-9 w-9 sm:h-8 sm:w-8 rounded-lg border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle ${menu?.type === "more" ? "bg-surface-hover" : ""}`}><MoreHorizontal className="h-4 w-4" /></button>
             </div>
           </div>
@@ -3792,7 +3790,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
           <div className="cw-rise relative mt-5 -mx-5 px-5 sm:mx-0 sm:px-0 flex items-center gap-5 sm:gap-6 border-b border-line overflow-x-auto [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_85%,transparent)] sm:[mask-image:none]" style={{ animationDelay: "110ms" }}>
             {tabs.map(([id, label, count]) => (
               <button key={id} ref={(el) => (tabRefs.current[id] = el)} onClick={() => setTab(id)} className={`h-10 shrink-0 inline-flex items-center gap-1.5 text-body transition-colors duration-150 ${tab === id ? "text-ink font-medium" : "text-ink-4 hover:text-ink"}`}>
-                {label}
+                {waText(label)}
                 {count > 0 && <span className="text-small font-normal text-ink-4 tabular-nums">{count}</span>}
               </button>
             ))}
@@ -3807,11 +3805,11 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
                   <div className={`cw-rise rounded-xl border px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2.5 ${tone[0]}`} style={{ animationDelay: "60ms" }}>
                     <ActionIcon className={`h-4 w-4 shrink-0 ${tone[1]}`} />
                     <div className="min-w-0 flex-1">
-                      <div className={`text-body-lg font-medium ${tone[1]}`}>{actionText || "Follow up"}</div>
+                      <div className={`text-body-lg font-medium ${tone[1]}`}>{waText(actionText || "Follow up")}</div>
                       {due && <div className={`mt-0.5 text-small tabular-nums ${tone[2]}`}>{due.text}</div>}
                     </div>
                     <div className="w-full sm:w-auto flex items-center gap-2">
-                      <button onClick={primary.run} className="flex-1 sm:flex-none h-9 sm:h-8 rounded-md border border-black/10 bg-white px-3 text-small font-medium text-ink hover:bg-surface-subtle">{primary.label}</button>
+                      <button onClick={primary.run} className="flex-1 sm:flex-none h-9 sm:h-8 rounded-md border border-black/10 bg-white px-3 text-small font-medium text-ink hover:bg-surface-subtle">{waText(primary.label)}</button>
                       <button ref={snoozeRef} onClick={(e) => setMenu({ type: "snooze", anchor: e.currentTarget })} title="Snooze (S)" aria-label="Snooze" aria-keyshortcuts="S" className="h-9 sm:h-8 min-w-9 sm:min-w-8 rounded-lg border border-black/10 bg-white px-2 inline-flex items-center justify-center gap-1.5 text-small text-ink-2 hover:bg-surface-subtle"><Clock className="h-3.5 w-3.5" /><span className="hidden md:inline">Snooze</span></button>
                       <button ref={doneRef} onClick={(e) => setMenu({ type: "done", anchor: e.currentTarget })} title="Done (E)" aria-label="Done" aria-keyshortcuts="E" className="h-9 sm:h-8 min-w-9 sm:min-w-8 rounded-lg border border-black/10 bg-white px-2 inline-flex items-center justify-center gap-1.5 text-small text-ink-2 hover:bg-surface-subtle"><Check className="h-3.5 w-3.5" /><span className="hidden md:inline">Done</span></button>
                     </div>
@@ -3925,7 +3923,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
       </div>
       {/* Phones: the main actions sit at the bottom, in thumb reach */}
       <div className="sm:hidden shrink-0 border-t border-line bg-white px-4 pt-2.5 pb-[calc(10px+env(safe-area-inset-bottom))] flex items-center gap-2">
-        <button onClick={() => setTab("whatsapp")} className="flex-1 h-11 rounded-md inline-flex items-center justify-center gap-1.5 text-body font-medium text-white bg-brand hover:bg-brand-strong"><WhatsAppIcon className="h-4 w-4" /> WhatsApp</button>
+        <button onClick={() => setTab("whatsapp")} className="flex-1 h-11 rounded-md inline-flex items-center justify-center gap-1.5 text-body font-medium text-ink bg-wa hover:bg-wa/80"><WhatsAppIcon plain className="h-4 w-4" /> WhatsApp</button>
         <button onClick={(e) => setMenu(menu?.type === "more" ? null : { type: "more", anchor: e.currentTarget })} aria-label="More" className="h-11 w-11 shrink-0 rounded-md border border-line-control flex items-center justify-center text-ink-3"><MoreHorizontal className="h-4 w-4" /></button>
       </div>
 
@@ -3976,7 +3974,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
                   else closeMenu();
                 }}>
                   <span className={`h-1.5 w-1.5 rounded-full ${TAG_DOTS[o] || "bg-line-heavy"}`} />
-                  <span className="flex-1">{o}</span>
+                  <span className="flex-1">{waText(o)}</span>
                 </MenuItem>
               ))}
             </>
@@ -4433,7 +4431,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
           <span className="text-ink-4 whitespace-nowrap">No interactions</span>
         ) : (
           <span className="flex items-center gap-1.5 whitespace-nowrap text-ink">
-            {l.lastActivity.type}
+            {waText(l.lastActivity.type)}
           </span>
         );
       case "reason":
@@ -4490,7 +4488,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
         return (
           <span className="flex items-center gap-1.5 text-ink-3 whitespace-nowrap">
             <SourceIcon source={l.source} />
-            {l.source}
+            {waText(l.source)}
           </span>
         );
       case "interaction":
@@ -4498,7 +4496,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
           <span className="text-ink-4 whitespace-nowrap">No interactions</span>
         ) : (
           <span className="text-ink-3 whitespace-nowrap">
-            {l.lastActivity.type} · <span className="tabular-nums">{fmtRel(now - l.lastActivity.at)}</span>
+            {waText(l.lastActivity.type)} · <span className="tabular-nums">{fmtRel(now - l.lastActivity.at)}</span>
           </span>
         );
       case "next":
@@ -4579,12 +4577,6 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
       <>
         <LeadRecord
           key={recordLead.id}
-          nav={(() => {
-            const list = groups.flatMap((g) => g.rows);
-            const i = list.findIndex((l) => l.id === recordLead.id);
-            if (i < 0) return null;
-            return { index: i, total: list.length, prev: i > 0 ? () => setRecordId(list[i - 1].id) : null, next: i < list.length - 1 ? () => setRecordId(list[i + 1].id) : null };
-          })()}
           lead={recordLead}
           leads={leads}
           now={now}
@@ -5191,7 +5183,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
           )}
           {menu.type === "bulkTemplate" && (
             <>
-              <MenuHeading>WhatsApp template</MenuHeading>
+              <MenuHeading>{waText("WhatsApp template")}</MenuHeading>
               {WA_TEMPLATES.map((t) => (
                 <MenuItem
                   key={t}
@@ -5552,7 +5544,7 @@ function InboxDetails({ chat, lead, now, actions, onOpenRecord, onCreateLead }) 
           <EditSelect value={lead.package} options={PACKAGE_OPTIONS} width={180} emptyLabel="Set interest" onSave={(v) => set({ package: v })} />
         </DetailRow>
         <DetailRow icon={Megaphone} label="Source">
-          <EditSelect value={lead.source} options={SOURCES} render={(v) => <span className="inline-flex items-center gap-1.5"><span className="text-ink-4"><SourceIcon source={v} /></span>{v}</span>} onSave={(v) => set({ source: v })} />
+          <EditSelect value={lead.source} options={SOURCES} render={(v) => <span className="inline-flex items-center gap-1.5"><span className="text-ink-4"><SourceIcon source={v} /></span>{waText(v)}</span>} onSave={(v) => set({ source: v })} />
         </DetailRow>
         <DetailRow icon={Flag} label="Priority">
           <EditSelect value={leadPriority(lead)} options={PRIORITIES} width={160} render={(v) => <DotLabel dot={PRIORITY_DOT[v]}>{v}</DotLabel>} onSave={(v) => set({ priority: v })} />
@@ -5562,7 +5554,7 @@ function InboxDetails({ chat, lead, now, actions, onOpenRecord, onCreateLead }) 
       <div className="mt-4 text-small font-medium text-ink-4 mb-1.5">Next step</div>
       {hasUpcoming ? (
         <div className={`rounded-xl border px-3 py-2.5 ${overdue ? "border-red-200 bg-red-50/50" : today ? "border-amber-200 bg-amber-50/50" : "border-line"}`}>
-          <div className="text-body leading-snug">{lead.needsReply ? "Reply on WhatsApp" : lead.nextAction || NEXT_ACTION_BY_STAGE[lead.stage]}</div>
+          <div className="text-body leading-snug">{waText(lead.needsReply ? "Reply on WhatsApp" : lead.nextAction || NEXT_ACTION_BY_STAGE[lead.stage])}</div>
           <div className="mt-0.5 flex items-center justify-between">
             <FollowUp lead={lead} now={now} />
             <button onClick={(e) => setDoneAnchor(e.currentTarget)} className="h-6 rounded-md border border-line-control bg-white px-2 text-small inline-flex items-center gap-1 hover:bg-surface-subtle"><Check className="h-3 w-3" /> Done</button>
@@ -6129,7 +6121,7 @@ ${text}` : "📷 Photo") : text, at: new Date() });
                 <span className="h-12 w-12 shrink-0 rounded-full bg-[#dfe5e7] text-[#54656f] flex items-center justify-center text-body font-medium tracking-wide">{initials(nm)}</span>
                 <span className="min-w-0 flex-1 py-3 pr-3 border-b border-[#e9edef]">
                   <span className="block truncate text-body-lg text-[#111b21]">{nm}</span>
-                  <span className="mt-0.5 block truncate text-body text-[#667781] tabular-nums">{l ? [showPhone(c.phone), l.source].filter(Boolean).join(" · ") : "Not a lead yet"}</span>
+                  <span className="mt-0.5 block truncate text-body text-[#667781] tabular-nums">{l ? waText([showPhone(c.phone), l.source].filter(Boolean).join(" · ")) : "Not a lead yet"}</span>
                 </span>
               </button>
             );
@@ -6227,7 +6219,7 @@ const FU_TYPES = ["WhatsApp", "Payment", "Consult"];
 const FU_TYPE_COLOR = {
   // Only finished follow-ups still have this type (see dbFollowupToUi)
   Call: { block: "bg-blue-50 border-blue-400 text-blue-900", dot: "bg-blue-500" },
-  WhatsApp: { block: "bg-emerald-50 border-emerald-500 text-emerald-900", dot: "bg-emerald-500" },
+  WhatsApp: { block: "bg-wa/10 border-wa text-wa-strong", dot: "bg-wa" },
   Payment: { block: "bg-amber-50 border-amber-500 text-amber-900", dot: "bg-amber-500" },
   Consult: { block: "bg-brand/[0.07] border-brand text-brand-strong", dot: "bg-brand" },
 };
@@ -6298,7 +6290,7 @@ function NextFollowUpTypedModal({ outcome, leadName, defaultType, onSave, onCanc
             {FU_TYPES.map((t) => (
               <button key={t} type="button" onClick={() => setType(t)} className={`h-8 rounded-md border px-2.5 text-small inline-flex items-center gap-1.5 transition-colors duration-150 ${type === t ? "border-ink bg-surface-hover" : "border-line-control text-ink-3 hover:border-line-strong"}`}>
                 <span className={`h-1.5 w-1.5 rounded-full ${FU_TYPE_COLOR[t].dot}`} />
-                {t}
+                {waText(t)}
               </button>
             ))}
           </div>
@@ -6338,7 +6330,7 @@ function NewFollowUpModal({ leads, onClose, onCreate }) {
             {FU_TYPES.map((t) => (
               <button key={t} type="button" onClick={() => setType(t)} className={`h-8 rounded-md border px-2.5 text-small inline-flex items-center gap-1.5 transition-colors duration-150 ${type === t ? "border-ink bg-surface-hover" : "border-line-control text-ink-3 hover:border-line-strong"}`}>
                 <span className={`h-1.5 w-1.5 rounded-full ${FU_TYPE_COLOR[t].dot}`} />
-                {t}
+                {waText(t)}
               </button>
             ))}
           </div>
@@ -6407,7 +6399,7 @@ function FollowUpCalendar({ items, leads, now, onMove, onOpenLead }) {
         </div>
         <div className="ml-auto hidden md:flex items-center gap-3 text-caption text-ink-4">
           {FU_TYPES.map((t) => (
-            <span key={t} className="inline-flex items-center gap-1"><span className={`h-2 w-2 rounded-sm ${FU_TYPE_COLOR[t].dot}`} />{t}</span>
+            <span key={t} className="inline-flex items-center gap-1"><span className={`h-2 w-2 rounded-sm ${FU_TYPE_COLOR[t].dot}`} />{waText(t)}</span>
           ))}
         </div>
       </div>
@@ -6639,7 +6631,7 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
             <Checkbox checked={isSel} onChange={() => toggle(f.id)} label={`Select ${f.action}`} />
             <FuTypeIcon type={f.type} />
             <div className="min-w-0 flex items-center gap-1.5">
-              <span className="truncate text-ink">{f.action}</span>
+              <span className="truncate text-ink">{waText(f.action)}</span>
               <span className="text-ink-faint">·</span>
               <button onClick={() => setPanelLeadId(f.leadId)} className="max-w-[45%] sm:max-w-[12rem] truncate font-medium hover:underline underline-offset-2 decoration-line-heavy">
                 {l ? l.name : "—"}
@@ -6654,7 +6646,7 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
             <div className={`absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 rounded-lg pl-6 pr-1 py-1 bg-gradient-to-r from-transparent via-surface-subtle to-surface-subtle transition-opacity duration-150 ${menuOpen ? "opacity-100" : "opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-within:opacity-100"}`}>
               <SmallButton onClick={(e) => primaryAction(f, e)}>
                 {f.type === "Payment" ? <IndianRupee className="h-3.5 w-3.5" /> : f.type === "Consult" ? <CalendarClock className="h-3.5 w-3.5" /> : <WhatsAppIcon className="h-3.5 w-3.5" />}
-                {primaryForType(f.type)}
+                {waText(primaryForType(f.type))}
               </SmallButton>
               <SmallButton onClick={(e) => openMenu("snooze", e, { id: f.id })}>
                 <AlarmClock className="h-3.5 w-3.5" /> Snooze
@@ -6787,7 +6779,7 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
                       <div key={f.id} className="grid grid-cols-[32px_minmax(0,1fr)_190px_150px_140px] items-center gap-2 h-11 px-3 border-b border-line text-body hover:bg-surface-subtle transition-colors duration-150">
                         <FuTypeIcon type={f.type} />
                         <div className="min-w-0 flex items-center gap-1.5">
-                          <span className="truncate text-ink-3">{f.action}</span>
+                          <span className="truncate text-ink-3">{waText(f.action)}</span>
                           <span className="text-ink-faint">·</span>
                           <button onClick={() => setPanelLeadId(f.leadId)} className="max-w-[45%] sm:max-w-[12rem] truncate font-medium hover:underline underline-offset-2 decoration-line-heavy">{l ? l.name : "—"}</button>
                         </div>
@@ -6849,7 +6841,7 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
               {OUTCOMES.map((o) => (
                 <MenuItem key={o} onClick={() => { closeMenu(); pickOutcome(menu.type === "done" ? [menu.id] : selIds, o); }}>
                   <span className={`h-1.5 w-1.5 rounded-full ${TAG_DOTS[o]}`} />
-                  <span className="flex-1">{o}</span>
+                  <span className="flex-1">{waText(o)}</span>
                   {o !== "Converted" && o !== "Lost" && !(menu.type === "done" ? [menu.id] : selIds).every(isClosedLead) && <span className="text-caption text-ink-4">+ next</span>}
                 </MenuItem>
               ))}
@@ -6877,7 +6869,7 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
                     <MenuItem key={v} onClick={() => setVals((x) => (on ? x.filter((y) => y !== v) : [...x, v]))}>
                       <span className={`h-3.5 w-3.5 rounded border flex items-center justify-center ${on ? "bg-ink border-ink" : "border-line-strong"}`}>{on && <Check className="h-2.5 w-2.5 text-white" strokeWidth={3} />}</span>
                       <span className={`h-1.5 w-1.5 rounded-full ${dot(v)}`} />
-                      <span className="flex-1">{v}</span>
+                      <span className="flex-1">{waText(v)}</span>
                     </MenuItem>
                   );
                 })}
@@ -7765,7 +7757,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
                       onClick={() => openWhatsApp(chatOf(l), `Hi ${firstName(l)}, we missed you for the consult today. No worries at all — would you like to pick a new time? Reply with a day that suits you.`)}
                       className="mt-2 flex items-center gap-1.5 text-body text-ink-2 hover:text-ink underline underline-offset-2"
                     >
-                      <WhatsAppIcon className="h-3.5 w-3.5" /> Send a rebook message on WhatsApp
+                      <WhatsAppIcon className="h-3.5 w-3.5" /> {waText("Send a rebook message on WhatsApp")}
                     </button>
                   )}
                 </div>
@@ -7779,7 +7771,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
               <ul className="space-y-1">
                 {tl.map((e) => (
                   <li key={e.id} className="flex items-baseline gap-2 text-small">
-                    <span className="min-w-0 flex-1 truncate text-ink-2">{eventLine(e)}</span>
+                    <span className="min-w-0 flex-1 truncate text-ink-2">{waText(eventLine(e))}</span>
                     <span className="shrink-0 text-ink-4 tabular-nums">{fmtRel(now - e.at)}</span>
                   </li>
                 ))}
@@ -8690,7 +8682,7 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
             menu.options.map((o) => (
               <MenuItem key={o} onClick={() => { setters[menu.key](o); closeMenu(); }}>
                 {menu.key === "source" && o !== "All" && <span className="text-ink-4"><SourceIcon source={o} /></span>}
-                <span className="flex-1">{o}</span>
+                <span className="flex-1">{waText(o)}</span>
                 {values[menu.key] === o && <Check className="h-3.5 w-3.5 text-ink-3" />}
               </MenuItem>
             ))
@@ -8876,7 +8868,7 @@ function HBars({ data, valueKey = "value", fmt, onClick, height, highlight, trac
     const d = data.find((r) => r.name === payload.value);
     const hi = d && isHi(d);
     return (
-      <text x={x} y={y} dy={4} textAnchor="end" fontSize={12} fill={hi ? "#1F1F1F" : CHART_TEXT} fontWeight={hi ? 600 : 400}>
+      <text x={x} y={y} dy={4} textAnchor="end" fontSize={12} fill={payload.value === "WhatsApp" ? "rgb(var(--cw-wa-strong))" : hi ? "#1F1F1F" : CHART_TEXT} fontWeight={hi ? 600 : 400}>
         {payload.value}
       </text>
     );
@@ -9151,7 +9143,7 @@ function ReportsPage({ onOpenLeads, followups }) {
         <div className="mt-6 flex items-center gap-5 border-b border-line">
           {[["overview", "Overview"], ["segments", "Segments"], ["consults", "Consultations"], ["daily", "Daily"]].map(([id, label]) => (
             <button key={id} onClick={() => setTab(id)} className={`relative h-9 text-body transition-colors duration-150 ${tab === id ? "text-ink font-medium" : "text-ink-4 hover:text-ink"}`}>
-              {label}
+              {waText(label)}
               {tab === id && <span className="absolute -bottom-px left-0 right-0 h-[1.5px] rounded-full bg-ink" />}
             </button>
           ))}
@@ -9188,7 +9180,7 @@ function ReportsPage({ onOpenLeads, followups }) {
               <Card title="By source" right={`Avg conversion ${pct(avgConv)} · above it in green`}>
                 <SimpleTable
                   cols={[
-                    { key: "name", label: "Source", render: (r) => r.name === "Total" ? "Total" : <span className="inline-flex items-center gap-1.5"><span className="text-ink-4"><SourceIcon source={r.name} /></span>{r.name}</span> },
+                    { key: "name", label: "Source", render: (r) => r.name === "Total" ? "Total" : <span className="inline-flex items-center gap-1.5"><span className="text-ink-4"><SourceIcon source={r.name} /></span>{waText(r.name)}</span> },
                     { key: "leads", label: "Leads" },
                     { key: "won", label: "Won" },
                     { key: "conv", label: "Conv %", render: (r) => pct(r.conv), cls: (r) => (r.leads < 5 ? "text-ink-4" : r.conv >= avgConv ? "text-emerald-700 font-medium" : "text-ink-3") },
@@ -9266,7 +9258,7 @@ function ReportsPage({ onOpenLeads, followups }) {
                 <Card title="By lead source">
                   <SimpleTable
                     cols={[
-                      { key: "name", label: "Source" },
+                      { key: "name", label: "Source", render: (r) => waText(r.name) },
                       { key: "booked", label: "Booked" },
                       { key: "showRate", label: "Show rate", render: (r) => pct(r.showRate) },
                       { key: "noShows", label: "No-shows", cls: (r) => (r.noShows ? "text-red-700" : "") },
@@ -10170,7 +10162,7 @@ function SellServiceModal({ customers, initial, onClose, onSave, now }) {
         </div>
         <label className="flex items-center gap-2.5 text-body cursor-pointer">
           <SToggle on={sendLink && price > 0} onChange={(v) => setSendLink(v)} label="Send payment link on WhatsApp" />
-          <span className={price > 0 ? "" : "text-ink-4"}>Send payment link on WhatsApp</span>
+          <span className={price > 0 ? "" : "text-ink-4"}>{waText("Send payment link on WhatsApp")}</span>
         </label>
       </div>
       <div className="flex items-center gap-2 px-5 pb-5">
@@ -10878,7 +10870,7 @@ function CRMApp({ initial }) {
           --cw-ink: 31 31 31; --cw-ink-2: 58 58 58; --cw-ink-3: 92 92 92; --cw-ink-4: 112 112 112; --cw-ink-placeholder: 138 134 128; --cw-ink-faint: 201 198 192;
           --cw-line-subtle: 243 242 239; --cw-line: 238 237 234; --cw-line-control: 230 228 223; --cw-line-strong: 217 214 208; --cw-line-heavy: 201 198 192;
           --cw-surface-subtle: 250 250 248; --cw-surface-hover: 244 243 240; --cw-surface-active: 241 239 234; --cw-surface-sidebar: 247 246 243;
-          --cw-brand: 110 96 212; --cw-brand-strong: 81 66 176; --cw-brand-tint: 246 244 254; --cw-brand-line: 216 210 248;
+          --cw-brand: 110 96 212; --cw-brand-strong: 81 66 176; --cw-brand-tint: 246 244 254; --cw-brand-line: 216 210 248; --cw-wa: 37 211 102; --cw-wa-strong: 14 131 69;
         }
         :root { --duration-stagger: 40ms; --duration-micro: 80ms; --duration-quick: 150ms; --duration-fast: 250ms; --duration-medium: 350ms; --duration-slow: 400ms; --duration-very-slow: 500ms; --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1); --ease-in-out: ease-in-out; --ease-out: ease-out; --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1); --distance-micro: 4px; --distance-base: 8px; --scale-large: 0.96; --blur-small: 2px; --blur-medium: 3px; }
         @keyframes cwToastIn { from { opacity: 0; transform: translateY(var(--distance-base)); } to { opacity: 1; transform: translateY(0); } }
