@@ -118,6 +118,12 @@ export function hasCrmRole(token: string): boolean {
   return am?.portal_role === "crm" || am?.portal_role === "admin";
 }
 
+// Who is signed in, for "recorded by" on payments. Only call with a token that passed tokenValid.
+export function tokenEmail(token: string): string | null {
+  const email = decodeSegment(token.split(".")[1])?.email;
+  return typeof email === "string" && email ? email : null;
+}
+
 export interface RefreshedSession {
   access_token: string;
   refresh_token: string;

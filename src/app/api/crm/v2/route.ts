@@ -102,6 +102,9 @@ async function ensureWonClosure(lead: Row) {
   if (existing && existing.length) {
     // Never overwrite a recorded deal amount or package; only fill gaps and keep payments current.
     const cur = existing[0];
+    // After a refund, the lead's older "amount paid" must not raise it back up
+    const { data: listed } = await supabase.from("crm_payments").select("id").eq("closure_id", cur.id).lt("amount", 0).limit(1);
+    if (listed?.length) return;
     const total = cur.final_amount != null ? Number(cur.final_amount) : amount;
     const got = Math.max(paid, Number(cur.advance_received ?? 0));
     const patch: Row = { advance_received: got, payment_status: status(total, got) };

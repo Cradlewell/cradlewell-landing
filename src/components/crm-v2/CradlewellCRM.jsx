@@ -14,6 +14,8 @@ import {
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
 import { EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone } from "./whatsapp-inbox";
 import { crmPath } from "@/lib/crm-host";
+import PaidCustomers, { useCustomerData } from "./PaidCustomers";
+import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
 import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, isStashed } from "./data";
 import {
   buildMyDay, applyOutcome, outcomeProblem, snoozeTask, reconcileTasks, followUpDatesToTasks, taskVisible, balanceOf,
@@ -99,7 +101,7 @@ function useOutsideClick(ref, onOutside, active) {
    Small building blocks
    ========================================================================== */
 
-function Avatar({ name, size = "sm" }) {
+export function Avatar({ name, size = "sm" }) {
   const dims = size === "lg" ? "h-10 w-10 text-sm" : "h-6 w-6 text-micro";
   return (
     <div className={`${dims} shrink-0 rounded-full bg-surface-active text-ink-3 flex items-center justify-center font-medium tracking-wide`}>
@@ -130,7 +132,7 @@ function Kbd({ children }) {
 }
 
 // Simple WhatsApp-style glyph: speech bubble with a handset inside
-function WhatsAppIcon({ className = "h-4 w-4" }) {
+export function WhatsAppIcon({ className = "h-4 w-4" }) {
   return (
     <svg viewBox="0 0 24 24" className={`shrink-0 ${className}`} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M3.5 20.5l1.3-4.1A8.5 8.5 0 1 1 8 19.6z" />
@@ -174,7 +176,7 @@ function SmallButton({ onClick, children, className = "" }) {
   );
 }
 
-function MenuItem({ onClick, hint, children }) {
+export function MenuItem({ onClick, hint, children }) {
   return (
     <button onClick={onClick} className="w-full flex items-center gap-2 rounded-md px-2 h-8 text-body text-left text-ink transition-colors duration-150 hover:bg-surface-hover">
       <span className="flex-1 flex items-center gap-2">{children}</span>
@@ -1332,7 +1334,7 @@ const fmtDate = (d) => (d ? `${d.getDate()} ${d.toLocaleDateString("en-GB", { mo
 const digits = (s) => (s || "").replace(/\D/g, "").slice(-10);
 // Raw mobile digits for validation: drops a leading 91 or 0, keeps typos visible (no truncation)
 const mobileDigits = (s) => (s || "").replace(/\D/g, "").replace(/^(91(?=\d{10}$)|0(?=\d{10}$))/, "");
-const fmtINR = (n) => `₹${Math.round(n || 0).toLocaleString("en-IN")}`;
+export const fmtINR = (n) => `₹${Math.round(n || 0).toLocaleString("en-IN")}`;
 // One short money format across the app: lakh with one decimal, crore with two (₹4.8L, ₹68.0L, ₹1.67Cr)
 const fmtShortINR = (n) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)}Cr` : n >= 1e5 ? `₹${(n / 1e5).toFixed(1)}L` : fmtINR(n));
 const fmtKg = (arr) => (arr && arr.length ? arr.map((w) => (w == null ? "—" : Number(w).toFixed(1))).join(" / ") : "—");
@@ -1583,7 +1585,7 @@ const colKeyFor = (tab) => (tab === "born" || tab === "pregnancy" ? tab : "defau
    ========================================================================== */
 
 // Menu anchored to an element with fixed positioning, so it is never clipped by scrolling containers.
-function FixedMenu({ anchor, onClose, width = 220, align = "left", children }) {
+export function FixedMenu({ anchor, onClose, width = 220, align = "left", children }) {
   const ref = useRef(null);
   const [pos, setPos] = useState(null);
 
@@ -1637,7 +1639,7 @@ function FixedMenu({ anchor, onClose, width = 220, align = "left", children }) {
 }
 
 const MenuHeading = ({ children }) => <div className="px-2 pt-1 pb-1.5 text-caption text-ink-4">{children}</div>;
-const MenuSep = () => <div className="my-1 h-px bg-surface-active" />;
+export const MenuSep = () => <div className="my-1 h-px bg-surface-active" />;
 
 function StageLabel({ lead }) {
   return (
@@ -1728,7 +1730,7 @@ function FollowUpPicker({ onPick }) {
 
 /* ---------- Modals ---------- */
 
-function Modal({ title, onClose, children, width = 440 }) {
+export function Modal({ title, onClose, children, width = 440 }) {
   const boxRef = useRef(null);
   const [opener] = useState(() => document.activeElement);
   useEffect(() => () => { if (opener && opener.isConnected) setTimeout(() => opener.focus?.(), 0); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1778,7 +1780,7 @@ const PrimaryButton = ({ children, className = "", ...props }) => (
   </button>
 );
 
-const SecondaryButton = ({ children, className = "", ...props }) => (
+export const SecondaryButton = ({ children, className = "", ...props }) => (
   <button
     {...props}
     className={`${btn("secondary", "md")} ${className}`}
@@ -1789,7 +1791,7 @@ const SecondaryButton = ({ children, className = "", ...props }) => (
 
 // Package names the team has used on real closures (free text; these are only suggestions)
 const PACKAGE_SUGGESTIONS = REAL_PACKAGES;
-const PAYMENT_METHODS = ["UPI", "Bank transfer", "Cash", "Card", "Razorpay link"];
+export const PAYMENT_METHODS = ["UPI", "Bank transfer", "Cash", "Card", "Razorpay link"];
 const inr = (n) => `₹${Math.round(n || 0).toLocaleString("en-IN")}`;
 
 // Everything a Won lead needs so revenue reports get real numbers
@@ -1971,7 +1973,7 @@ function LostOrDeferModal({ pending, count, onCancel, onConfirm }) {
   );
 }
 
-function Field({ label, required, children, className = "" }) {
+export function Field({ label, required, children, className = "" }) {
   return (
     <label className={`block ${className}`}>
       <span className="block text-small leading-4 text-ink-3 mb-1.5">
@@ -1983,7 +1985,7 @@ function Field({ label, required, children, className = "" }) {
   );
 }
 
-const inputCls =
+export const inputCls =
   "w-full h-9 rounded-md border border-line-control bg-white px-3 text-body text-ink outline-none transition-colors duration-150 placeholder:text-ink-placeholder focus:border-line-heavy";
 
 // Searchable dropdown (used for Hospital)
@@ -2606,7 +2608,7 @@ const quickRepliesFor = (q) => QUICK_REPLIES.filter((r) => r.name.trim() && r.te
 const CONSULT_REMINDER = DEFAULT_QUICK_REPLIES.find((r) => r.name === "Consult reminder").text;
 
 const firstName = (l) => l.name.split(" ")[0];
-const uid = () => `e${Date.now()}${Math.random().toString(36).slice(2, 7)}`;
+export const uid = () => `e${Date.now()}${Math.random().toString(36).slice(2, 7)}`;
 const toLocalInput = (d) => {
   const x = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
   return x.toISOString().slice(0, 16);
@@ -3247,7 +3249,7 @@ function seedKeyNotes(l) {
 }
 
 // Activity rows without names: neutral type icon + bold event + grey preview + short time
-const ACT_ICON = {
+export const ACT_ICON = {
   whatsapp: WhatsAppIcon, call: PhoneCall, consult: CalendarCheck, payment: IndianRupee, package: FileText, stage: ArrowRightLeft,
   created: UserPlus, note: StickyNote, followup: CalendarClock, file: Paperclip, service: HeartHandshake,
 };
@@ -3262,7 +3264,7 @@ const shortRel = (at, now) => {
   return at.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 };
 const shortWhen = (d) => `${d.getDate()} ${d.toLocaleDateString("en-GB", { month: "short" })}, ${fmtTime(d).replace(":00", "")}`;
-function describeEvent(ev) {
+export function describeEvent(ev) {
   const q = (t) => (t ? `“${t}”` : "");
   switch (ev.type) {
     case "whatsapp": {
@@ -9528,7 +9530,7 @@ function buildSettings() {
 
 /* ---------- Building blocks (all top-level: App ticks every second) ---------- */
 
-function SToggle({ on, onChange, label }) {
+export function SToggle({ on, onChange, label }) {
   return (
     <button
       role="switch"
@@ -10085,17 +10087,6 @@ function PlanProgress({ plan, compact }) {
   );
 }
 
-// quiet: the same suggestion as the row above. It stays clickable but drops back so a run of repeats doesn't read as noise.
-function SuggestionChip({ s, onClick, quiet }) {
-  if (!s) return <span className="text-ink-faint">—</span>;
-  if (s.kind === "included") return <span className="text-small text-ink-4">{s.label}</span>;
-  return (
-    <button onClick={onClick} className={`h-7 -mx-1.5 inline-flex items-center gap-1.5 rounded-md px-1.5 text-small ${quiet ? "text-ink-4" : "text-ink-2"} hover:bg-surface-hover hover:text-ink transition-colors duration-150 max-w-full`}>
-      <Plus className="h-3.5 w-3.5 shrink-0 text-ink-placeholder" strokeWidth={1.5} /> <span className="truncate">{s.label}</span>
-    </button>
-  );
-}
-
 const SESSION_STATUS = { Booked: "bg-blue-50 text-blue-700", Done: "bg-emerald-50 text-emerald-700", Cancelled: "bg-surface-hover text-ink-4" };
 
 /* ---------- Record: highlights + Services tab ---------- */
@@ -10277,63 +10268,16 @@ function SellServiceModal({ customers, initial, onClose, onSave, now }) {
 
 /* ---------- Page ---------- */
 
-const CUSTOMER_TABS = [
-  { id: "active", label: "Active care" },
-  ...(SELL_EXPERTS ? [{ id: "ready", label: "Ready for experts" }] : []),
-  { id: "ending", label: "Ending in 7 days" },
-  { id: "completed", label: "Completed" },
-];
-
-function CustomersPage({ leads, setLeads, now, showToast, dismissToast, timelines, setTimelines, onSell, recordRequest, expertsKey, tabRequest, consults = [], followups = [], setFollowups }) {
-  const [tab, setTab] = useState(tabRequest?.tab || "active");
-  useEffect(() => {
-    if (tabRequest) setTab(tabRequest.tab);
-  }, [tabRequest]);
-  const [recordId, setRecordId] = useState(null);
-  const [recordView, setRecordView] = useState("simple");
-  const [recordTab, setRecordTab] = useState(null);
+// The Paid customers section (./PaidCustomers.jsx), plus the full lead record for what it doesn't edit itself
+function CustomersPage({ cx, customers, rules, leads, setLeads, now, showToast, dismissToast, timelines, setTimelines, onSell, recordRequest, consults = [], followups = [], setFollowups, chats, onWhatsApp, onBecameCustomer }) {
+  const [openId, setOpenId] = useState(null);
+  const [fullId, setFullId] = useState(null);
   const [pendingStage, setPendingStage] = useState(null);
-  const minute = Math.floor(now / 60000);
-
   useEffect(() => {
-    if (recordRequest) {
-      setRecordTab(recordRequest.tab || null);
-      setRecordId(recordRequest.id);
-    }
+    if (!firstTime(recordRequest)) return;
+    setFullId(null);
+    setOpenId(recordRequest.id);
   }, [recordRequest]);
-
-  const customers = useMemo(() => leads.filter((l) => l.stage === "Won"), [leads]);
-  const info = useMemo(() => {
-    const m = {};
-    customers.forEach((l) => {
-      const plan = carePlan(l, now);
-      m[l.id] = { plan, done: plan?.status === "completed", sugg: suggestFor(l, now), next: nextSession(l, now), paid: paidTotal(l), age: ageDays(l, now) };
-    });
-    return m;
-  }, [customers, minute, expertsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const inTab = {
-    active: (l) => !info[l.id].done,
-    ready: (l) => ["expert", "renew"].includes(info[l.id].sugg?.kind),
-    ending: (l) => !info[l.id].done && info[l.id].plan && info[l.id].plan.left <= 7,
-    completed: (l) => info[l.id].done,
-  };
-  const counts = Object.fromEntries(CUSTOMER_TABS.map((t) => [t.id, customers.filter(inTab[t.id]).length]));
-  const rows = customers.filter(inTab[tab]).sort((a, b) => {
-    const A = info[a.id], B = info[b.id];
-    if (tab === "completed") return b.careEnd - a.careEnd;
-    if (tab === "ready") return (A.age ?? 999) - (B.age ?? 999);
-    return (A.plan?.left ?? 999) - (B.plan?.left ?? 999);
-  });
-
-  // KPIs across all customers
-  const allSessions = customers.flatMap((l) => (l.sessions || []).filter((s) => s.status !== "Cancelled"));
-  const soldSessions = allSessions.filter((s) => s.price > 0);
-  const expertRevenue = soldSessions.reduce((s, x) => s + x.price, 0);
-  const revenue = customers.reduce((s, l) => s + info[l.id].paid, 0);
-  const renewedN = customers.filter((l) => l.renewed).length;
-  const endedN = customers.filter((l) => info[l.id].done).length;
-  const renewalRate = renewedN + endedN ? (renewedN / (renewedN + endedN)) * 100 : 0;
 
   const updateLead = (id, patch) => setLeads((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
   const logEvent = (id, ev, transform) =>
@@ -10343,20 +10287,24 @@ function CustomersPage({ leads, setLeads, now, showToast, dismissToast, timeline
       return { ...t, [id]: transform ? transform(cur) : [ev, ...cur] };
     });
 
-  const recordLead = recordId ? leads.find((l) => l.id === recordId) : null;
-  if (recordLead)
-    return (
-      <>
+  const recordLead = fullId ? leads.find((l) => l.id === fullId) : null;
+  return (
+    <>
+      {/* Kept in place (hidden) under the full record, so the list keeps its filters and position */}
+      <div className={recordLead ? "hidden" : ""}>
+        <PaidCustomers
+          cx={cx} customers={customers} rules={rules} leads={leads} setLeads={setLeads} followups={followups} setFollowups={setFollowups} timelines={timelines} logEvent={logEvent}
+          consults={consults} chats={chats} now={now} showToast={showToast} onWhatsApp={onWhatsApp} openId={openId} onOpen={setOpenId} onFullRecord={setFullId} onBecameCustomer={onBecameCustomer}
+        />
+      </div>
+      {recordLead && (
         <LeadRecord
-          key={recordLead.id + (recordTab || "")}
+          key={recordLead.id}
           lead={recordLead}
-          leads={leads}
           now={now}
           crumbRoot="Paid customers"
-          tabLabel={CUSTOMER_TABS.find((t) => t.id === tab).label}
-          initialTab={recordTab}
           timeline={timelines[recordLead.id] || buildTimeline(recordLead)}
-          onBack={() => { setRecordId(null); setRecordTab(null); }}
+          onBack={() => setFullId(null)}
           onUpdate={updateLead}
           onEvent={logEvent}
           showToast={showToast}
@@ -10369,163 +10317,28 @@ function CustomersPage({ leads, setLeads, now, showToast, dismissToast, timeline
           onDelete={(id) => {
             const at = leads.findIndex((x) => x.id === id);
             const l = leads[at];
-            setRecordId(null);
+            setFullId(null);
+            setOpenId(null);
             setLeads((prev) => prev.filter((x) => x.id !== id));
             showToast(`Deleted ${recordLead.name}`, () => { setLeads((prev) => restoreLead(prev, l, at)); dismissToast(); });
           }}
-          view={recordView}
-          setView={setRecordView}
         />
-        {pendingStage && (
-          <StageExtraModal
-            pending={pendingStage}
-            count={1}
-            onCancel={() => setPendingStage(null)}
-            onConfirm={(extra) => {
-              updateLead(pendingStage.ids[0], { stage: pendingStage.stage, prevStage: "Won", ...extra });
-              showToast(`${recordLead.name} moved to ${pendingStage.stage}`);
-              setPendingStage(null);
-              setRecordId(null);
-            }}
-          />
-        )}
-      </>
-    );
-
-  const kpi = (label, value, sub, first) => (
-    <div className={first ? "" : "md:border-l border-line md:pl-5"}>
-      <div className="text-small leading-4 text-ink-4">{label}</div>
-      <div className="mt-1.5 text-h1 leading-none font-medium tracking-[-0.02em] tabular-nums">{value}</div>
-      <div className="mt-2 text-small leading-4 text-ink-4 tabular-nums">{sub}</div>
-    </div>
-  );
-
-  return (
-    <div className="h-[calc(100dvh-48px)] md:h-[100dvh] overflow-y-auto">
-      <div className="px-5 md:px-8 pt-8 md:pt-10 pb-16">
-        <div className="flex items-center justify-between gap-4">
-          <h1 className="text-h1 font-medium tracking-[-0.01em]">
-            Paid customers <span className="text-title-sm font-normal text-ink-4 tabular-nums">{customers.length}</span>
-          </h1>
-          {SELL_EXPERTS && <PrimaryButton onClick={() => onSell(null, null)} className="inline-flex items-center gap-1.5"><Plus className="h-3.5 w-3.5" /> Sell a service</PrimaryButton>}
-        </div>
-
-        <div className="mt-6 flex items-center gap-5 border-b border-line overflow-x-auto">
-          {CUSTOMER_TABS.map((t) => (
-            <button key={t.id} onClick={() => setTab(t.id)} className={`relative h-9 shrink-0 flex items-center gap-1.5 text-body transition-colors duration-150 ${tab === t.id ? "text-ink font-medium" : "text-ink-4 hover:text-ink"}`}>
-              {t.label}
-              <span className="text-caption text-ink-4 font-normal tabular-nums">{counts[t.id]}</span>
-              {tab === t.id && <span className="absolute -bottom-px left-0 right-0 h-[1.5px] bg-ink rounded-full" />}
-            </button>
-          ))}
-        </div>
-
-        <div className={`mt-7 grid grid-cols-2 ${SELL_EXPERTS ? "md:grid-cols-4" : "md:grid-cols-3"} gap-y-5`}>
-          {kpi("Customer revenue", fmtMoneyShort(revenue), `${customers.length} customers, all time`, true)}
-          {SELL_EXPERTS && kpi("Expert sessions sold", soldSessions.length, `${allSessions.length - soldSessions.length} more included in packages`)}
-          {SELL_EXPERTS && kpi("Expert revenue", fmtMoneyShort(expertRevenue), `${revenue ? ((expertRevenue / revenue) * 100).toFixed(1) : 0}% of customer revenue`)}
-          {!SELL_EXPERTS && kpi("Average per customer", fmtMoneyShort(customers.length ? revenue / customers.length : 0), "all deals added up")}
-          {SELL_EXPERTS
-            ? kpi("Renewal rate", `${Math.round(renewalRate)}%`, `${renewedN} of ${renewedN + endedN} plans that reached the end`)
-            : kpi("Repeat customers", `${customers.length ? Math.round((customers.filter((c) => c.deals > 1).length / customers.length) * 100) : 0}%`, `${customers.filter((c) => c.deals > 1).length} of ${customers.length} booked again or extended`)}
-        </div>
-
-        {SELL_EXPERTS && <div className="mt-9 flex items-center gap-x-4 gap-y-2 flex-wrap text-small text-ink-4">
-          {EXPERTS.map((e) => (
-            <span key={e.id} className="inline-flex items-center gap-1.5"><span className="h-4 w-4 rounded-full border border-line-strong text-micro font-semibold flex items-center justify-center text-ink-4">{e.id}</span>{e.short}</span>
-          ))}
-          <span className="inline-flex items-center gap-1.5 ml-2"><span className="h-2.5 w-2.5 rounded-full bg-teal-600" /> used or booked</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border border-line-strong" /> not yet</span>
-        </div>}
-        {/* Phones: one card per customer */}
-        {!rows.length && <div className="lg:hidden py-16 text-center text-body text-ink-4">No customers match these filters</div>}
-        <ul className="lg:hidden mt-3 divide-y divide-line-subtle border-y border-line-subtle" aria-label="Paid customers">
-          {rows.map((l) => {
-            const I = info[l.id];
-            return (
-              <li key={l.id}>
-                <button onClick={() => { setRecordTab(null); setRecordId(l.id); }} className="w-full py-3 flex items-start gap-3 text-left">
-                  <Avatar name={l.name} />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline gap-3">
-                      <span className="font-medium text-ink truncate">{l.name}</span>
-                      <span className="ml-auto shrink-0 text-body tabular-nums text-ink">{fmtINR(I.paid)}</span>
-                    </span>
-                    <span className="block text-small text-ink-4 truncate">{babyAge(l, now) ? `Baby ${babyAge(l, now)}` : "Baby born"} · {[l.package, l.shiftType].filter(Boolean).join(" · ") || "No plan"}</span>
-                    <span className="mt-1.5 block"><PlanProgress plan={I.plan} compact /></span>
-                    {I.next && <span className="mt-1 block text-small text-ink-3 truncate">Next: {EXPERT[I.next.expert].short} · {fmtSessionWhen(I.next.at, now)}</span>}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="hidden lg:block mt-3 overflow-x-auto">
-          <table className={`w-full ${SELL_EXPERTS ? "min-w-[1080px]" : "min-w-[868px]"} text-body border-separate border-spacing-0`}>
-            <thead>
-              <tr className="text-small leading-4 text-ink-4">
-                {[["Customer", "w-[220px]"], ["Care plan", "w-[210px]"], ...(SELL_EXPERTS ? [["Experts", "w-[150px]"], ["Next session", "w-[190px]"]] : []), ["Suggested next", "w-[210px]"], ["Paid", "text-right w-[110px]"], ["", "w-[118px]"]].map(([h, c]) => (
-                  <th key={h || "actions"} className={`h-9 font-medium text-left border-b border-line ${c}`}>{h || <span className="sr-only">Actions</span>}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((l, ri) => {
-                const I = info[l.id];
-                const sameAsAbove = ri > 0 && I.sugg && info[rows[ri - 1].id]?.sugg?.label === I.sugg.label;
-                return (
-                  <tr key={l.id} tabIndex={0} onClick={() => { setRecordTab(null); setRecordId(l.id); }} onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === "Enter") { setRecordTab(null); setRecordId(l.id); } }} className="group cursor-pointer hover:bg-surface-subtle transition-colors duration-150">
-                    <td className="h-[62px] border-b border-line-subtle pr-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <Avatar name={l.name} />
-                        <div className="min-w-0">
-                          <div className="font-medium truncate">{l.name}</div>
-                          <div className="text-small text-ink-4 tabular-nums truncate">{babyAge(l, now) ? `Baby ${babyAge(l, now)}` : "Baby born"}{l.babies > 1 ? " · twins" : ""}</div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="border-b border-line-subtle pr-4">
-                      <div className="text-body truncate">{[l.package, l.shiftType].filter(Boolean).join(" · ") || "—"}</div>
-                      <div className="mt-1"><PlanProgress plan={I.plan} compact /></div>
-                    </td>
-                    {SELL_EXPERTS && (
-                      <>
-                        <td className="border-b border-line-subtle">
-                          <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                            {EXPERTS.map((e) => <ExpertDot key={e.id} expertId={e.id} lead={l} />)}
-                          </div>
-                        </td>
-                        <td className="border-b border-line-subtle pr-3">
-                          {I.next ? (
-                            <>
-                              <div className="truncate">{EXPERT[I.next.expert].short}</div>
-                              <div className="text-small text-ink-4 tabular-nums">{fmtSessionWhen(I.next.at, now)}</div>
-                            </>
-                          ) : <span className="text-ink-faint">—</span>}
-                        </td>
-                      </>
-                    )}
-                    <td className="border-b border-line-subtle pr-3" onClick={(e) => e.stopPropagation()}>
-                      <SuggestionChip s={I.sugg} quiet={sameAsAbove} onClick={() => (SELL_EXPERTS ? onSell(l.id, I.sugg?.expert) : (setRecordTab(null), setRecordId(l.id)))} />
-                    </td>
-                    <td className="border-b border-line-subtle text-right tabular-nums">{fmtINR(I.paid)}</td>
-                    <td className="border-b border-line-subtle" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-end gap-0.5 opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150">
-                        <button title="WhatsApp" aria-label={`WhatsApp ${l.name}`} onClick={() => { setRecordTab("whatsapp"); setRecordId(l.id); }} className="h-7 w-7 rounded-md flex items-center justify-center text-ink-3 hover:bg-white hover:text-emerald-700 hover:shadow-ring-line"><WhatsAppIcon className="h-3.5 w-3.5" /></button>
-                        {SELL_EXPERTS && <button onClick={() => onSell(l.id, I.sugg?.expert)} className="h-7 rounded-md px-2 text-small text-ink-2 hover:bg-white hover:shadow-ring-line">Sell</button>}
-                        <button title="Open record" aria-label={`Open ${l.name}`} onClick={() => { setRecordTab(null); setRecordId(l.id); }} className="h-7 w-7 rounded-md flex items-center justify-center text-ink-3 hover:bg-white hover:text-ink hover:shadow-ring-line"><ArrowRight className="h-3.5 w-3.5" /></button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {!rows.length && <div className="py-16 text-center text-body text-ink-4">No customers match these filters</div>}
-        </div>
-
-      </div>
-    </div>
+      )}
+      {recordLead && pendingStage && (
+        <StageExtraModal
+          pending={pendingStage}
+          count={1}
+          onCancel={() => setPendingStage(null)}
+          onConfirm={(extra) => {
+            updateLead(pendingStage.ids[0], { stage: pendingStage.stage, prevStage: "Won", ...extra });
+            showToast(`${recordLead.name} moved to ${pendingStage.stage}`);
+            setPendingStage(null);
+            setFullId(null);
+            setOpenId(null);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -10617,7 +10430,7 @@ const waHref = (phone, text) => {
   if (d.length === 10) d = `91${d}`;
   return `https://wa.me/${d}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
 };
-const openCall = (phone) => { if (phone) window.location.href = telHref(phone); };
+export const openCall = (phone) => { if (phone) window.location.href = telHref(phone); };
 const openWhatsApp = (phone, text) => { if (phone) window.open(waHref(phone, text), "_blank", "noopener"); };
 
 // Keep in step with SECTIONS in src/app/crm/[section]/page.tsx
@@ -10787,7 +10600,6 @@ function CRMApp({ initial }) {
   }, [settings.quickReplies]);
   // Expert prices, modes and package inclusions (Settings → Packages and services)
   settings.experts.forEach(({ id, single, pack4, pack8, home, video, included }) => Object.assign(EXPERT_CFG[id], { single, pack4, pack8, home, video, included }));
-  const expertsKey = JSON.stringify(settings.experts);
   const [sell, setSell] = useState(null); // { leadId, expert }
   const openSell = (leadId, expert) => setSell({ leadId: leadId || null, expert: expert || null });
   const sellService = ({ leadId, expert, pack, mode, price, when, sendLink }) => {
@@ -10989,7 +10801,14 @@ function CRMApp({ initial }) {
   }, []);
 
   // My day: customer opportunities backed by data only (a care plan ending soon)
-  const [customersTabRequest] = useState(null);
+  // Paid customers: purchases, services, bookings and payments, with the follow-ups they suggest
+  const cx = useCustomerData();
+  const customerRules = useMemo(() => ({ ...DEFAULT_RULES, ...(cx.data?.rules || {}) }), [cx.data]);
+  const customers = useMemo(() => buildCustomers({ leads, data: cx.data, followups, rules: customerRules, now }), [leads, cx.data, followups, customerRules, now]);
+  useEffect(() => {
+    if (cx.data) setFollowups((fs) => syncCustomerTasks(fs, customers, customerRules, new Date()));
+  }, [cx.data, customers, customerRules]);
+  const [customerRequest, setCustomerRequest] = useState(null);
   const opportunities = useMemo(() => {
     const t = Date.now();
     return leads
@@ -11001,8 +10820,17 @@ function CRMApp({ initial }) {
   }, [leads, minuteKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openLeadRecord = (id) => {
+    if (leads.find((l) => l.id === id)?.stage === "Won") {
+      setCustomerRequest({ id, key: Date.now() });
+      return setActiveNav("customers");
+    }
     setRecordRequest({ id, key: Date.now() });
     setActiveNav("leads");
+  };
+  // A lead whose first purchase was just saved with its payment (the order itself is already stored)
+  const becameCustomer = (lead, deal) => {
+    setTimelines((t) => ({ ...t, [lead.id]: [{ id: uid(), type: "stage", from: lead.stage, to: "Won", by: ME, at: new Date() }, ...(t[lead.id] || buildTimeline(lead))] }));
+    setLeads((ls) => ls.map((x) => (x.id === lead.id ? { ...x, ...stagePatch(x, "Won", deal) } : x)));
   };
   // Stage changes My day hands to the existing forms: lost reason, booking, payment (Won)
   const [pendingStage, setPendingStage] = useState(null); // { id, stage }
@@ -11067,6 +10895,7 @@ function CRMApp({ initial }) {
     setActiveNav("inbox");
   };
   const navigate = (id) => {
+    if (id === "customers") setCustomerRequest({ id: null, key: Date.now() }); // back to the list from a customer
     if (id === "inbox") { setInboxResetKey(Date.now()); setInboxOpenRequest(null); }
     if (id === "leads") openView(null);
     else setActiveNav(id);
@@ -11224,8 +11053,13 @@ function CRMApp({ initial }) {
               timelines={timelines}
               setTimelines={setTimelines}
               onSell={openSell}
-              expertsKey={expertsKey}
-              tabRequest={customersTabRequest}
+              cx={cx}
+              customers={customers}
+              rules={customerRules}
+              recordRequest={customerRequest}
+              chats={chats}
+              onWhatsApp={openChat}
+              onBecameCustomer={becameCustomer}
               consults={consults}
               followups={followups}
               setFollowups={setFollowups}
