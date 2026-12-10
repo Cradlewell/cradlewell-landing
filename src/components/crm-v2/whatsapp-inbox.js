@@ -7,8 +7,11 @@ export const WINDOW_MS = 24 * 60 * 60 * 1000;
 export const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
 const RANK = { sending: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
 export const last10 = (p) => String(p ?? "").replace(/\D/g, "").slice(-10);
+// Someone who hides their number is known by a WhatsApp user ID (same rule as src/lib/whatsapp-core.ts)
+export const isWaUser = (v) => /^[A-Z]{2}\.[A-Za-z0-9.]{1,132}$/.test(String(v ?? ""));
 // Same rule as waKey in src/lib/whatsapp-core.ts: India by its last 10 digits, other countries in full
 export const waKey = (p) => {
+  if (isWaUser(p)) return String(p);
   const d = String(p ?? "").replace(/\D/g, "").replace(/^0+/, "");
   return d.length <= 10 || (d.length === 12 && d.startsWith("91")) ? d.slice(-10) : d;
 };
@@ -26,7 +29,7 @@ export const typedPhone = (text) => {
   const key = waKey(d);
   return canStartChat(key) && (abroad ? key.length > 10 : key.length === 10) ? key : null;
 };
-export const showPhone = (p) => (p.length === 10 ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : `+${p}`);
+export const showPhone = (p) => (isWaUser(p) ? "No phone number shared" : p.length === 10 ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : `+${p}`);
 
 export const EMPTY_WA = { messages: new Map(), statuses: new Map(), optedOut: new Set(), cursor: null, loaded: false, error: null, canSend: false, sendBlockedReason: null, loadedAt: null };
 
@@ -80,7 +83,7 @@ export function buildChats({ wa, leads, now = new Date(), contactReads = {}, sta
   const leadByPhone = new Map();
   // The oldest lead for a number is the real one (the same rule the server uses)
   [...leads].sort((a, b) => (toDate(a.createdAt)?.getTime() || 0) - (toDate(b.createdAt)?.getTime() || 0)).forEach((l) => {
-    const p = waKey(l.phone);
+    const p = waKey(l.phone || l.waUserId);
     if (p && !leadByPhone.has(p)) leadByPhone.set(p, l);
   });
   const groups = new Map(start.map((p) => [p, []]));
@@ -119,7 +122,7 @@ export function buildChats({ wa, leads, now = new Date(), contactReads = {}, sta
       id: phone,
       phone,
       leadId: lead?.id || null,
-      contact: lead ? null : { name: showPhone(phone), phone },
+      contact: lead ? null : { name: isWaUser(phone) ? "WhatsApp user" : showPhone(phone), phone: isWaUser(phone) ? showPhone(phone) : phone },
       messages,
       lastInboundAt: lastIn,
       windowOpen: !!lastIn && now - lastIn <= WINDOW_MS,

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase, fetchAllPages } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
-import { GRAPH, fillTemplate, linkValue, summarizeTemplate, templateComponents, toWaNumber, waKey, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
+import { GRAPH, fillTemplate, isWaUser, linkValue, summarizeTemplate, templateComponents, toWaNumber, waKey, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
 
 /* ==========================================================================
    CRM WhatsApp inbox (signed-in team only).
@@ -14,6 +14,7 @@ import { GRAPH, fillTemplate, linkValue, summarizeTemplate, templateComponents, 
         optional caption, in the 24-hour window (e.g. the payment QR code)
    POST { action: "template", phone, name, language, vars, links } → approved template (any time);
         links: one value per link button (a full link or just its end)
+   phone is a number, or a WhatsApp user ID for someone who hides theirs.
    DELETE ?phone=10 digits → deletes that number's chat from the CRM (not from the customer's
         phone). The lead and any STOP opt-out stay.
    ========================================================================== */
@@ -93,7 +94,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Bad request" }, { status: 400 });
   }
   const phone = waKey(body.phone);
-  if (phone.length < 10 || phone.length > 15) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
+  if (!isWaUser(phone) && (phone.length < 10 || phone.length > 15)) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
   if (!sendingEnabled()) return NextResponse.json({ error: sendBlockedReason() }, { status: 503 });
 
   const to = toWaNumber(phone);
@@ -172,7 +173,7 @@ export async function DELETE(req: NextRequest) {
   const authErr = await requireAuth(req);
   if (authErr) return authErr;
   const phone = waKey(req.nextUrl.searchParams.get("phone"));
-  if (phone.length < 10 || phone.length > 15) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
+  if (!isWaUser(phone) && (phone.length < 10 || phone.length > 15)) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
   const { error, count } = await supabase.from("whatsapp_messages").delete({ count: "exact" }).in("wa_phone", [toWaNumber(phone), phone]);
   if (error) {
     console.error("[crm/whatsapp DELETE]", error.message);
@@ -186,7 +187,7 @@ async function deliver(to: string, payload: Record<string, unknown>, shown: stri
   const res = await fetch(`${GRAPH}/${PHONE_ID}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, ...payload }),
+    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...(isWaUser(to) ? { recipient: to } : { to }), ...payload }),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {

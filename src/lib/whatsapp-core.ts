@@ -9,15 +9,21 @@ export const GRAPH = "https://graph.facebook.com/v21.0";
 // customer's last message. Outside it, only an approved template may be sent.
 export const WINDOW_MS = 24 * 60 * 60 * 1000;
 
+// Someone who messages with a username and no phone number comes as a user ID
+// (country code, a dot, up to 128 letters or digits). It must be kept exactly as sent.
+export const isWaUser = (v: unknown): boolean => /^[A-Z]{2}\.[A-Za-z0-9.]{1,132}$/.test(String(v ?? ""));
+
 // Leads store the last 10 digits; WhatsApp uses the full international number.
 export const last10 = (phone: unknown): string => String(phone ?? "").replace(/\D/g, "").slice(-10);
 // One key per WhatsApp contact: an Indian number is its last 10 digits (as leads
 // store it), any other country keeps its full international number
 export const waKey = (phone: unknown): string => {
+  if (isWaUser(phone)) return String(phone);
   const d = String(phone ?? "").replace(/\D/g, "").replace(/^0+/, "");
   return d.length <= 10 || (d.length === 12 && d.startsWith("91")) ? d.slice(-10) : d;
 };
 export const toWaNumber = (phone: unknown): string => {
+  if (isWaUser(phone)) return String(phone);
   const d = String(phone ?? "").replace(/\D/g, "");
   return d.length === 10 ? `91${d}` : d;
 };
@@ -46,7 +52,9 @@ export function signatureValid(rawBody: string, header: string | null | undefine
 type Json = Record<string, any>;
 
 export interface InboundMessage {
-  waPhone: string;
+  waPhone: string; // the phone number, or the WhatsApp user ID when no number is shared
+  waUserId: string | null;
+  username: string | null;
   waMessageId: string;
   at: string; // ISO
   text: string; // what the inbox shows
@@ -195,10 +203,11 @@ export function messageText(m: Json): { text: string; wantsReply: boolean } {
 }
 
 // One webhook call can carry several entries, changes, messages and statuses.
-export function parseWebhook(body: Json): { messages: InboundMessage[]; statuses: StatusUpdate[]; accountUpdates: unknown[] } {
+export function parseWebhook(body: Json): { messages: InboundMessage[]; statuses: StatusUpdate[]; accountUpdates: unknown[]; idChanges: { from: string; to: string }[] } {
   const messages: InboundMessage[] = [];
   const statuses: StatusUpdate[] = [];
   const accountUpdates: unknown[] = [];
+  const idChanges: { from: string; to: string }[] = []; // a new number gives the customer a new user ID
   for (const entry of body?.entry ?? []) {
     for (const change of entry?.changes ?? []) {
       const value = change?.value ?? {};
@@ -206,19 +215,25 @@ export function parseWebhook(body: Json): { messages: InboundMessage[]; statuses
         accountUpdates.push(value);
         continue;
       }
-      const names = new Map<string, string>();
-      for (const c of value.contacts ?? []) if (c?.wa_id && c?.profile?.name) names.set(String(c.wa_id), String(c.profile.name));
+      const profiles = new Map<string, Json>();
+      for (const c of value.contacts ?? []) for (const id of [c?.wa_id, c?.user_id]) if (id && c?.profile) profiles.set(String(id), c.profile);
       for (const m of value.messages ?? []) {
-        if (!m?.from || !m?.id) continue;
+        const userId = m?.system?.user_id ?? m?.from_user_id ?? null;
+        const sender = m?.from || userId;
+        if (!sender || !m?.id) continue;
+        if (m.system?.previous_user_id && userId) idChanges.push({ from: String(m.system.previous_user_id), to: String(userId) });
+        const profile = profiles.get(String(sender)) ?? profiles.get(String(userId));
         const { text, wantsReply } = messageText(m);
         const ts = Number(m.timestamp);
         messages.push({
-          waPhone: String(m.from),
+          waPhone: String(sender),
+          waUserId: userId ? String(userId) : null,
+          username: profile?.username ? String(profile.username) : null,
           waMessageId: String(m.id),
           at: Number.isFinite(ts) && ts > 0 ? new Date(ts * 1000).toISOString() : new Date().toISOString(),
           text: text || "(empty message)",
           type: String(m.type ?? "unknown"),
-          profileName: names.get(String(m.from)) ?? null,
+          profileName: profile?.name ? String(profile.name) : null,
           mediaId: MEDIA_TYPES.includes(m.type) && m[m.type]?.id ? String(m[m.type].id) : null,
           wantsReply,
         });
@@ -236,7 +251,7 @@ export function parseWebhook(body: Json): { messages: InboundMessage[]; statuses
       }
     }
   }
-  return { messages, statuses, accountUpdates };
+  return { messages, statuses, accountUpdates, idChanges };
 }
 
 /* ---------- Approved templates ---------- */

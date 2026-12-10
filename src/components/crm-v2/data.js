@@ -7,6 +7,8 @@
    Consultations, timelines and settings live in their own jsonb tables.
    ========================================================================== */
 
+import { isWaUser } from "./whatsapp-inbox.js";
+
 const DAY = 86400000;
 
 // Fresh start for follow-ups: only leads that arrive from this date (16 Nov 2026, IST) get their
@@ -166,7 +168,9 @@ export function dbLeadToUi(row, ctx) {
     // Real columns are the source of truth (other systems — website form, WhatsApp — write them)
     id: row.id,
     name: row.name || "Unnamed",
-    phone: row.phone || row.whatsapp || "",
+    // Until a username customer's number is known, the column holds their WhatsApp user ID
+    phone: isWaUser(row.phone) ? "" : row.phone || row.whatsapp || "",
+    waUserId: isWaUser(row.phone) ? row.phone : m.waUserId,
     stage,
     source: row.source || "Website",
     hospital: row.hospital_name || m.hospital || null,
@@ -230,8 +234,8 @@ export function uiLeadToDb(l, { packageValue, serviceDays }) {
   return {
     id: l.id,
     name: l.name || "Unnamed",
-    phone: phoneDigits(l.phone),
-    whatsapp: phoneDigits(l.phone),
+    phone: phoneDigits(l.phone) || l.waUserId || "",
+    whatsapp: phoneDigits(l.phone) || l.waUserId || "",
     source: l.source || "Website",
     stage: l.stage,
     hospital_name: l.hospital || null,

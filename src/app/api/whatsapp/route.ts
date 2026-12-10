@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase-server";
-import { babyStageFromText, isOptIn, isOptOut, parseWebhook, waKey, signatureValid, type InboundMessage } from "@/lib/whatsapp-core";
+import { babyStageFromText, isOptIn, isOptOut, isWaUser, parseWebhook, toWaNumber, waKey, signatureValid, type InboundMessage } from "@/lib/whatsapp-core";
 
 /* ==========================================================================
    WhatsApp Cloud API webhook (Meta calls this; set it as the callback URL).
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Bad request" }, { status: 400 });
   }
-  const { messages, statuses, accountUpdates } = parseWebhook(body as Record<string, unknown>);
+  const { messages, statuses, accountUpdates, idChanges } = parseWebhook(body as Record<string, unknown>);
   const now = new Date().toISOString();
 
   // A failure here returns 500 so Meta retries the delivery (stored messages are
@@ -51,12 +51,49 @@ export async function POST(req: NextRequest) {
       );
       if (error) throw new Error(`status insert: ${error.message}`);
     }
-    for (const m of messages) await storeInbound(m);
+    for (const c of idChanges) await changeUserId(c.from, c.to);
+    for (const m of messages) await storeInbound(await identify(m));
   } catch (err) {
     console.error("[WA] webhook failed:", err);
     return NextResponse.json({ error: "Retry" }, { status: 500 });
   }
   return NextResponse.json({ ok: true });
+}
+
+const orThrow = <T>({ data, error }: { data: T; error: { message: string } | null }, what: string): T => {
+  if (error) throw new Error(`${what}: ${error.message}`);
+  return data;
+};
+
+// Keeps one person in one chat, whether WhatsApp sends their phone number, their user ID or both.
+async function identify(m: InboundMessage): Promise<InboundMessage> {
+  const id = m.waUserId;
+  if (!id) return m;
+  if (isWaUser(m.waPhone)) {
+    // No number this time: someone whose number we already know stays under it
+    const known = orThrow(await supabase.from("leads").select("phone").eq("meta->>waUserId", id).not("phone", "like", "%.%").order("created_at", { ascending: true }).limit(1), "user id lookup");
+    return known?.[0] ? { ...m, waPhone: toWaNumber(known[0].phone) } : m;
+  }
+  // The number is known now: bring along what they sent before under their user ID
+  const before = orThrow(await supabase.from("leads").select("id").eq("phone", id).limit(1), "user id lead lookup");
+  if (before?.[0]) {
+    const phone = waKey(m.waPhone);
+    const owner = orThrow(await supabase.from("leads").select("id").in("phone", [phone, phone.slice(-10)]).limit(1), "number lookup");
+    if (owner?.[0]) {
+      // Already a lead under the number: the chat joins it, and the numberless lead stops asking for a reply
+      orThrow(await supabase.rpc("wa_move_chat", { p_old: id, p_new: m.waPhone }), "move chat");
+      orThrow(await supabase.rpc("merge_lead_meta", { p_id: before[0].id, p_set: { needsReply: false }, p_unset: [] }), "duplicate lead");
+    } else orThrow(await supabase.from("leads").update({ phone, whatsapp: phone }).eq("id", before[0].id), "add number"); // a trigger moves the chat
+  }
+  return m;
+}
+
+async function changeUserId(from: string, to: string) {
+  const { error } = await supabase.from("leads").update({ phone: to, whatsapp: to }).eq("phone", from); // a trigger moves the chat
+  if (error?.code === "23505") orThrow(await supabase.rpc("wa_move_chat", { p_old: from, p_new: to }), "move chat");
+  else if (error) throw new Error(`user id change: ${error.message}`);
+  const linked = orThrow(await supabase.from("leads").select("id").eq("meta->>waUserId", from), "user id change lookup");
+  for (const l of linked ?? []) orThrow(await supabase.rpc("merge_lead_meta", { p_id: l.id, p_set: { waUserId: to }, p_unset: [] }), "user id change save");
 }
 
 async function storeInbound(m: InboundMessage) {
@@ -113,13 +150,13 @@ async function touchLead(m: InboundMessage) {
   if (!phone) return;
   const { data: matches, error } = await supabase
     .from("leads")
-    .select("id, meta, name, baby_status")
+    .select("id, phone, meta, name, baby_status")
     // A foreign lead saved before full numbers were kept has only the last 10 digits
-    .in("phone", [phone, phone.slice(-10)])
+    .in("phone", isWaUser(phone) ? [phone] : [phone, phone.slice(-10)])
     .order("created_at", { ascending: true })
     .limit(1);
   if (error) throw new Error(`lead lookup: ${error.message}`);
-  const lead = matches?.[0] as { id: string; meta: Record<string, unknown> | null; name: string | null; baby_status: string | null } | undefined;
+  const lead = matches?.[0] as { id: string; phone: string; meta: Record<string, unknown> | null; name: string | null; baby_status: string | null } | undefined;
   // "My baby was born…" / "I'm 7 months pregnant…": the care stage the message states
   const said = babyStageFromText(m.text);
   if (lead) {
@@ -127,6 +164,9 @@ async function touchLead(m: InboundMessage) {
     // Only the meta keys to set; merged in the database so a CRM edit saved at the same moment isn't overwritten
     const metaSet: Record<string, unknown> = {};
     if (m.wantsReply) metaSet.needsReply = true;
+    // Remembered now, so a later message without the number still finds this lead
+    if (m.waUserId && lead.phone === phone && lead.meta?.waUserId !== m.waUserId) metaSet.waUserId = m.waUserId;
+    if (m.username && lead.meta?.waUsername !== m.username) metaSet.waUsername = m.username;
     // The CRM keeps the care stage in meta.careKind, falling back to baby_status
     const bs = String(lead.baby_status ?? "").toLowerCase();
     const current = lead.meta?.careKind ?? (/born/.test(bs) ? "B" : /expect|due/.test(bs) ? "P" : null);
@@ -145,6 +185,7 @@ async function touchLead(m: InboundMessage) {
     if (upErr) throw new Error(`lead update: ${upErr.message}`);
     return;
   }
+  if (m.type === "system") return; // a notice about an account isn't an enquiry
   // Created now, not at the message time: customer IDs are numbered in the order leads are
   // saved, so a message Meta delivers late must not date its lead before earlier IDs
   const created = new Date().toISOString();
@@ -162,7 +203,7 @@ async function touchLead(m: InboundMessage) {
     lead_date: created,
     last_activity_at: m.at,
     created_at: created,
-    meta: { needsReply: m.wantsReply, ...(said ? { careKind: said, careKindFrom: { source: "WhatsApp message", at: m.at } } : {}) },
+    meta: { needsReply: m.wantsReply, ...(m.waUserId ? { waUserId: m.waUserId } : {}), ...(m.username ? { waUsername: m.username } : {}), ...(said ? { careKind: said, careKindFrom: { source: "WhatsApp message", at: m.at } } : {}) },
   });
   // Two messages from a new number at once: the other call created the lead
   if (insErr && insErr.code !== "23505") throw new Error(`lead insert: ${insErr.message}`);

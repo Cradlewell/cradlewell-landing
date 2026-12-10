@@ -120,3 +120,11 @@ test("a number with no lead stays read once opened (saved by phone)", () => {
   // Once the number has a lead, the lead's own read time is used
   assert.equal(buildChats({ wa, leads: [lead], now: NOW, contactReads })[0].unread, true);
 });
+
+test("a customer who hides their number has a chat linked to their lead", () => {
+  const id = "IN.13491208655302741918";
+  const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 1, "Hi", { wa_phone: id })] }, NOW);
+  const [c] = buildChats({ wa, leads: [{ id: "L9", phone: "", waUserId: id, name: "Asha", createdAt: NOW }], now: NOW });
+  assert.deepEqual([c.id, c.phone, c.leadId], [id, id, "L9"]);
+  assert.equal(buildChats({ wa, leads: [], now: NOW })[0].contact.name, "WhatsApp user");
+});

@@ -240,6 +240,7 @@ export function buildMyDay({ leads = [], followups = [], consults = [], timeline
     leadId: l.id,
     name: l.name,
     phone: l.phone || "",
+    chat: l.phone || l.waUserId || "",
     care: careLabel(l),
     stage: l.stage,
     lastContact: contactOf(l),

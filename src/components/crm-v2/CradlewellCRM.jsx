@@ -12,7 +12,7 @@ import {
   LogOut, Flag, ChevronUp, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
-import { EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone } from "./whatsapp-inbox";
+import { EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser } from "./whatsapp-inbox";
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
@@ -377,14 +377,14 @@ function LeadDrawer({ lead, onClose, onToast }) {
                 <button onClick={() => openCall(l.phone)} className="flex-1 h-9 rounded-lg text-body-lg leading-5 font-medium text-white flex items-center justify-center gap-1.5" style={{ backgroundColor: ACCENT }}>
                   <Phone className="h-4 w-4" /> Call
                 </button>
-                <button onClick={() => openWhatsApp(l.phone)} className="flex-1 h-9 rounded-lg text-body-lg leading-5 font-medium border border-line-control hover:bg-stone-50 flex items-center justify-center gap-1.5">
+                <button onClick={() => openWhatsApp(chatOf(l))} className="flex-1 h-9 rounded-lg text-body-lg leading-5 font-medium border border-line-control hover:bg-stone-50 flex items-center justify-center gap-1.5">
                   <MessageCircle className="h-4 w-4" /> WhatsApp
                 </button>
               </div>
 
               <dl className="space-y-3 text-body-lg leading-5">
                 {[
-                  ["Phone", l.phone],
+                  ["Phone", phoneText(l)],
                   ["Stage", l.stage],
                   ["Source", l.source],
                 ].map(([k, v]) => (
@@ -862,7 +862,7 @@ function ActionRow({ row, now, selected, called, onSelect, onOpenLead, onWhatsAp
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 pl-10 sm:pl-0 sm:justify-end sm:self-center" onClick={(e) => e.stopPropagation()}>
-        {row.phone && row.kind !== "schedule" && (
+        {row.chat && row.kind !== "schedule" && (
           <button type="button" onClick={onWhatsApp} className={mdBtn()} aria-label={`WhatsApp ${row.name}`}><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</button>
         )}
         {row.kind === "schedule" && <button type="button" onClick={onOpenLead} className={mdBtn()}>Review lead</button>}
@@ -933,7 +933,7 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
       return { ...t, [lead.id]: [...events.filter((e) => !have.has(e.id)), ...cur] };
     });
 
-  const whatsapp = (row) => { onOpenChat(row.phone); setCalled((s) => new Set(s).add(row.id)); };
+  const whatsapp = (row) => { onOpenChat(row.chat); setCalled((s) => new Set(s).add(row.id)); };
 
   const submitAction = async (row, { outcome, note, next, payment, ids, closing }) => {
     const lead = leadOf(row.leadId);
@@ -998,7 +998,7 @@ function MyDay({ now, leads, followups, consults, timelines, rules, revenue, dat
       const row = visible[idx];
       if (!row) return;
       if (e.key === "Enter") onOpenLead(row.leadId);
-      else if (key === "w" && row.phone) whatsapp(row);
+      else if (key === "w" && row.chat) whatsapp(row);
       else if (key === "e") row.kind === "consultOutcome" ? onOpenConsult(row.consultId, "outcome") : setDialog({ type: row.kind === "schedule" ? "schedule" : "outcome", row });
       else if (key === "s" && row.taskId) setDialog({ type: "snooze", row });
       else return;
@@ -1486,6 +1486,7 @@ const leadMatchesSearch = (l, query) => {
   if (!q) return true;
   if ((l.name || "").toLowerCase().includes(q)) return true;
   if ((l.customerId || "").toLowerCase().includes(q)) return true;
+  if (l.waUsername && l.waUsername.toLowerCase().includes(q.replace(/^@/, ""))) return true;
   let digits = q.replace(/\D/g, "");
   if (/[a-z]/.test(q.replace(/^cw-?c?-?/, ""))) return false; // words only match names
   if (digits.length > 10 && digits.startsWith("91")) digits = digits.slice(2);
@@ -2372,12 +2373,12 @@ function LeadPanel({ lead, now, onClose, onSnooze, onToast, onOpenRecord }) {
               <Avatar name={l.name} size="lg" />
               <div className="min-w-0">
                 <div className="text-title font-semibold tracking-[-0.01em] truncate">{l.name}</div>
-                <div className="text-body text-ink-4 tabular-nums">{l.phone}</div>
+                <div className="text-body text-ink-4 tabular-nums">{phoneText(l)}</div>
               </div>
             </div>
 
             <div className="mt-5 grid grid-cols-4 gap-1.5">
-              <SecondaryButton onClick={() => openWhatsApp(l.phone)} className="px-0 flex items-center justify-center gap-1.5 text-small">
+              <SecondaryButton onClick={() => openWhatsApp(chatOf(l))} className="px-0 flex items-center justify-center gap-1.5 text-small">
                 <WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp
               </SecondaryButton>
               <SecondaryButton onClick={() => openCall(l.phone)} className="px-0 flex items-center justify-center gap-1.5 text-small">
@@ -3017,6 +3018,11 @@ function useRecordActions({ lead, timeline, onUpdate, onEvent, showToast, dismis
       if (autoConfirm) showToast("Marked as paid · booking confirmed");
     },
     sendWhatsApp: (text) => {
+      if (!lead.phone && lead.waUserId) {
+        navigator.clipboard?.writeText(text);
+        showToast("No phone number, so reply from the inbox. Your message is copied: paste it there");
+        return openWhatsApp(lead.waUserId);
+      }
       openWhatsApp(lead.phone, text); // the CRM can't send by itself yet: WhatsApp opens with the message ready
       const top = timeline[0];
       if (top && top.type === "whatsapp" && top.by === ME && Date.now() - top.at < 2 * 3600000)
@@ -3706,7 +3712,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
   const primary = unread || /whatsapp|reply/i.test(actionText || "")
     ? { label: "Reply", Icon: MessageCircle, run: () => setTab("whatsapp") }
     : lead.stage === "Payment pending" || /link/i.test(actionText || "")
-      ? { label: "Send link", Icon: Send, run: () => { openWhatsApp(lead.phone); actions.setPayment("Link sent"); showToast("WhatsApp opened · paste the payment link. Marked as link sent"); } }
+      ? { label: "Send link", Icon: Send, run: () => { openWhatsApp(chatOf(lead)); actions.setPayment("Link sent"); showToast("WhatsApp opened · paste the payment link. Marked as link sent"); } }
       : { label: "WhatsApp", Icon: MessageCircle, run: () => setTab("whatsapp") };
   const ActionIcon = primary.Icon;
   const snoozeTo = (k) => {
@@ -3756,7 +3762,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
       : { key: "dueDate", label: "Due date", view: fmtShortDateY(lead.dueDate), edit: { type: "date", value: dateInput(lead.dueDate) } },
     { key: "hospital", label: "Hospital", view: lead.hospital, edit: { type: "select", value: lead.hospital || "", options: HOSPITALS, allowEmpty: true } },
     { key: "babies", label: "Babies", view: lead.babies > 1 ? `${lead.babies} (twins)` : lead.babies, edit: { type: "select", value: String(lead.babies), options: ["1", "2", "3"] } },
-    { key: "phone", label: "Phone", view: <span className="tabular-nums whitespace-nowrap">{lead.phone}</span>, edit: { type: "tel", value: lead.phone } },
+    { key: "phone", label: "Phone", view: <span className="tabular-nums whitespace-nowrap">{phoneText(lead)}</span>, edit: { type: "tel", value: lead.phone } },
     { key: "zone", label: "Zone", view: lead.zone, edit: { type: "select", value: lead.zone || "", options: ZONES, allowEmpty: true } },
     ...(born
       ? [
@@ -3773,7 +3779,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
     const changed = !!raw && raw !== dateInput(born ? lead.babyDob : lead.dueDate);
     const today = startOfDay(new Date());
     return {
-      phone: /^[6-9]\d{9}$/.test(ph) ? null : "Enter a 10-digit mobile number starting with 6–9.",
+      phone: /^[6-9]\d{9}$/.test(ph) || (!ph && !lead.phone && lead.waUserId) ? null : "Enter a 10-digit mobile number starting with 6–9.",
       dueDate: !born && changed && (!date || date < new Date(+today - 14 * DAY) || date > new Date(+today + 42 * 7 * DAY)) ? "Due date should be between 2 weeks ago and 42 weeks from today." : null,
       babyDob: born && changed && (!date || date > today || date < new Date(+today - 365 * DAY)) ? "Birth date can't be in the future or over a year ago." : null,
     };
@@ -3837,7 +3843,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
         Send reminder
       </button>
       {consult.mode === "Video" && (
-        <button onClick={() => openWhatsApp(lead.phone)} className="h-8 rounded-md border border-line-control bg-white px-3 text-small font-medium text-ink hover:bg-surface-subtle">Join</button>
+        <button onClick={() => openWhatsApp(chatOf(lead))} className="h-8 rounded-md border border-line-control bg-white px-3 text-small font-medium text-ink hover:bg-surface-subtle">Join</button>
       )}
     </div>
   ) : (
@@ -3876,7 +3882,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
                 </button>
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-body text-ink-3 tabular-nums">
-                {[lead.customerId, lead.phone, consultLine].filter(Boolean).map((t, i) => (
+                {[lead.customerId, phoneText(lead), consultLine].filter(Boolean).map((t, i) => (
                   <React.Fragment key={i}>
                     {i > 0 && <span aria-hidden="true" className="text-ink-faint">·</span>}
                     <span className="whitespace-nowrap">{t}</span>
@@ -4513,7 +4519,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
       case "customerId":
         return <span className="text-ink-3 tabular-nums whitespace-nowrap">{l.customerId}</span>;
       case "phone":
-        return <span className="text-ink-3 whitespace-nowrap tabular-nums">{l.phone}</span>;
+        return <span className="text-ink-3 whitespace-nowrap tabular-nums">{phoneText(l)}</span>;
       case "created":
         return <span className="text-ink-3 whitespace-nowrap tabular-nums">{fmtShortDateY(l.createdAt)}, {fmtTime(l.createdAt)}</span>;
       case "stage":
@@ -4977,7 +4983,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
                             ))}
                             <td className={`${cell} pr-2`}>
                               <span className="flex justify-end gap-0.5 opacity-0 [@media(hover:none)]:opacity-100 group-hover:opacity-100 transition-opacity duration-150" onClick={(e) => e.stopPropagation()}>
-                                <GhostIcon title="WhatsApp" onClick={() => openWhatsApp(l.phone)}>
+                                <GhostIcon title="WhatsApp" onClick={() => openWhatsApp(chatOf(l))}>
                                   <WhatsAppIcon className="h-[15px] w-[15px]" />
                                 </GhostIcon>
                                 <GhostIcon title="Call" onClick={() => openCall(l.phone)}>
@@ -6151,7 +6157,7 @@ ${text}` : "📷 Photo") : text, at: new Date() });
     const firstCall = { id: uid(), leadId: `N${t}`, type: "Call", action: NEXT_ACTION_BY_STAGE.New, due: workHours(roundQuarter(new Date(t + 3600000))), owner: ME, status: "open", createdAt: new Date(t) };
     const lastIn = chat.lastInboundAt || lastMessage(chat)?.at || new Date(t);
     const nl = {
-      id: `N${t}`, customerNo: nextNo, customerId: customerId(nextNo), name: "WhatsApp contact", phone: chat.phone, priority: null, createdAt: new Date(t),
+      id: `N${t}`, customerNo: nextNo, customerId: customerId(nextNo), name: "WhatsApp contact", ...(isWaUser(chat.phone) ? { phone: "", waUserId: chat.phone } : { phone: chat.phone }), priority: null, createdAt: new Date(t),
       stage: "New", careKind: "P", dueDate: null, babyDob: null, babies: 1, birthWeights: [], currentWeights: [], services: [], shiftType: null, shiftHours: null,
       careStart: null, careEnd: null, package: null, hospital: null, zone: null, address: "", source: "WhatsApp", score: 50, tag: null,
       lastActivity: { type: "WhatsApp", at: lastIn, by: null, none: false, inbound: true, uncontacted: true }, unread: 0, needsReply: needsHumanReply(chat),
@@ -6163,7 +6169,7 @@ ${text}` : "📷 Photo") : text, at: new Date() });
     showToast(`Added as a lead (${nl.customerId}). Open the record to add their name and details.`);
   };
 
-  const careLine = lead ? [lead.careUnknown ? null : `${careLabel(lead, now)}${lead.babies > 1 ? " · twins" : ""}`, lead.phone].filter(Boolean).join(" · ") : chat?.phone ? showPhone(chat.phone) : "";
+  const careLine = lead ? [lead.careUnknown ? null : `${careLabel(lead, now)}${lead.babies > 1 ? " · twins" : ""}`, phoneText(lead)].filter(Boolean).join(" · ") : chat?.phone ? showPhone(chat.phone) : "";
   const quiet = wa.loaded ? quietFor(wa, now) : null;
 
   return (
@@ -6442,7 +6448,7 @@ function NewFollowUpModal({ leads, onClose, onCreate }) {
       <div className="p-5 grid grid-cols-2 gap-x-4 gap-y-4">
         <Field label="Lead" required className="col-span-2">
           <SearchSelect value={leadName} onChange={setLeadName} options={leads.map((l) => l.name)} placeholder="Search leads" />
-          {lead && <div className="mt-1.5 text-small text-ink-4 tabular-nums">{lead.customerId} · {lead.phone} · {leadCareLine(lead, new Date())}</div>}
+          {lead && <div className="mt-1.5 text-small text-ink-4 tabular-nums">{lead.customerId} · {phoneText(lead)} · {leadCareLine(lead, new Date())}</div>}
         </Field>
         <Field label="Type" required className="col-span-2">
           <div className="flex flex-wrap gap-1.5">
@@ -6725,7 +6731,7 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
   const primaryAction = (f, e) => {
     const fl = leadById(f.leadId);
     if (f.type === "Call") openCall(fl?.phone);
-    else if (f.type === "WhatsApp" || f.type === "Payment") openWhatsApp(fl?.phone);
+    else if (f.type === "WhatsApp" || f.type === "Payment") openWhatsApp(chatOf(fl));
     else openMenu("reschedule", e, { id: f.id });
   };
 
@@ -7112,7 +7118,7 @@ function BookConsultModal({ leads, consults, now, initial = {}, onClose, onBook 
       <div className="p-5 space-y-4">
         <Field label="Lead" required>
           <SearchSelect value={leadName} onChange={setLeadName} options={leads.filter((l) => !["Won", "Lost"].includes(l.stage)).map((l) => l.name)} placeholder="Search leads" />
-          {lead && <div className="mt-1.5 text-small text-ink-4 tabular-nums">{lead.customerId} · {lead.phone} · {leadCareLine(lead, now)}</div>}
+          {lead && <div className="mt-1.5 text-small text-ink-4 tabular-nums">{lead.customerId} · {phoneText(lead)} · {leadCareLine(lead, now)}</div>}
         </Field>
         <div className="grid grid-cols-2 gap-4">
           <Field label="Date">
@@ -7300,7 +7306,7 @@ function ConsultPopover({ c, lead, st, anchor, onClose, onDetails, onJoin }) {
         <div className="min-w-0 flex-1">
           <div className="text-body-lg font-semibold text-ink truncate">{lead?.name}</div>
           <div className="mt-0.5 flex items-center gap-2 text-small text-ink-3 min-w-0">
-            <Phone className="h-3 w-3 shrink-0" /> <span className="tabular-nums truncate">{lead?.phone}</span>
+            <Phone className="h-3 w-3 shrink-0" /> <span className="tabular-nums truncate">{phoneText(lead)}</span>
           </div>
         </div>
       </div>
@@ -7872,9 +7878,9 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
                 "No-show",
                 <div className="text-body text-ink-3">
                   A call to rebook is in Follow-ups.
-                  {l.phone && (
+                  {chatOf(l) && (
                     <button
-                      onClick={() => openWhatsApp(l.phone, `Hi ${firstName(l)}, we missed you for the consult today. No worries at all — would you like to pick a new time? Reply with a day that suits you.`)}
+                      onClick={() => openWhatsApp(chatOf(l), `Hi ${firstName(l)}, we missed you for the consult today. No worries at all — would you like to pick a new time? Reply with a day that suits you.`)}
                       className="mt-2 flex items-center gap-1.5 text-body text-ink-2 hover:text-ink underline underline-offset-2"
                     >
                       <WhatsAppIcon className="h-3.5 w-3.5" /> Send a rebook message on WhatsApp
@@ -10461,8 +10467,19 @@ const waHref = (phone, text) => {
   if (d.length === 10) d = `91${d}`;
   return `https://wa.me/${d}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
 };
-export const openCall = (phone) => { if (phone) window.location.href = telHref(phone); };
-const openWhatsApp = (phone, text) => { if (phone) window.open(waHref(phone, text), "_blank", "noopener"); };
+export const openCall = (phone) => {
+  if (phone) window.location.href = telHref(phone);
+  else window.alert("This customer hasn't shared a phone number. Ask for it on WhatsApp, then add it to their details.");
+};
+// How to reach a lead on WhatsApp, and what to show as their number. Someone with a username may hide it.
+export const chatOf = (l) => l?.phone || l?.waUserId || "";
+const phoneText = (l) => l?.phone || (l?.waUserId ? [l.waUsername && `@${l.waUsername}`, "No phone number"].filter(Boolean).join(" · ") : "");
+const OPEN_CHAT = "crm-open-chat";
+const openWhatsApp = (phone, text) => {
+  // Without a number only the CRM inbox can write to them
+  if (isWaUser(phone)) return void window.dispatchEvent(new CustomEvent(OPEN_CHAT, { detail: phone }));
+  if (phone) window.open(waHref(phone, text), "_blank", "noopener");
+};
 
 // Keep in step with SECTIONS in src/app/crm/[section]/page.tsx
 const CRM_SECTIONS = ["my-day", "leads", "customers", "pipeline", "consultations", "follow-ups", "reports", "inbox", "settings"];
@@ -10916,15 +10933,20 @@ function CRMApp({ initial }) {
     setActiveNav("leads");
   };
   // Leads keep 10 digits even for a foreign number; its chat has the full one
-  const chatIdFor = (phone) => chats.find((c) => digits(c.id) === digits(phone))?.id;
+  const chatIdFor = (phone) => chats.find((c) => c.id === phone || (!isWaUser(c.id) && !isWaUser(phone) && digits(c.id) === digits(phone)))?.id;
   // My day's WhatsApp button: open the customer's chat in the inbox to reply there.
   // No chat with them yet (they never wrote in): WhatsApp opens as before.
   const openChat = (phone) => {
     const id = chatIdFor(phone);
-    if (!id) return openWhatsApp(phone);
-    setInboxOpenRequest({ id, key: Date.now() });
+    if (!id && !isWaUser(phone)) return openWhatsApp(phone);
+    setInboxOpenRequest({ id: id || phone, key: Date.now() });
     setActiveNav("inbox");
   };
+  useEffect(() => {
+    const open = (e) => { setInboxOpenRequest({ id: e.detail, key: Date.now() }); setActiveNav("inbox"); };
+    window.addEventListener(OPEN_CHAT, open);
+    return () => window.removeEventListener(OPEN_CHAT, open);
+  }, []);
   const navigate = (id) => {
     if (id === "customers") setCustomerRequest({ id: null, key: Date.now() }); // back to the list from a customer
     if (id === "inbox") { setInboxResetKey(Date.now()); setInboxOpenRequest(null); }
@@ -11184,7 +11206,7 @@ function CRMApp({ initial }) {
             <LeadsPage
               onBookConsult={bookConsult}
               onReturn={(nav, lead) => {
-                if (nav === "inbox") setInboxOpenRequest({ id: chatIdFor(lead.phone) || digits(lead.phone), key: Date.now() });
+                if (nav === "inbox") setInboxOpenRequest({ id: chatIdFor(chatOf(lead)) || digits(lead.phone), key: Date.now() });
                 setActiveNav(nav);
               }}
               leads={leads}

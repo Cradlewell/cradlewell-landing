@@ -145,3 +145,13 @@ test("A repeat website enquiry's date comes from lead_date, not the saved copy",
   const db = uiLeadToDb(ui, { packageValue: () => 0, serviceDays: () => null });
   assert.equal(JSON.stringify(db.meta).includes("enquiredAt"), false);
 });
+
+test("a lead without a phone number keeps its WhatsApp user ID until a number is added", () => {
+  const ctx = { customerNo: new Map(), wonClosure: new Map(), lostClosure: new Map(), nextFollowUp: new Map(), stageSince: new Map() };
+  const fns = { packageValue: () => 0, serviceDays: () => null };
+  const id = "IN.13491208655302741918";
+  const l = dbLeadToUi({ id: "L1", phone: id, whatsapp: id, name: "Asha", stage: "New", created_at: "2026-12-10T00:00:00Z", meta: {} }, ctx);
+  assert.deepEqual([l.phone, l.waUserId], ["", id]);
+  assert.equal(uiLeadToDb(l, fns).phone, id); // saving another detail must not lose it
+  assert.equal(uiLeadToDb({ ...l, phone: "9800000001" }, fns).phone, "9800000001");
+});

@@ -17,7 +17,7 @@ test("a text message is read with the sender, profile name and WhatsApp time", (
   }));
   assert.equal(statuses.length, 0);
   assert.deepEqual(messages[0], {
-    waPhone: "919800000001", waMessageId: "wamid.A", at: new Date(1795000000 * 1000).toISOString(),
+    waPhone: "919800000001", waUserId: null, username: null, waMessageId: "wamid.A", at: new Date(1795000000 * 1000).toISOString(),
     text: "Hi, need a night nurse", type: "text", profileName: "Test Parent", mediaId: null, wantsReply: true,
   });
 });
@@ -195,4 +195,20 @@ test("care stage from what the customer wrote: born, expecting, or not said", ()
   // The WhatsApp flow's pregnancy buttons, old and new
   for (const t of ["Pregnant", "Pregnant 🤰", "I am pregnant", "Expecting a baby", "Still expecting"]) assert.equal(babyStageFromText(t), "P", t);
   for (const t of ["Hi", "What is the price?", "Please call me", "Month 4", ""]) assert.equal(babyStageFromText(t), null, t);
+});
+
+test("someone with a username and no phone number is kept under their WhatsApp user ID", () => {
+  const id = "IN.13491208655302741918";
+  const { messages: [m] } = parseWebhook(hook({
+    contacts: [{ user_id: id, profile: { name: "Asha", username: "asha.k" } }],
+    messages: [{ from_user_id: id, id: "wamid.U", timestamp: "1795000000", type: "text", text: { body: "Need a nurse" } }],
+  }));
+  assert.deepEqual([m.waPhone, m.waUserId, m.profileName, m.username], [id, id, "Asha", "asha.k"]);
+  assert.deepEqual([waKey(id), toWaNumber(id)], [id, id]); // never turned into digits
+  // Number shared: it stays the key, and the ID comes along
+  const both = parseWebhook(hook({ contacts: [{ wa_id: "919800000001", user_id: id, profile: { name: "Asha" } }], messages: [{ from: "919800000001", from_user_id: id, id: "wamid.V", type: "text", text: { body: "hi" } }] })).messages[0];
+  assert.deepEqual([both.waPhone, both.waUserId, both.profileName], ["919800000001", id, "Asha"]);
+  // A new phone number gives them a new ID
+  const changed = parseWebhook(hook({ messages: [{ id: "wamid.S", type: "system", system: { type: "user_changed_user_id", body: "User changed", user_id: "IN.2", previous_user_id: id } }] }));
+  assert.deepEqual(changed.idChanges, [{ from: id, to: "IN.2" }]);
 });

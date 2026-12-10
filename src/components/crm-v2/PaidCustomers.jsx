@@ -9,7 +9,7 @@ import {
   RefreshCw, RotateCcw, Search, Sprout, StickyNote, Users, Wallet, X,
 } from "lucide-react";
 import { crmPath } from "@/lib/crm-host";
-import { ACT_ICON, FixedMenu, MenuItem, MenuSep, SecondaryButton, WhatsAppIcon, describeEvent, fmtINR, inputCls, uid } from "./CradlewellCRM";
+import { ACT_ICON, FixedMenu, MenuItem, MenuSep, SecondaryButton, WhatsAppIcon, chatOf, describeEvent, fmtINR, inputCls, uid } from "./CradlewellCRM";
 import { fmtIstTime, fmtIstWhen, istDayDiff } from "./myday";
 import {
   CARDS, EMPTY_FILTERS, PAYMENT_STATUS, addDays, countServiceDays, customerTriggers, customersCsv, daysUntil, filterCount, groupServices,
@@ -326,7 +326,7 @@ function CustomerList({ customers, ready, error, onRetry, catalog, view, setView
                     <td className="group-hover:bg-surface-subtle"><FollowCell c={c} now={now} /></td>
                     <td className="group-hover:bg-surface-subtle" onClick={(e) => e.stopPropagation()}>
                       <span className="flex items-center">
-                        <IconButton label={`WhatsApp ${c.lead.name}`} onClick={() => onWhatsApp(c.lead.phone)}><WhatsAppIcon className="h-4 w-4" /></IconButton>
+                        <IconButton label={`WhatsApp ${c.lead.name}`} onClick={() => onWhatsApp(chatOf(c.lead))}><WhatsAppIcon className="h-4 w-4" /></IconButton>
                         <IconButton label={`More for ${c.lead.name}`} onClick={(e) => onMenu(c, e.currentTarget)}><MoreHorizontal className="h-4 w-4" /></IconButton>
                       </span>
                     </td>
@@ -373,7 +373,7 @@ function Overview({ c, latest, now, rules, go, dialog, onWhatsApp }) {
     if (t.trigger === "payment") return <Small onClick={() => dialog({ type: "payment", orderId: t.orderId })}>Record payment</Small>;
     if (t.trigger === "notStarted") return <Small onClick={() => dialog({ type: "booking", serviceId: s.id })}>Schedule session</Small>;
     if (t.trigger === "expiry" || t.trigger === "sessions") return <Small onClick={() => dialog({ type: "extend", s })}>{s.kind === "nursing" ? "Extend service" : "Add sessions"}</Small>;
-    return <Small onClick={() => onWhatsApp(l.phone)}><WhatsAppIcon className="h-3 w-3" /> WhatsApp</Small>;
+    return <Small onClick={() => onWhatsApp(chatOf(l))}><WhatsAppIcon className="h-3 w-3" /> WhatsApp</Small>;
   };
   return (
     <div className="space-y-4">
@@ -780,7 +780,7 @@ function Profile({ c, tab, setTab, dialog, menu, onBack, onMore, now, rules, tim
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <SecondaryButton onClick={() => onWhatsApp(l.phone)}><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</SecondaryButton>
+          <SecondaryButton onClick={() => onWhatsApp(chatOf(l))}><WhatsAppIcon className="h-3.5 w-3.5" /> WhatsApp</SecondaryButton>
           <SecondaryButton onClick={() => dialog({ type: "payment" })}><IndianRupee className="h-3.5 w-3.5" /> Record Payment</SecondaryButton>
           <SecondaryButton onClick={() => dialog({ type: "followup" })}><CalendarPlus className="h-3.5 w-3.5" /> Add Follow-up</SecondaryButton>
           {addFirst}
