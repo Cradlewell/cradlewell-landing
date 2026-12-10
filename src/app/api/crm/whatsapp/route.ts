@@ -8,7 +8,7 @@ import { GRAPH, fillTemplate, linkValue, summarizeTemplate, templateComponents, 
    GET  ?since=ISO      → messages and delivery receipts after `since` (all on
                           first load), opted-out numbers, and whether sending works.
    GET  ?templates=1    → approved message templates from Meta.
-   GET  ?media=ID       → a chat photo, fetched from Meta (it needs our token, so the browser can't).
+   GET  ?media=ID       → a chat photo, video, voice note or document, fetched from Meta (it needs our token, so the browser can't).
    POST { action: "send", phone, text }                       → reply in the 24-hour window
    POST { action: "image", phone, image, text }               → a JPEG/PNG photo (data: URL) with an
         optional caption, in the 24-hour window (e.g. the payment QR code)
@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
   if (authErr) return authErr;
   const p = req.nextUrl.searchParams;
   if (p.get("templates")) return listTemplates();
-  if (p.has("media")) return mediaFile(p.get("media") ?? "");
+  if (p.has("media")) return mediaFile(p.get("media") ?? "", req.headers.get("range"));
 
   const since = p.get("since");
   const sinceIso = since && !Number.isNaN(Date.parse(since)) ? new Date(since).toISOString() : null;
@@ -212,19 +212,35 @@ async function deliver(to: string, payload: Record<string, unknown>, shown: stri
   return NextResponse.json({ ok: true, message: row });
 }
 
-// Meta keeps media for about 30 days; older photos show as unavailable.
-async function mediaFile(id: string) {
-  if (!/^\d{1,30}$/.test(id) || !TOKEN) return NextResponse.json({ error: "Photo not found" }, { status: 404 });
+// Types that are safe to open on the CRM's own address. Anything else a customer sends
+// (e.g. an HTML file) is only ever downloaded, so it can't run inside the CRM.
+const INLINE = /^(image\/(jpeg|png|webp)|video\/(mp4|3gpp)|audio\/(aac|amr|mp4|mpeg|ogg|opus)|application\/pdf)$/;
+
+// Meta keeps media for about 30 days; older files show as unavailable.
+async function mediaFile(id: string, range: string | null) {
+  if (!/^\d{1,30}$/.test(id) || !TOKEN) return NextResponse.json({ error: "File not found" }, { status: 404 });
   try {
     const meta = await fetch(`${GRAPH}/${id}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
     const info = await meta.json().catch(() => ({}));
-    if (!meta.ok || !info?.url || !/^image\/(jpeg|png|webp)$/.test(info.mime_type ?? "")) return NextResponse.json({ error: "Photo not available" }, { status: 404 });
-    const file = await fetch(info.url, { headers: { Authorization: `Bearer ${TOKEN}` } });
-    if (!file.ok) return NextResponse.json({ error: "Photo not available" }, { status: 404 });
-    return new NextResponse(file.body, { headers: { "Content-Type": info.mime_type, "Cache-Control": "private, max-age=604800, immutable", "X-Content-Type-Options": "nosniff" } });
+    if (!meta.ok || !info?.url) return NextResponse.json({ error: "This file is no longer available on WhatsApp" }, { status: 404 });
+    // Players ask for parts of a video or voice note (iPhones refuse to play without this)
+    const file = await fetch(info.url, { headers: { Authorization: `Bearer ${TOKEN}`, ...(range ? { Range: range } : {}) } });
+    if (!file.ok) return NextResponse.json({ error: "This file is no longer available on WhatsApp" }, { status: 404 });
+    const type = String(info.mime_type ?? "").split(";")[0].trim().toLowerCase();
+    const inline = INLINE.test(type);
+    const headers = new Headers({
+      "Content-Type": inline ? type : "application/octet-stream",
+      "Content-Disposition": inline ? "inline" : "attachment",
+      "Cache-Control": "private, max-age=604800, immutable",
+      "X-Content-Type-Options": "nosniff",
+    });
+    if (file.status === 206) {
+      for (const h of ["content-range", "accept-ranges", "content-length"]) if (file.headers.get(h)) headers.set(h, file.headers.get(h)!);
+    }
+    return new NextResponse(file.body, { status: file.status, headers });
   } catch (err) {
     console.error("[crm/whatsapp media GET]", err);
-    return NextResponse.json({ error: "Photo not available" }, { status: 502 });
+    return NextResponse.json({ error: "This file isn't available right now" }, { status: 502 });
   }
 }
 

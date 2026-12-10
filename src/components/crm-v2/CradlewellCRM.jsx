@@ -5436,23 +5436,54 @@ function MessageBody({ m }) {
         <div className="flex items-center gap-1 border-t border-line px-2.5 py-1.5 text-caption text-ink-4"><ImageIcon className="h-3 w-3" /> payment-screenshot.jpg</div>
       </div>
     );
-  if (m.mediaId) return <ChatPhoto id={m.mediaId} caption={String(m.text || "").replace(/^📷 Photo(?: · |\n)?/, "")} />;
+  if (m.mediaId) return <ChatMedia id={m.mediaId} text={String(m.text || "")} />;
   const loc = /^📍 Location(?:: ([\s\S]*?))? \((-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)\)$/.exec(m.text || "");
   if (loc) return <ChatLocation address={loc[1]} lat={+loc[2]} lng={+loc[3]} />;
   return <span className="whitespace-pre-line">{m.text}</span>;
 }
 
-function ChatPhoto({ id, caption }) {
+// The label the server stores with the file ("🎥 Video · caption") says what kind it is
+function ChatMedia({ id, text }) {
+  const [failed, setFailed] = useState(false);
+  const src = `/api/crm/whatsapp?media=${encodeURIComponent(id)}`;
+  const at = text.indexOf(" · ");
+  const label = at < 0 ? text : text.slice(0, at);
+  const caption = at < 0 ? "" : text.slice(at + 3);
+  if (label === "Sticker") return <ChatPhoto id={id} sticker />;
+  const file = label.startsWith("📄 ") ? label.slice(3) : null;
+  const video = label.startsWith("🎥");
+  const audio = /^(🎙|🎵)/u.test(label);
+  if (!file && !video && !audio) return <ChatPhoto id={id} caption={text.replace(/^📷 Photo(?: · |\n)?/, "")} />;
+  return (
+    <div>
+      {file ? (
+        <a href={src} target="_blank" rel="noopener noreferrer" download={/\.pdf$/i.test(file) ? undefined : file} className="flex min-w-[200px] items-center gap-2.5 rounded-lg border border-black/[0.06] bg-white/80 px-2.5 py-2 hover:bg-white">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-red-50 text-micro font-semibold uppercase text-red-700">{/\.(\w{1,4})$/.exec(file)?.[1] || "File"}</span>
+          <span className="min-w-0"><span className="block break-words text-body text-ink">{file}</span><span className="text-caption text-ink-4">Open document</span></span>
+        </a>
+      ) : failed ? (
+        <span className="text-ink-4">{label} · can&apos;t be played here. <a href={src} download className="underline underline-offset-2">Download</a></span>
+      ) : video ? (
+        <video src={src} controls playsInline preload="metadata" aria-label="Video from chat" onError={() => setFailed(true)} className="block max-h-80 w-[260px] max-w-full rounded-md bg-black" />
+      ) : (
+        <audio src={src} controls preload="none" aria-label={label.replace(/^\S+ /, "")} onError={() => setFailed(true)} className="block h-10 w-[260px] max-w-full" />
+      )}
+      {caption && <div className="whitespace-pre-line pt-1.5">{caption}</div>}
+    </div>
+  );
+}
+
+function ChatPhoto({ id, caption, sticker }) {
   const [failed, setFailed] = useState(false);
   const src = `/api/crm/whatsapp?media=${encodeURIComponent(id)}`;
   return (
     <div className="-mx-2 -mt-0.5">
       {failed ? (
-        <div className="flex h-24 w-[240px] items-center justify-center gap-1.5 rounded-md bg-black/[0.04] text-caption text-ink-4"><ImageIcon className="h-4 w-4" /> Photo no longer available</div>
+        <div className="flex h-24 w-[240px] items-center justify-center gap-1.5 rounded-md bg-black/[0.04] text-caption text-ink-4"><ImageIcon className="h-4 w-4" /> {sticker ? "Sticker" : "Photo"} no longer available</div>
       ) : (
         <a href={src} target="_blank" rel="noopener noreferrer" className="block">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={src} alt={caption || "Photo from chat"} loading="lazy" onError={() => setFailed(true)} className="block max-h-80 w-[260px] max-w-full rounded-md bg-black/[0.04] object-cover" />
+          <img src={src} alt={caption || (sticker ? "Sticker" : "Photo from chat")} loading="lazy" onError={() => setFailed(true)} className={sticker ? "block h-32 w-32 object-contain" : "block max-h-80 w-[260px] max-w-full rounded-md bg-black/[0.04] object-cover"} />
         </a>
       )}
       {caption && <div className="px-2 pt-1.5 whitespace-pre-line">{caption}</div>}

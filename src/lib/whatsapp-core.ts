@@ -52,7 +52,7 @@ export interface InboundMessage {
   text: string; // what the inbox shows
   type: string;
   profileName: string | null;
-  // Meta's id for a photo, so the inbox can load it (only images for now)
+  // Meta's id for a photo, video, voice note, document or sticker, so the inbox can load it
   mediaId: string | null;
   // A reaction or an unsupported/system message doesn't ask for a reply
   wantsReply: boolean;
@@ -130,6 +130,16 @@ export function formAnswers(responseJson: unknown): string {
   return ["Submitted a form", ...lines].join("\n");
 }
 
+const MEDIA_TYPES = ["image", "video", "audio", "document", "sticker"];
+
+// Meta tells us only the kind of these messages, never what's in them
+const UNSUPPORTED: Record<string, string> = {
+  edit: "Edited an earlier message", pin: "Pinned a message", keep_in_chat: "Kept a message in the chat",
+  poll_creation: "Sent a poll", poll_update: "Voted in a poll", gif: "Sent a GIF", image: "Sent a photo",
+  media_placeholder: "Sent a photo or video", group_invite: "Sent a group invite", link_preview: "Sent a link",
+  location: "Shared a live location", product: "Sent a product", order: "Sent an order", reaction: "Reacted to a message",
+};
+
 export function messageText(m: Json): { text: string; wantsReply: boolean } {
   switch (m?.type) {
     case "text":
@@ -160,7 +170,10 @@ export function messageText(m: Json): { text: string; wantsReply: boolean } {
       return { text: `📍 Location${where ? `: ${where}` : ""}${pin ? ` (${pin})` : ""}`, wantsReply: true };
     }
     case "contacts":
-      return { text: "Shared a contact", wantsReply: true };
+      return {
+        text: ["👤 Shared a contact", ...(m.contacts ?? []).map((c: Json) => [c.name?.formatted_name, ...(c.phones ?? []).map((p: Json) => p.phone ?? p.wa_id)].filter(Boolean).join(" · "))].filter(Boolean).join("\n"),
+        wantsReply: true,
+      };
     case "reaction":
       return { text: m.reaction?.emoji ? `Reacted ${m.reaction.emoji}` : "Removed a reaction", wantsReply: false };
     case "order": {
@@ -173,9 +186,8 @@ export function messageText(m: Json): { text: string; wantsReply: boolean } {
     case "request_welcome":
       return { text: "Opened a chat with the business", wantsReply: true };
     case "unsupported": {
-      // Meta itself doesn't pass these on: polls, view-once media, edited or deleted messages, etc.
-      const why = m.errors?.[0]?.error_data?.details || m.errors?.[0]?.title;
-      return { text: `Sent something WhatsApp doesn't share with the CRM (e.g. a poll, view-once photo, or an edited or deleted message)${why ? `. WhatsApp says: ${why}` : ""}. Open WhatsApp on the business phone to see it.`, wantsReply: true };
+      const what = UNSUPPORTED[m.unsupported?.type] ?? "Sent a message";
+      return { text: `${what}, but WhatsApp didn't share what it says. Ask them to send it again as text.`, wantsReply: true };
     }
     default:
       return { text: `Sent a message of type "${String(m?.type ?? "unknown")}" that the CRM can't show yet. Open WhatsApp on the business phone to see it.`, wantsReply: true };
@@ -207,7 +219,7 @@ export function parseWebhook(body: Json): { messages: InboundMessage[]; statuses
           text: text || "(empty message)",
           type: String(m.type ?? "unknown"),
           profileName: names.get(String(m.from)) ?? null,
-          mediaId: m.type === "image" && m.image?.id ? String(m.image.id) : null,
+          mediaId: MEDIA_TYPES.includes(m.type) && m[m.type]?.id ? String(m[m.type].id) : null,
           wantsReply,
         });
       }
