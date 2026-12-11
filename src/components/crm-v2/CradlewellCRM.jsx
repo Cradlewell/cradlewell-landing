@@ -9694,7 +9694,7 @@ function CRMApp({ initial }) {
       lastCalCheck.current = Date.now();
       fetch("/api/crm/cal", { method: "PUT", headers: { "Content-Type": "application/json" } })
         .then((r) => r.json())
-        .then((j) => { if (j.cancelled) refreshNow.current?.(); })
+        .then((j) => { if (j.changed) refreshNow.current?.(); })
         .catch(() => {});
     };
     check();

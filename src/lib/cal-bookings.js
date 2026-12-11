@@ -11,6 +11,7 @@ const BOOKED = "Consult booked";
 export const FROM_CRM = "cradlewell-crm"; // marks a booking made with the CRM's own button (src/app/api/crm/cal)
 const IST = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
 const str = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+export const videoLink = (...urls) => urls.find((u) => /^https:\/\//i.test(u || "")) || null;
 const value = (r) => (r && typeof r === "object" ? r.value : r); // answers come as { label, value }
 
 // The booking in a Cal.com webhook, or null for an event the CRM doesn't follow (a test ping, a request)
@@ -23,7 +24,7 @@ export function readBooking(body) {
   const who = p.attendees?.[0] ?? {};
   // Someone who books with only a number gets the address <number>@sms.cal.com
   const phone = waKey(value(p.responses?.attendeePhoneNumber) || who.phoneNumber || /^\+?(\d+)@sms\.cal\.com$/i.exec(who.email || "")?.[1]);
-  const meetUrl = [p.metadata?.videoCallUrl, p.videoCallData?.url, p.location].find((u) => /^https:\/\//i.test(u || "")) || null;
+  const meetUrl = videoLink(p.metadata?.videoCallUrl, p.videoCallData?.url, p.location);
   return {
     kind, uid, start, phone, meetUrl,
     fromCrm: kind === "created" && p.metadata?.from === FROM_CRM,
@@ -49,6 +50,21 @@ export function goneBooking(uid, { status, data }) {
   if (status === 404) return { kind: "cancelled", uid, reason: "Deleted in Cal.com" };
   // One that moved has its own webhook
   return data?.status === "cancelled" && !data.rescheduledToUid ? { kind: "cancelled", uid, reason: str(data.cancellationReason, 200) } : null;
+}
+
+// What became of a booking: the move or cancellation to save, or null while it stands (or Cal.com
+// gave no clear answer). Moving one in Cal.com makes a new booking, so it follows those to the last.
+export async function followBooking(uid, get) {
+  let r = await get(uid);
+  let moves = 0;
+  while (r.data?.rescheduledToUid && moves < 20) {
+    r = await get(r.data.rescheduledToUid);
+    moves++;
+  }
+  const gone = goneBooking(uid, r);
+  if (gone || !moves || r.data?.status !== "accepted") return gone;
+  const d = r.data;
+  return { kind: "moved", uid: d.uid, oldUid: uid, start: new Date(d.start), duration: d.duration || 30, meetUrl: videoLink(d.meetingUrl, d.location), mode: "Video", note: "", name: "", phone: "" };
 }
 
 // What to save (see crm-save.ts), or null when the CRM already has it.

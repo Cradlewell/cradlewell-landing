@@ -1,4 +1,4 @@
-import { FROM_CRM, goneBooking } from "@/lib/cal-bookings";
+import { FROM_CRM, goneBooking, videoLink } from "@/lib/cal-bookings";
 import { supabase } from "@/lib/supabase-server";
 import { isWaUser, toWaNumber } from "@/lib/whatsapp-core";
 
@@ -34,6 +34,7 @@ export async function cal(path: string, version: string, init: RequestInit = {})
   if (!res.ok) console.error(`[cal-api] ${path.split("?")[0]} ${res.status}`, body?.error?.message);
   return { ok: res.ok, status: res.status, data: body?.data, message: String(body?.error?.message ?? "") };
 }
+export const getBooking = (uid: string) => cal(`/bookings/${encodeURIComponent(uid)}`, "2026-02-25");
 type Reply = Awaited<ReturnType<typeof cal>>;
 const refused = (status: number) => status === 401 || status === 403;
 
@@ -41,8 +42,7 @@ export type Booked = { uid: string; start: string; duration: number; meetUrl: st
 // The answer to a booking or a move
 function booked(r: Reply): Booked {
   if (r.ok && r.data?.uid) {
-    const meetUrl = [r.data.meetingUrl, r.data.location].find((u) => /^https:\/\//i.test(u || "")) ?? null;
-    return { uid: r.data.uid, start: r.data.start, duration: r.data.duration || 30, meetUrl };
+    return { uid: r.data.uid, start: r.data.start, duration: r.data.duration || 30, meetUrl: videoLink(r.data.meetingUrl, r.data.location) };
   }
   if (refused(r.status)) throw new CalError(BAD_KEY, 502);
   if (/already|available|booked/i.test(r.message)) throw new CalError("That time was just taken. Pick another.", 409);
@@ -88,7 +88,7 @@ export async function changeCal(id: string, start?: number): Promise<Booked | nu
   if (r.ok) return cancel ? null : booked(r);
   if (refused(r.status)) throw new CalError(BAD_KEY, 502);
   // Already deleted or cancelled over there
-  if (goneBooking(uid, await cal(path, "2026-02-25"))) {
+  if (goneBooking(uid, await getBooking(uid))) {
     if (cancel) return null;
     throw new CalError("This booking is no longer in Cal.com. Cancel it here and book a new one.", 409);
   }

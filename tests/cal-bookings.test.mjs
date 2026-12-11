@@ -2,7 +2,7 @@
 // Run with: npm test. Fixtures only: nothing here calls the database.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FROM_CRM, bookingWrite, changingInCrm, goneBooking, readBooking, toCheck } from "../src/lib/cal-bookings.js";
+import { FROM_CRM, bookingWrite, changingInCrm, followBooking, goneBooking, readBooking, toCheck } from "../src/lib/cal-bookings.js";
 import { pack, shapeCRM } from "../src/components/crm-v2/data.js";
 
 const NOW = new Date("2026-12-11T10:00:00+05:30");
@@ -150,4 +150,21 @@ test("what Claude does is saved on the lead it was asked about, and marked as Cl
   assert.equal(write("BOOKING_CREATED", {}, crm(two, [w.consult])), null);
   const moved = bookingWrite(crm(two, [w.consult]), { ...b, kind: "moved", uid: "u2", oldUid: "u1", start: new Date("2026-12-14T05:00:00Z") }, NOW);
   assert.deepEqual([moved.lead.id, moved.consult.id, moved.consult.calUid], ["L1", "cal-u1", "u2"]);
+});
+
+test("a booking is followed to where it was moved, so the CRM never keeps an old time", async () => {
+  const at = (uid, over) => [uid, { status: 200, data: { uid, status: "accepted", start: "2026-12-12T04:00:00Z", duration: 30, location: "https://meet.google.com/abc", ...over } }];
+  const follow = (...list) => { const all = new Map(list); return followBooking("u1", async (uid) => all.get(uid) ?? { status: 404 }); };
+  const moved = (to) => ({ status: "cancelled", rescheduledToUid: to });
+  assert.equal(await follow(at("u1")), null);
+  // Moved twice: straight to the last time, on the same consult
+  const b = await follow(at("u1", moved("u2")), at("u2", moved("u3")), at("u3"));
+  const w = bookingWrite(crm([lead({ stage: "Consult booked" })], [booked()]), b, NOW);
+  assert.deepEqual([w.consult.id, w.consult.calUid, +w.consult.start, w.consult.meetUrl], ["cal-u1", "u3", +new Date("2026-12-12T04:00:00Z"), "https://meet.google.com/abc"]);
+  assert.equal(+w.meta.nextFollowUp, +w.consult.start);
+  // Moved and then cancelled or deleted: cancelled here
+  for (const end of [[at("u1", moved("u2")), at("u2", { status: "cancelled" })], [at("u1", moved("u2"))]]) assert.deepEqual([(await follow(...end)).kind, (await follow(...end)).uid], ["cancelled", "u1"]);
+  // No clear answer changes nothing
+  assert.equal(await follow(["u1", { status: 500 }]), null);
+  assert.equal(await follow(at("u1", moved("u2")), ["u2", { status: 500 }]), null);
 });

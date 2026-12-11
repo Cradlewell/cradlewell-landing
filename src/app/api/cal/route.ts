@@ -3,7 +3,8 @@ import { supabase } from "@/lib/supabase-server";
 import { loadCrmRows } from "@/lib/crm-rows";
 import { markChanged } from "@/lib/crm-changes";
 import { save, type Write } from "@/lib/crm-save";
-import { bookingWrite, changingInCrm, readBooking } from "@/lib/cal-bookings";
+import { getBooking } from "@/lib/cal-api";
+import { bookingWrite, changingInCrm, followBooking, readBooking } from "@/lib/cal-bookings";
 import { signatureValid } from "@/lib/whatsapp-core";
 import { shapeCRM } from "@/components/crm-v2/data";
 
@@ -37,6 +38,8 @@ export async function POST(req: NextRequest) {
   if (booking.fromCrm || (await changedInCrm(booking.oldUid || booking.uid))) {
     after(async () => {
       await new Promise((r) => setTimeout(r, 15_000));
+      // Moved, cancelled or deleted since: that has been saved, and this older news would undo it
+      if (booking.kind !== "cancelled" && (await followBooking(booking.uid, getBooking).catch(() => null))) return;
       if (await store(booking)) await markChanged(supabase);
     });
     return NextResponse.json({ ok: true });
