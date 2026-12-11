@@ -8,7 +8,7 @@ import {
   ArrowUp, ArrowDown, ExternalLink, AlertTriangle, CircleDot, Baby, Package, Megaphone, Building2, MapPin, Hash,
   EyeOff, Globe, Infinity as InfinityIcon, CalendarClock, UserRound, Zap, Weight, SunMoon, Timer, CircleX, CalendarCheck, CalendarPlus,
   HandHeart, Wallet, IdCard, CalendarRange, StickyNote, FileText, MoreHorizontal, Copy, ChevronLeft, Send, Paperclip, PhoneCall, Slash, ArrowRightLeft, Pencil, CheckCheck, PhoneMissed, Image as ImageIcon,
-  ArrowLeft, CircleCheck, Rows3, Video, UserX, Sprout, List,
+  ArrowLeft, CircleCheck, Video, UserX, Sprout, List,
   LogOut, Flag, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
@@ -5192,10 +5192,10 @@ ${text}` : "📷 Photo") : text, at: new Date() });
 const FU_TYPES = ["WhatsApp", "Payment", "Consult"];
 const FU_TYPE_COLOR = {
   // Only finished follow-ups still have this type (see dbFollowupToUi)
-  Call: { block: "bg-blue-50 border-blue-400 text-blue-900", dot: "bg-blue-500" },
-  WhatsApp: { block: "bg-wa/10 border-wa text-wa-strong", dot: "bg-wa" },
-  Payment: { block: "bg-amber-50 border-amber-500 text-amber-900", dot: "bg-amber-500" },
-  Consult: { block: "bg-brand/[0.07] border-brand text-brand-strong", dot: "bg-brand" },
+  Call: { dot: "bg-blue-500" },
+  WhatsApp: { dot: "bg-wa" },
+  Payment: { dot: "bg-amber-500" },
+  Consult: { dot: "bg-brand" },
 };
 
 // due: ["d", days, hour, minute] relative to today, or ["t", minutes from now] for later today
@@ -5326,150 +5326,10 @@ function NewFollowUpModal({ leads, onClose, onCreate }) {
   );
 }
 
-/* ---------- Calendar ---------- */
-
-const CAL_START = 7;
-const CAL_END = 24;
-const SLOT_H = 26; // px per 30 min
-
-function FollowUpCalendar({ items, leads, now, onMove, onOpenLead }) {
-  const [weekOffset, setWeekOffset] = useState(0);
-  const [dragId, setDragId] = useState(null);
-  const [over, setOver] = useState(null);
-  const monday = useMemo(() => {
-    const d = startOfDay(new Date());
-    const dow = (d.getDay() + 6) % 7;
-    d.setDate(d.getDate() - dow + weekOffset * 7);
-    return d;
-  }, [weekOffset]);
-  const days = Array.from({ length: 7 }, (_, i) => new Date(monday.getTime() + i * DAY));
-  const slots = Array.from({ length: (CAL_END - CAL_START) * 2 }, (_, i) => i);
-  const nameOf = (id) => leads.find((l) => l.id === id)?.name || "";
-
-  const blocksFor = (day) => {
-    const list = items.filter((f) => dayDiff(f.due, day) === 0).sort((a, b) => a.due - b.due);
-    const bySlot = {};
-    return list.map((f) => {
-      const mins = f.due.getHours() * 60 + f.due.getMinutes();
-      const slot = Math.min(Math.max(Math.floor((mins - CAL_START * 60) / 30), 0), slots.length - 1);
-      bySlot[slot] = (bySlot[slot] || 0) + 1;
-      return { f, slot, col: bySlot[slot] - 1 };
-    }).map((b, _, arr) => ({ ...b, cols: arr.filter((x) => x.slot === b.slot).length }));
-  };
-
-  const nowMins = now.getHours() * 60 + now.getMinutes();
-  const nowTop = ((nowMins - CAL_START * 60) / 30) * SLOT_H;
-
-  return (
-    <div className="h-full flex flex-col">
-      <div className="px-5 md:px-8 pb-3 flex items-center gap-2">
-        <span className="text-body font-medium tabular-nums">
-          {fmtShortDate(days[0])} – {fmtShortDate(days[6])} {days[6].getFullYear()}
-        </span>
-        <div className="ml-2 flex items-center gap-1">
-          <button onClick={() => setWeekOffset((w) => w - 1)} className="h-7 w-7 rounded-md border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle" aria-label="Previous week"><ChevronLeft className="h-3.5 w-3.5" /></button>
-          <button onClick={() => setWeekOffset(0)} className="h-7 rounded-md border border-line-control px-2 text-small text-ink-3 hover:bg-surface-subtle">This week</button>
-          <button onClick={() => setWeekOffset((w) => w + 1)} className="h-7 w-7 rounded-md border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle" aria-label="Next week"><ChevronRight className="h-3.5 w-3.5" /></button>
-        </div>
-        <div className="ml-auto hidden md:flex items-center gap-3 text-caption text-ink-4">
-          {FU_TYPES.map((t) => (
-            <span key={t} className="inline-flex items-center gap-1"><span className={`h-2 w-2 rounded-sm ${FU_TYPE_COLOR[t].dot}`} />{waText(t)}</span>
-          ))}
-        </div>
-      </div>
-      <div className="flex-1 min-h-0 overflow-auto px-5 md:px-8 pb-8">
-        <div className="min-w-[860px]">
-          <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))] sticky top-0 z-10 bg-white border-b border-line">
-            <div />
-            {days.map((d) => {
-              const today = dayDiff(d, now) === 0;
-              return (
-                <div key={d.toISOString()} className="h-10 flex items-center justify-center gap-1.5 text-small">
-                  <span className="text-ink-4">{d.toLocaleDateString("en-GB", { weekday: "short" })}</span>
-                  <span className={`tabular-nums h-6 min-w-6 px-1 rounded-full flex items-center justify-center ${today ? "bg-ink text-white" : "text-ink"}`}>{d.getDate()}</span>
-                </div>
-              );
-            })}
-          </div>
-          <div className="grid grid-cols-[52px_repeat(7,minmax(0,1fr))]">
-            <div>
-              {slots.map((s) => (
-                <div key={s} className="relative" style={{ height: SLOT_H }}>
-                  {s % 2 === 0 && <span className="absolute -top-1.5 right-2 text-micro text-ink-4 tabular-nums">{fmtTime(new Date(2000, 0, 1, CAL_START + s / 2)).replace(":00", "")}</span>}
-                </div>
-              ))}
-            </div>
-            {days.map((d) => {
-              const blocks = blocksFor(d);
-              const today = dayDiff(d, now) === 0;
-              return (
-                <div key={d.toISOString()} className={`relative border-l border-line ${today ? "bg-surface-subtle" : ""}`}>
-                  {slots.map((s) => {
-                    const key = `${d.toDateString()}-${s}`;
-                    return (
-                      <div
-                        key={s}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          if (over !== key) setOver(key);
-                        }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          const id = e.dataTransfer.getData("text/plain");
-                          const nd = new Date(d);
-                          nd.setHours(CAL_START + Math.floor(s / 2), (s % 2) * 30, 0, 0);
-                          setOver(null);
-                          setDragId(null);
-                          onMove(id, nd);
-                        }}
-                        className={`${s % 2 === 0 ? "border-t border-line-subtle" : ""} ${over === key ? "bg-brand-tint" : ""}`}
-                        style={{ height: SLOT_H }}
-                      />
-                    );
-                  })}
-                  {today && nowTop > 0 && nowTop < slots.length * SLOT_H && (
-                    <div className="pointer-events-none absolute left-0 right-0 z-[2] border-t border-red-400" style={{ top: nowTop }}>
-                      <span className="absolute -left-1 -top-1 h-2 w-2 rounded-full bg-red-500" />
-                    </div>
-                  )}
-                  {blocks.map(({ f, slot, col, cols }) => (
-                    <div
-                      key={f.id}
-                      draggable
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData("text/plain", f.id);
-                        setDragId(f.id);
-                      }}
-                      onDragEnd={() => {
-                        setDragId(null);
-                        setOver(null);
-                      }}
-                      onClick={() => onOpenLead(f.leadId)}
-                      title={`${f.type} · ${f.action} · ${nameOf(f.leadId)} · ${fmtTime(f.due)}`}
-                      className={`absolute z-[1] overflow-hidden rounded-md border-l-2 px-1.5 text-caption cursor-grab active:cursor-grabbing transition-opacity duration-150 ${FU_TYPE_COLOR[f.type].block} ${dragId === f.id ? "opacity-40" : ""}`}
-                      style={{ top: slot * SLOT_H + 1, height: SLOT_H - 2, left: `calc(${(col / cols) * 100}% + 2px)`, width: `calc(${100 / cols}% - 4px)` }}
-                    >
-                      <div className="truncate leading-[20px]">
-                        <span className="font-medium">{nameOf(f.leadId).split(" ")[0]}</span>
-                        <span className="opacity-70 tabular-nums"> · {fmtTime(f.due)}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /* ---------- Page ---------- */
 
 function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToast, dismissToast, setTimelines, onOpenRecord, setToastRaised }) {
   const [tab, setTab] = useState("open");
-  const [view, setView] = useState("list");
   const [types, setTypes] = useState([]);
   const [stages, setStages] = useState([]);
   const [tags, setTags] = useState([]);
@@ -5690,26 +5550,11 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
                 ))}
               </div>
             )}
-            {tab === "open" && (
-              <div className="ml-auto h-7 flex items-center rounded-md border border-line-control p-0.5">
-                {[
-                  ["list", Rows3, "List view"],
-                  ["calendar", CalendarDays, "Calendar view"],
-                ].map(([v, Icon, label]) => (
-                  <button key={v} title={label} aria-label={label} onClick={() => setView(v)} className={`h-[22px] w-7 rounded flex items-center justify-center transition-colors duration-150 ${view === v ? "bg-surface-active text-ink" : "text-ink-4 hover:text-ink"}`}>
-                    <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
         )}
       </div>
 
       <div className="flex-1 min-h-0">
-        {tab === "open" && view === "calendar" ? (
-          <FollowUpCalendar items={open.filter((f) => f.status === "open")} leads={leads} now={now} onOpenLead={setPanelLeadId} onMove={(id, d) => reschedule([id], d)} />
-        ) : (
           <div className="h-full overflow-y-auto">
             <div className="px-5 md:px-8 pb-28 min-w-[760px]">
               {tab === "open" &&
@@ -5771,7 +5616,6 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
 
             </div>
           </div>
-        )}
       </div>
 
       {/* Bulk bar */}
