@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { supabase, fetchAllPages } from "@/lib/supabase-server";
 import { currentUser, requireAuth } from "@/lib/auth-guard";
+import { markChanged } from "@/lib/crm-changes";
 
 /* ==========================================================================
    Paid customers: purchases, services, bookings and payments (signed-in team only).
@@ -143,7 +144,7 @@ export async function POST(req: NextRequest) {
         check((await supabase.from("crm_settings").upsert({ id: "customer-rules", data: a.rules, updated_at: now }, { onConflict: "id" })).error);
         break;
     }
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, change: await markChanged(supabase) });
   } catch (err) {
     if (err instanceof UserError) return NextResponse.json({ error: err.message }, { status: 409 });
     console.error(`[crm/customers POST] ${a.action}`, err);

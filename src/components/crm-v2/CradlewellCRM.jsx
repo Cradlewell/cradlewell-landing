@@ -16,7 +16,7 @@ import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, c
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
-import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack } from "./data";
+import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack } from "./data";
 import { MYDAY_RULES, TASK_KINDS, applyOutcome, buildMyDay, dueText, followUpDatesToTasks, istAt, istDayDiff, istParts, reconcileTasks, taskVisible } from "./myday";
 import MyDay from "./MyDayPage";
 
@@ -9550,7 +9550,10 @@ function CRMApp({ initial }) {
   const waSeen = useRef(new Set());
   const lastWaPoll = useRef(0);
   const refreshNow = useRef(null); // reloads leads, follow-ups and history (set further down)
-  const claudeSeen = useRef(undefined); // Claude's last save that this tab has loaded
+  const lastRefresh = useRef(Date.now());
+  // Paid customers: purchases, services, bookings and payments
+  const cx = useCustomerData();
+  const reloadPurchases = cx.reload;
   const loadWa = useCallback(async () => {
     if (waLoading.current) return;
     waLoading.current = true;
@@ -9567,15 +9570,20 @@ function CRMApp({ initial }) {
       if (waCursor.current && fresh.length) playChatSound("received");
       waCursor.current = j.cursor || waCursor.current;
       setWa((s) => mergeWa(s, j));
-      // Claude saved something: load it now. Marked as seen only once loaded, so a failed or skipped reload is tried again
-      if (claudeSeen.current === undefined) claudeSeen.current = j.claudeSavedAt;
-      else if (j.claudeSavedAt && j.claudeSavedAt !== claudeSeen.current) refreshNow.current?.(true).then((ok) => ok && (claudeSeen.current = j.claudeSavedAt));
+      // A teammate or Claude saved something: load it, at most every 10 s. Marked as loaded only once
+      // it is, so a failed or skipped reload (tab hidden) is tried again at the next check
+      if (hasNewChange(j.changedAt) && Date.now() - lastRefresh.current > 10000)
+        refreshNow.current?.().then((ok) => {
+          if (!ok) return;
+          changeLoaded(j.changedAt);
+          reloadPurchases();
+        });
     } catch {
       setWa((s) => ({ ...s, error: true }));
     } finally {
       waLoading.current = false;
     }
-  }, []);
+  }, [reloadPurchases]);
   useEffect(() => {
     loadWa();
     // Keeps checking while the tab is in the background (every 15 s; browsers may slow a hidden
@@ -9742,9 +9750,9 @@ function CRMApp({ initial }) {
 
   // Pick up new website/WhatsApp leads and other people's edits without a
   // reload: when the tab is opened again after a minute away, every 3
-  // minutes while it's visible, and as soon as Claude saves something. Anything this tab is still saving keeps its
-  // local version; the rest takes the server's.
-  const lastRefresh = useRef(Date.now());
+  // minutes while it's visible, and soon after a teammate or Claude saves
+  // something (see loadWa). Anything this tab is still saving keeps its local
+  // version; the rest takes the server's.
   const [refreshState, setRefreshState] = useState(() => ({ updatedAt: new Date(), error: false }));
   useEffect(() => {
     let busy = false;
@@ -9857,8 +9865,7 @@ function CRMApp({ initial }) {
     return () => setAssignedHandler(null);
   }, []);
 
-  // Paid customers: purchases, services, bookings and payments, with the follow-ups they suggest
-  const cx = useCustomerData();
+  // Paid customers, with the follow-ups they suggest
   const customerRules = useMemo(() => ({ ...DEFAULT_RULES, ...(cx.data?.rules || {}) }), [cx.data]);
   const customers = useMemo(() => buildCustomers({ leads, data: cx.data, followups, rules: customerRules, now }), [leads, cx.data, followups, customerRules, now]);
   useEffect(() => {

@@ -640,6 +640,24 @@ export function mergeRemoteMap(local, remote, canTake) {
   return changed ? out : local;
 }
 
+/* ---------- Saves made elsewhere ---------- */
+
+// The last save (by anyone) this tab has loaded or made itself. Times come from the server and only go up.
+let changeSeen = null;
+
+// This tab's own save came straight after the last one it knew: there's nothing to load
+export function ownChange(change) {
+  if (change && change.prev === changeSeen) changeSeen = change.at;
+}
+
+// True when someone else (a teammate, another tab, Claude) has saved something this tab hasn't loaded
+export function hasNewChange(at) {
+  changeSeen ??= at ?? null; // the first check: the CRM has only just loaded
+  return at > changeSeen;
+}
+
+export const changeLoaded = (at) => { changeSeen = Math.max(changeSeen ?? 0, at); };
+
 /* ---------- Changes that couldn't be saved yet ---------- */
 
 // A write that fails is never dropped silently. It's kept here and in the
@@ -729,6 +747,7 @@ async function send(ops, attempt = 0) {
     }
     const body = await res.json().catch(() => ({}));
     if (!res.ok && res.status !== 207) throw new Error(`HTTP ${res.status}`);
+    ownChange(body.change);
     if (body.assigned && Object.keys(body.assigned).length) onAssigned?.(body.assigned);
     if (body.failed?.length) {
       // Failures come back as "coll:id" (older servers: bare id). A lead, its timeline and its Won entry share an id.

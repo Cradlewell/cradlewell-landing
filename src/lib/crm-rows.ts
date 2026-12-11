@@ -2,9 +2,6 @@ import { supabase, fetchAllPages } from "@/lib/supabase-server";
 
 type Row = Record<string, unknown>;
 
-// crm_settings row whose updated_at is when Claude last saved something
-export const CLAUDE_SAVED = "claude-saved";
-
 async function all(table: string, order = "id") {
   return fetchAllPages<Row>((from, to) =>
     supabase.from(table).select("*").order(order, { ascending: true }).range(from, to)

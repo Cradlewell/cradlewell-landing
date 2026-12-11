@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase, fetchAllPages } from "@/lib/supabase-server";
-import { CLAUDE_SAVED, loadCrmRows } from "@/lib/crm-rows";
+import { loadCrmRows } from "@/lib/crm-rows";
+import { markChanged } from "@/lib/crm-changes";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { answer, keyMatches, MIN_KEY_LENGTH } from "@/lib/mcp-core";
 import { INSTRUCTIONS, TOOLS, ToolError, toolNamed } from "@/lib/claude-tools";
@@ -52,7 +53,7 @@ async function call(name: string, args: Row) {
       try {
         await save(write);
       } finally {
-        await announce(); // even after an error: part of it may be saved
+        await markChanged(supabase); // open CRM tabs load it; even after an error: part of it may be saved
       }
     }
     console.log(`[mcp] ${name}${write ? ` saved on ${write.lead.id}` : ""}`);
@@ -92,13 +93,6 @@ async function save({ lead, followup, meta, event }: Write) {
   if (followup) must(await supabase.from("followups").insert(uiFollowupToDb({ id: `fu-claude-${crypto.randomUUID()}`, ...followup })), "follow-up");
   if (meta) must(await supabase.rpc("merge_lead_meta", { p_id: lead.id, p_set: pack(meta), p_unset: [] }), "lead");
   if (event) await addEvent(lead.id, { id: `claude-${crypto.randomUUID()}`, ...event });
-}
-
-// Tells open CRM tabs to load the change: they read this time with every WhatsApp check.
-// Best effort, since they also reload every 3 minutes.
-async function announce() {
-  const { error } = await supabase.from("crm_settings").upsert({ id: CLAUDE_SAVED, updated_at: new Date().toISOString() }, { onConflict: "id" });
-  if (error) console.error("[mcp] announce", error);
 }
 
 // Adds one event to a lead's history. Saved only if nobody else changed it in between, so a

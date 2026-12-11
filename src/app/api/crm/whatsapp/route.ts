@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase, fetchAllPages } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
-import { CLAUDE_SAVED } from "@/lib/crm-rows";
+import { lastChange } from "@/lib/crm-changes";
 import { GRAPH, fillTemplate, isWaUser, linkValue, summarizeTemplate, templateComponents, toWaNumber, waKey, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
 
 /* ==========================================================================
    CRM WhatsApp inbox (signed-in team only).
    GET  ?since=ISO      → messages and delivery receipts after `since` (all on
                           first load), opted-out numbers, whether sending works, and
-                          when Claude last saved something (the CRM reloads if that changed).
+                          when anyone last saved something (the CRM reloads if that's new).
    GET  ?templates=1    → approved message templates from Meta.
    GET  ?media=ID       → a chat photo, video, voice note or document, fetched from Meta (it needs our token, so the browser can't).
    POST { action: "send", phone, text }                       → reply in the 24-hour window
@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
   // the last poll read. The inbox keys rows by id, so repeats are dropped.
   const fromIso = sinceIso ? new Date(Date.parse(sinceIso) - 60_000).toISOString() : null;
   try {
-    const [messages, events, optedOut, claude] = await Promise.all([
+    const [messages, events, optedOut, changedAt] = await Promise.all([
       fetchAllPages<MsgRow>((from, to) => {
         let q = supabase.from("whatsapp_messages").select("id, wa_phone, direction, message, created_at, received_at, wa_message_id, media_id");
         if (fromIso) q = q.gt("received_at", fromIso);
@@ -65,7 +65,7 @@ export async function GET(req: NextRequest) {
         return q.order("created_at", { ascending: true }).range(from, to);
       }),
       supabase.from("whatsapp_sessions").select("wa_phone").eq("step", "opted_out"),
-      supabase.from("crm_settings").select("updated_at").eq("id", CLAUDE_SAVED).maybeSingle(),
+      lastChange(supabase),
     ]);
     // Only the receipts for messages the team sent matter to the inbox
     const statuses = events
@@ -78,7 +78,7 @@ export async function GET(req: NextRequest) {
       statuses,
       optedOut: (optedOut.data ?? []).map((r) => waKey(r.wa_phone)),
       cursor,
-      claudeSavedAt: claude.data?.updated_at ?? null,
+      changedAt,
       canSend: sendingEnabled(),
       sendBlockedReason: sendingEnabled() ? null : sendBlockedReason(),
     });

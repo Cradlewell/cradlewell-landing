@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase-server";
 import { loadCrmRows } from "@/lib/crm-rows";
+import { isQuiet, markChanged } from "@/lib/crm-changes";
 import { requireAuth } from "@/lib/auth-guard";
 
 /* ==========================================================================
@@ -211,5 +212,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ ok: failed.length === 0, failed, assigned }, { status: failed.length ? 207 : 200 });
+  // Even when some failed: the rest are saved, and a failed one may be partly saved
+  const change = ops.some((o) => o && !isQuiet(o)) ? await markChanged(supabase) : null;
+  return NextResponse.json({ ok: failed.length === 0, failed, assigned, change }, { status: failed.length ? 207 : 200 });
 }

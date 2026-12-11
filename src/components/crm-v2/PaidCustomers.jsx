@@ -11,6 +11,7 @@ import {
 import { crmPath } from "@/lib/crm-host";
 import { ACT_ICON, FixedMenu, MenuItem, MenuSep, SecondaryButton, WhatsAppIcon, chatOf, describeEvent, fmtINR, inputCls, uid, waText } from "./CradlewellCRM";
 import { fmtIstTime, fmtIstWhen, istDayDiff } from "./myday";
+import { ownChange } from "./data";
 import {
   CARDS, EMPTY_FILTERS, PAYMENT_STATUS, addDays, countServiceDays, customerTriggers, customersCsv, daysUntil, filterCount, groupServices,
   lastServiceDay, matchesFilters, matchesSearch, sortCustomers, ymdIst,
@@ -30,6 +31,7 @@ async function request(body) {
   }
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(j.error || `Something went wrong (error ${res.status}). Try again.`);
+  ownChange(j.change);
   return j;
 }
 
