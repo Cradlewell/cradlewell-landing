@@ -1,0 +1,45 @@
+/* The <button> keeps its layout box; only .shape morphs inside it. Size with --mb-h. */
+.button {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  width: 100%; height: var(--mb-h, 56px); padding: 0; border: 0; background: none;
+  font: inherit; font-weight: 600; color: #fff; cursor: pointer;
+}
+.button:disabled { cursor: default; }
+.button:focus-visible { outline: none; }
+.button:focus-visible .shape { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #7b42ea; }
+
+.shape {
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+  width: 100%; height: 100%;
+  background-color: #7b42ea; border-radius: calc(var(--mb-h, 56px) * 0.183);
+  transition: background-color 120ms ease-out, transform 120ms ease-out;
+}
+.button:active:not(:disabled) .shape { background-color: #6134ae; transform: scale(0.96); transition-duration: 80ms; }
+
+/* Collapse (once the press colour has released): shrink to a lilac square. */
+.square {
+  width: var(--mb-h, 56px);
+  background-color: #ba9bf3; border-radius: calc(var(--mb-h, 56px) * 0.26);
+  box-shadow: 0 4px 12px rgba(97, 52, 174, 0.12);
+  transition: width 500ms cubic-bezier(0.65, 0, 0.35, 1),
+    background-color 500ms cubic-bezier(0.65, 0, 0.35, 1),
+    border-radius 500ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+/* Expand: back to full width, with a tiny overshoot. */
+.expanding {
+  transition: width 500ms cubic-bezier(0.34, 1.25, 0.64, 1), background-color 500ms ease, border-radius 500ms ease;
+}
+
+/* Never squished: one line, centred, clipped by .shape while it fades. */
+.label { white-space: nowrap; transition: opacity 250ms 250ms ease; }
+.square .label { opacity: 0; transition: opacity 300ms ease; }
+
+.srOnly {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+@keyframes pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) {
+  .square { animation: pulse 1.2s 500ms ease-in-out infinite; }
+}
