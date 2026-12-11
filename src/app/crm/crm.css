@@ -18,3 +18,44 @@
 }
 
 html, body { background: #fff; }
+
+/* Loading screen: 4 shapes bounce between logo → lead card → chat bubble → follow-up list.
+   Base styles are the logo, so reduced motion shows a still "C". */
+.cw-loader { position: relative; width: 64px; height: 64px; }
+.cw-loader i { position: absolute; display: block; left: 32px; top: 32px; width: 0; height: 0; opacity: 0; border-radius: 3px;
+  background: rgb(var(--cw-brand-line)); animation: 4.4s cubic-bezier(.34, 1.4, .64, 1) infinite; }
+.cw-loader i:nth-child(1) { left: 10px; top: 10px; width: 44px; height: 44px; border-radius: 12px; opacity: 1; background: rgb(var(--cw-brand)); animation-name: cwLA; }
+.cw-loader i:nth-child(2) { animation-name: cwLB; }
+.cw-loader i:nth-child(3) { animation-name: cwLC; }
+.cw-loader i:nth-child(4) { animation-name: cwLD; }
+.cw-loader span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 22px; font-weight: 600; animation: cwLLetter 4.4s ease infinite; }
+@keyframes cwLA {
+  0%, 16%, 100% { left: 10px; top: 10px; width: 44px; height: 44px; border-radius: 12px; }
+  25%, 41% { left: 2px; top: 11px; width: 60px; height: 42px; border-radius: 8px; }
+  50%, 66% { left: 6px; top: 12px; width: 52px; height: 36px; border-radius: 16px; }
+  75%, 91% { left: 12px; top: 7px; width: 40px; height: 50px; border-radius: 8px; }
+}
+@keyframes cwLB {
+  0%, 16%, 100% { left: 32px; top: 32px; width: 0; height: 0; opacity: 0; }
+  25%, 41% { left: 10px; top: 24px; width: 16px; height: 16px; border-radius: 8px; opacity: 1; background: rgb(var(--cw-brand-line)); }
+  50%, 66% { left: 18.5px; top: 26.5px; width: 7px; height: 7px; border-radius: 4px; opacity: 1; background: #fff; }
+  75%, 91% { left: 20px; top: 19px; width: 24px; height: 5px; border-radius: 3px; opacity: 1; background: rgb(var(--cw-brand-line)); }
+}
+@keyframes cwLC {
+  0%, 16%, 100% { left: 32px; top: 32px; width: 0; height: 0; opacity: 0; }
+  25%, 41% { left: 32px; top: 25px; width: 22px; height: 5px; border-radius: 3px; opacity: 1; background: #fff; }
+  50%, 66% { left: 28.5px; top: 26.5px; width: 7px; height: 7px; border-radius: 4px; opacity: 1; background: #fff; }
+  75%, 91% { left: 20px; top: 30px; width: 24px; height: 5px; border-radius: 3px; opacity: 1; background: rgb(var(--cw-brand-line)); }
+}
+@keyframes cwLD {
+  0%, 16%, 100% { left: 32px; top: 32px; width: 0; height: 0; opacity: 0; }
+  25%, 41% { left: 32px; top: 34px; width: 14px; height: 5px; border-radius: 3px; opacity: 1; background: rgb(var(--cw-brand-line)); }
+  50%, 66% { left: 38.5px; top: 26.5px; width: 7px; height: 7px; border-radius: 4px; opacity: 1; background: #fff; }
+  75%, 91% { left: 20px; top: 41px; width: 16px; height: 5px; border-radius: 3px; opacity: 1; background: rgb(var(--cw-brand-line)); }
+}
+@keyframes cwLLetter {
+  0%, 12%, 100% { opacity: 1; transform: none; }
+  18%, 94% { opacity: 0; transform: scale(.6); }
+}
+@media (prefers-reduced-motion: reduce) { .cw-loader i, .cw-loader span { animation: none; } }

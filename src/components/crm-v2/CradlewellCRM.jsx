@@ -9249,8 +9249,8 @@ export default function CradlewellCRM() {
   if (!data)
     return (
       <div className="min-h-screen flex items-center justify-center bg-white" style={{ fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" }}>
-        <div className="flex items-center gap-2 text-body text-ink-4">
-          <span className="h-6 w-6 rounded-md text-white text-small font-semibold flex items-center justify-center" style={{ backgroundColor: ACCENT }}>C</span>
+        <div role="status" className="flex flex-col items-center gap-4 text-body text-ink-4">
+          <div className="cw-loader" aria-hidden="true"><i /><i /><i /><i /><span>C</span></div>
           Loading your leads…
         </div>
       </div>
