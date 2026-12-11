@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { supabase } from "@/lib/supabase-server";
+import { markChanged } from "@/lib/crm-changes";
 import { babyStageFromText, isOptIn, isOptOut, isWaUser, parseWebhook, toWaNumber, waKey, signatureValid, type InboundMessage } from "@/lib/whatsapp-core";
 
 /* ==========================================================================
@@ -207,4 +208,5 @@ async function touchLead(m: InboundMessage) {
   });
   // Two messages from a new number at once: the other call created the lead
   if (insErr && insErr.code !== "23505") throw new Error(`lead insert: ${insErr.message}`);
+  after(() => markChanged(supabase)); // open CRM tabs load the new lead within seconds
 }

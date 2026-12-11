@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase-server";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
 import { geocodeAddress } from "@/lib/geocode";
 import { nearestZone } from "@/lib/zones";
+import { markChanged } from "@/lib/crm-changes";
 
 // The only sources the public form may claim. Anything else is recorded as
 // "Website", so a crafted request can't mislabel where a lead came from.
@@ -244,6 +245,9 @@ export async function POST(req: NextRequest) {
         if (!saved) {
             return NextResponse.json({ success: false, error: "Could not save your enquiry" }, { status: 500 });
         }
+
+        // Open CRM tabs load the lead within seconds. After the response, so the visitor doesn't wait on it.
+        after(() => markChanged(supabase));
 
         // ── Locate the lead for the Nearby Staff board ────────────────────────
         // Deferred until the response has been sent: Nominatim regularly takes a
