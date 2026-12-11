@@ -20,8 +20,10 @@ function crm({ leads = [lead(1), lead(2), lead(3, { stage: "Lost" }), lead(4), l
 const run = (name, args = {}, c = crm()) => toolNamed(name).run(c, args, NOW);
 const refuses = (name, args, pattern, c) => assert.throws(() => run(name, args, c), (e) => e instanceof ToolError && pattern.test(e.message));
 
-test("Claude can only read, add a note, add a follow-up and save a draft", () => {
-  assert.deepEqual(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ["add_note", "add_follow_up", "save_draft_reply"]);
+test("Claude can only read, add notes and follow-ups, move a follow-up, fill in missing details, and save or send a reply", () => {
+  assert.deepEqual(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ["add_note", "add_follow_up", "reschedule_follow_up", "fill_lead_details", "save_draft_reply", "send_reply"]);
+  // Marked destructive so Claude asks before it sends
+  assert.deepEqual(TOOLS.filter((t) => t.annotations.destructiveHint).map((t) => t.name), ["send_reply"]);
   for (const t of TOOLS.filter((x) => x.annotations.readOnlyHint)) assert.equal(run(t.name, { customer_id: "CW-C-0001" }).write, undefined);
 });
 
@@ -53,6 +55,21 @@ test("a draft is saved for the newest message only, and goes away once anyone wr
   assert.equal(draftFor(chat, null), null);
 });
 
+test("a reply is sent only to the named customer, for their newest message, when WhatsApp allows it", () => {
+  const ok = { customer_name: "parent 1", customer_id: "CW-C-0001", text: " Hi! ", last_message_id: "m3" };
+  const { write, ...shown } = run("send_reply", ok);
+  assert.deepEqual(write.send, { phone: "9800000001", text: "Hi!", answers: "m3" });
+  assert.equal(write.event.by, "Claude");
+  assert.doesNotMatch(JSON.stringify(shown), /9800000001/);
+  refuses("send_reply", { ...ok, customer_name: "Parent 2" }, /not Parent 2. Nothing was sent/);
+  refuses("send_reply", { ...ok, last_message_id: "m1" }, /newer message/);
+  refuses("send_reply", { ...ok, text: " " }, /text is required/);
+  refuses("send_reply", { ...ok, customer_name: "Parent 2", customer_id: "CW-C-0002", last_message_id: "m4" }, /24 hours/);
+  refuses("send_reply", ok, /STOP/, crm({ optedOut: ["9800000001"] }));
+  // Once a reply has gone out, the same request is refused: its message is no longer the newest
+  refuses("send_reply", ok, /newer message/, crm({ messages: [msg("m3", 1, "inbound", 3), msg("m8", 1, "outbound", 0)] }));
+});
+
 test("a follow-up is read as India time, and refused when wrong, past or a second one", () => {
   const add = (due, c, id = "CW-C-0001") => [{ customer_id: id, action: "Share packages", due }, c];
   const { write } = run("add_follow_up", ...add("2026-12-12T11:00"));
@@ -64,6 +81,55 @@ test("a follow-up is read as India time, and refused when wrong, past or a secon
   const busy = crm({ followups: [{ id: "f1", lead_id: "L1", type: "WhatsApp", due_at: ago(1), note: "Call back", completed: false, created_at: ago(9) }] });
   refuses("add_follow_up", add("2026-12-12T11:00")[0], /already has an open follow-up/, busy);
   assert.equal(run("list_follow_ups", {}, busy).follow_ups[0].action, "Call back");
+});
+
+test("the pipeline summary counts leads by stage, source and owner, for all or recent enquiries", () => {
+  const c = crm({ leads: [lead(1), lead(2, { stage: "Won", owner: "Asha" }), lead(3, { source: "Website", lead_date: ago(24 * 20) })] });
+  const all = run("pipeline_summary", {}, c);
+  assert.equal(all.total, 3);
+  assert.deepEqual([all.by_stage.New, all.by_stage.Won, all.by_stage.Lost], [2, 1, 0]);
+  assert.deepEqual([all.by_source, all.by_owner], [{ WhatsApp: 2, Website: 1 }, { Unassigned: 2, Asha: 1 }]);
+  assert.equal(run("pipeline_summary", { enquired_within_days: 7 }, c).total, 2);
+});
+
+test("only an open follow-up of that lead is moved, to a future time, and the old time is kept in history", () => {
+  const fu = (id, lead_id, over = {}) => ({ id, lead_id, type: "WhatsApp", due_at: "2026-12-11T06:30:00Z", note: "Call back", completed: false, created_at: ago(9), ...over });
+  const c = crm({ followups: [fu("f1", "L1"), fu("f2", "L2", { completed: true }), fu("f3", "L3")] });
+  const move = (n, follow_up_id, due = "2026-12-14T11:00") => ({ customer_id: `CW-C-000${n}`, follow_up_id, due });
+  assert.equal(run("get_lead", { customer_id: "CW-C-0001" }, c).open_follow_ups[0].follow_up_id, "f1");
+  const { write } = run("reschedule_follow_up", move(1, "f1"), c);
+  assert.deepEqual(write.move, { id: "f1", due: new Date("2026-12-14T05:30:00Z") });
+  assert.match(write.event.action, /Call back · was 11 Dec 2026/);
+  refuses("reschedule_follow_up", move(2, "f2"), /no open follow-up/, c); // already done
+  refuses("reschedule_follow_up", move(2, "f1"), /no open follow-up/, c); // another lead's
+  refuses("reschedule_follow_up", move(3, "f3"), /is Lost/, c);
+  refuses("reschedule_follow_up", move(1, "f1", "2026-12-10T11:00"), /in the future/, c);
+  refuses("reschedule_follow_up", move(1, "f1", "2026-12-11T12:00"), /already due/, c);
+});
+
+test("only missing details are filled in; what is already there is never replaced", () => {
+  const fill = (args, over, n = 1) => ["fill_lead_details", { customer_id: "CW-C-0001", ...args }, crm({ leads: [lead(n, over)] })];
+  const blank = { name: "WhatsApp User" };
+  const { write, filled } = run(...fill({ name: "Asha", due_date: "2027-02-10", hospital: "rainbow", area: "BTM Layout", services: ["Night care"] }, blank));
+  assert.deepEqual(write.row, { name: "Asha", baby_status: "Expecting", hospital_name: "Rainbow", zone: "BTM Layout", service_required: "Night care" });
+  assert.deepEqual(write.meta, { dueDate: new Date("2027-02-10T00:00:00+05:30"), careKind: "P", services: ["Night care"] });
+  assert.equal(filled.due_date, "2027-02-10");
+
+  const part = run(...fill({ name: "Asha", hospital: "Manipal", area: "Hebbal" }, { hospital_name: "Cloudnine" }));
+  assert.deepEqual([part.write.row, part.already_filled], [{ zone: "Hebbal" }, { name: "Parent 1", hospital: "Cloudnine" }]);
+
+  const no = (args, over, pattern) => { const [name, a, c] = fill(args, over); refuses(name, a, pattern, c); };
+  no({ name: "Asha" }, {}, /already has name/);
+  no({ services: ["Massage"] }, { service_required: "Elder help" }, /already has services/);
+  no({ due_date: "2027-02-10" }, { baby_status: "Expecting", meta: { dueDate: { $d: "2027-01-01T00:00:00Z" } } }, /already has due_date/);
+  no({ due_date: "2027-02-10" }, { baby_status: "Born" }, /marked Baby born/);
+  no({ baby_born_on: "2026-12-01" }, { baby_status: "Expecting" }, /marked Expecting/);
+  no({ baby_born_on: "2026-12-20" }, {}, /in the future/);
+  no({ due_date: "2028-02-10" }, {}, /42 weeks/);
+  no({ due_date: "2027-02-30" }, {}, /real date/);
+  no({ due_date: "2027-02-10", baby_born_on: "2026-12-01" }, {}, /not both/);
+  no({ services: ["Cooking"] }, {}, /must be one or more/);
+  no({}, {}, /at least one/);
 });
 
 test("only the exact key gets in, and a missing or short key lets nobody in", () => {

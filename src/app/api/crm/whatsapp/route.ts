@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase, fetchAllPages } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
 import { lastChange } from "@/lib/crm-changes";
-import { GRAPH, fillTemplate, isWaUser, linkValue, summarizeTemplate, templateComponents, toWaNumber, waKey, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
+import { GRAPH, fillTemplate, isWaUser, linkValue, summarizeTemplate, templateComponents, toWaNumber, waKey, type TemplateInfo } from "@/lib/whatsapp-core";
+import { deliver, PHONE_ID, sendBlocked, sendBlockedReason, sendingEnabled, sendText, TOKEN, windowClosed } from "@/lib/whatsapp-send";
 
 /* ==========================================================================
    CRM WhatsApp inbox (signed-in team only).
@@ -21,19 +22,10 @@ import { GRAPH, fillTemplate, isWaUser, linkValue, summarizeTemplate, templateCo
         phone). The lead and any STOP opt-out stay.
    ========================================================================== */
 
-const TOKEN = process.env.WHATSAPP_ACCESS_TOKEN;
-const PHONE_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
 const WABA_ID = process.env.WHATSAPP_WABA_ID ?? process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
 
 // Stays under Vercel's 4.5 MB request limit once base64-encoded
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
-
-const configured = () => !!(TOKEN && PHONE_ID);
-// Messages only go to customers from the live site. Local and preview copies
-// refuse to send, so testing can never message a real customer by accident.
-const sendingEnabled = () => configured() && (process.env.VERCEL_ENV === "production" || process.env.WHATSAPP_ALLOW_SEND === "1");
-const sendBlockedReason = () =>
-  !configured() ? "WhatsApp isn't set up on the server (access token or phone number id missing)." : "Sending is turned off on this copy of the CRM. It only works on the live site.";
 
 // created_at: when the customer sent it (can be hours before it reaches us). received_at: when it was stored.
 type MsgRow = { id: string; wa_phone: string; direction: string; message: string; created_at: string; received_at: string; wa_message_id: string | null; media_id: string | null };
@@ -99,36 +91,11 @@ export async function POST(req: NextRequest) {
   }
   const phone = waKey(body.phone);
   if (!isWaUser(phone) && (phone.length < 10 || phone.length > 15)) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
-  if (!sendingEnabled()) return NextResponse.json({ error: sendBlockedReason() }, { status: 503 });
-
+  const blocked = await sendBlocked(phone);
+  if (blocked) return blocked;
   const to = toWaNumber(phone);
-  const numbers = [to, phone];
-  // Both number forms may have a row; any opt-out blocks, and a failed check blocks too
-  const { data: sessions, error: optErr } = await supabase.from("whatsapp_sessions").select("step").in("wa_phone", numbers);
-  if (optErr) return NextResponse.json({ error: "Couldn't check whether this customer opted out. Try again." }, { status: 503 });
-  if (sessions?.some((s) => s.step === "opted_out")) return NextResponse.json({ error: "This customer replied STOP, so WhatsApp messages to them are blocked." }, { status: 403 });
 
-  const windowClosed = async () => {
-    const { data: lastIn } = await supabase
-      .from("whatsapp_messages")
-      .select("created_at")
-      .in("wa_phone", numbers)
-      .eq("direction", "inbound")
-      .order("created_at", { ascending: false })
-      .limit(1);
-    return windowOpen(lastIn?.[0]?.created_at)
-      ? null
-      : NextResponse.json({ error: "More than 24 hours since the customer's last message. WhatsApp only allows an approved template now.", windowClosed: true }, { status: 409 });
-  };
-
-  if (body.action === "send") {
-    const text = String(body.text ?? "").trim();
-    if (!text) return NextResponse.json({ error: "Write a message first." }, { status: 400 });
-    if (text.length > 4096) return NextResponse.json({ error: "WhatsApp messages can be at most 4096 characters." }, { status: 400 });
-    const closed = await windowClosed();
-    if (closed) return closed;
-    return deliver(to, { type: "text", text: { body: text, preview_url: true } }, text);
-  }
+  if (body.action === "send") return sendText(phone, String(body.text ?? ""));
 
   if (body.action === "image") {
     const caption = String(body.text ?? "").trim();
@@ -137,7 +104,7 @@ export async function POST(req: NextRequest) {
     if (!m) return NextResponse.json({ error: "Attach a JPEG or PNG photo." }, { status: 400 });
     const bytes = Buffer.from(m[2], "base64");
     if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return NextResponse.json({ error: "The photo must be under 3 MB." }, { status: 400 });
-    const closed = await windowClosed();
+    const closed = await windowClosed(phone);
     if (closed) return closed;
     // WhatsApp needs the file uploaded first; the message then points at its media id
     const form = new FormData();
@@ -184,37 +151,6 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Couldn't delete the chat. Try again." }, { status: 500 });
   }
   return NextResponse.json({ ok: true, deleted: count ?? 0 });
-}
-
-// Sends through the Cloud API, then stores the message so it shows in the inbox.
-async function deliver(to: string, payload: Record<string, unknown>, shown: string, mediaId: string | null = null) {
-  const res = await fetch(`${GRAPH}/${PHONE_ID}/messages`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", ...(isWaUser(to) ? { recipient: to } : { to }), ...payload }),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    console.error("[crm/whatsapp send] Meta error", res.status, JSON.stringify(json?.error ?? json));
-    const detail = json?.error?.error_data?.details || json?.error?.message;
-    return NextResponse.json({ error: `WhatsApp didn't accept the message${detail ? `: ${detail}` : "."}` }, { status: 502 });
-  }
-  const row = {
-    id: crypto.randomUUID(),
-    wa_phone: to,
-    direction: "outbound",
-    message: shown,
-    wa_message_id: json?.messages?.[0]?.id ?? null,
-    media_id: mediaId,
-    created_at: new Date().toISOString(),
-  };
-  const { error } = await supabase.from("whatsapp_messages").insert(row);
-  // The message did go out; only the inbox copy failed, so say exactly that
-  if (error) {
-    console.error("[crm/whatsapp send] stored copy failed", error.message);
-    return NextResponse.json({ ok: true, message: row, warning: "Sent, but the CRM couldn't save its copy. It may not show after a refresh." });
-  }
-  return NextResponse.json({ ok: true, message: row });
 }
 
 // Types that are safe to open on the CRM's own address. Anything else a customer sends

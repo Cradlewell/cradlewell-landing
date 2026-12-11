@@ -8,6 +8,7 @@ import { INSTRUCTIONS, TOOLS, ToolError, toolNamed } from "@/lib/claude-tools";
 import { pack, shapeCRM, uiFollowupToDb } from "@/components/crm-v2/data";
 import { buildChats, EMPTY_WA, mergeWa, RECENT_MS } from "@/components/crm-v2/whatsapp-inbox";
 import { waKey } from "@/lib/whatsapp-core";
+import { sendBlocked, sendText } from "@/lib/whatsapp-send";
 
 /* ==========================================================================
    The Claude connector: https://www.cradlewell.com/api/mcp
@@ -18,7 +19,9 @@ import { waKey } from "@/lib/whatsapp-core";
    ========================================================================== */
 
 type Row = Record<string, unknown>;
-type Write = { lead: { id: string }; event?: Row; followup?: Row; meta?: Row };
+type Write = { lead: { id: string }; event?: Row; followup?: Row; move?: { id: string; due: Date }; row?: Row; meta?: Row; send?: Send };
+type Send = { phone: string; text: string; answers: string };
+type Result = Row & { write?: Write };
 
 // Claude's servers send no Origin; only a browser page does
 const ORIGINS = ["https://claude.ai", "https://claude.com"];
@@ -48,10 +51,23 @@ async function call(name: string, args: Row) {
   const tool = toolNamed(name)!;
   try {
     const now = new Date();
-    const { write, ...result } = tool.run(await loadCrm(!!tool.chats, now), args, now) as Row & { write?: Write };
+    const crm = await loadCrm(!!tool.chats, now);
+    let done = tool.run(crm, args, now) as Result;
+    // Filling in details: check against the lead as it is right now, so one a teammate just typed is kept
+    if (done.write?.row) done = tool.run({ ...crm, leads: await loadLead(done.write.lead.id) }, args, now) as Result;
+    const { write, ...result } = done;
     if (write) {
+      if (write.send) {
+        const warning = await sendReply(write.send);
+        if (warning) result.note = `${warning} Do not send it again.`;
+      }
       try {
         await save(write);
+      } catch (err) {
+        if (!write.send) throw err;
+        // It did go out, so Claude must not hear "try again"
+        console.error(`[mcp] ${name} sent, not logged`, err);
+        result.note = "The message was sent. The CRM couldn't add it to the lead's history. Do not send it again.";
       } finally {
         await markChanged(supabase); // open CRM tabs load it; even after an error: part of it may be saved
       }
@@ -73,6 +89,12 @@ async function loadCrm(withChats: boolean, now: Date) {
   return { ...crm, chats: wa ? buildChats({ wa: mergeWa(EMPTY_WA, wa, now), leads: crm.leads, now }) : [] };
 }
 
+async function loadLead(id: string) {
+  const { data, error } = await supabase.from("leads").select("*").eq("id", id);
+  if (error) throw new Error(`lead: ${error.message}`);
+  return shapeCRM({ leads: data }).leads;
+}
+
 async function loadWa(now: Date) {
   const since = new Date(now.getTime() - RECENT_MS).toISOString();
   const [messages, optedOut] = await Promise.all([
@@ -85,11 +107,38 @@ async function loadWa(now: Date) {
   return { messages, optedOut: optedOut.data.map((r) => waKey(r.wa_phone)) };
 }
 
+// The same checks and the same sending as the CRM inbox, plus limits of its own.
+async function sendReply({ phone, text, answers }: Send) {
+  const refuse = async (res: Response) => { throw new ToolError(`Nothing was sent. ${(await res.json()).error}`); };
+  const blocked = await sendBlocked(phone);
+  if (blocked) await refuse(blocked);
+  // One reply per customer message, so a repeated request can't send it twice. And an hourly
+  // cap, in case someone turns Claude's "ask first" off.
+  if (await rateLimit(`mcp-send:${answers}`, 1, 120_000)) throw new ToolError("A reply to this message was just sent or tried. Use read_chat to see if it went out.");
+  if (await rateLimit("mcp-send", 60, 3_600_000)) throw new ToolError("Nothing was sent. Claude can send at most 60 messages an hour: save a draft instead.");
+  let res: Response;
+  try {
+    res = await sendText(phone, text);
+  } catch (err) {
+    console.error("[mcp] send", err);
+    throw new ToolError("It isn't clear whether the message went out. Ask the person to check the chat on WhatsApp before sending it again.");
+  }
+  if (!res.ok) await refuse(res);
+  return (await res.json()).warning as string | undefined;
+}
+
 const must = ({ error }: { error: { message: string } | null }, what: string) => {
   if (error) throw new Error(`${what}: ${error.message}`);
 };
 
-async function save({ lead, followup, meta, event }: Write) {
+async function save({ lead, followup, move, row, meta, event }: Write) {
+  if (move) {
+    // Only while it's still open: a teammate may have just finished it
+    const upd = await supabase.from("followups").update({ due_at: move.due.toISOString() }).eq("id", move.id).not("completed", "is", true).select("id");
+    must(upd, "follow-up");
+    if (!upd.data?.length) throw new ToolError("That follow-up was just completed or removed, so it was not moved.");
+  }
+  if (row) must(await supabase.from("leads").update(row).eq("id", lead.id), "lead");
   if (followup) must(await supabase.from("followups").insert(uiFollowupToDb({ id: `fu-claude-${crypto.randomUUID()}`, ...followup })), "follow-up");
   if (meta) must(await supabase.rpc("merge_lead_meta", { p_id: lead.id, p_set: pack(meta), p_unset: [] }), "lead");
   if (event) await addEvent(lead.id, { id: `claude-${crypto.randomUUID()}`, ...event });

@@ -134,6 +134,11 @@ const scoreFromTemp = (t) => ({ Hot: 85, Warm: 65 }[t] ?? 50);
 
 /* ---------- Leads ---------- */
 
+// The choices in the CRM's own forms
+export const HOSPITALS = ["Cloudnine", "Motherhood", "Rainbow", "Manipal", "Apollo Cradle", "Other"];
+export const ZONES = ["Whitefield", "Marathahalli", "HSR Layout", "Bellandur", "Sarjapur Road", "Koramangala", "Indiranagar", "Jayanagar", "JP Nagar", "Hebbal", "Yelahanka", "Electronic City"];
+export const SERVICES = ["Nurse care", "Moba / Japa care", "Newborn care", "Mother care", "Night care", "Lactation support", "Massage"];
+
 // Fields the UI derives or that live in real columns; not duplicated into meta.
 const LEAD_COLUMN_FIELDS = ["id", "name", "phone", "stage", "source", "hospital", "zone", "address", "owner", "createdAt"];
 

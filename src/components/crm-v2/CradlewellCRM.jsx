@@ -16,7 +16,7 @@ import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, c
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
-import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack } from "./data";
+import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, HOSPITALS, ZONES, SERVICES } from "./data";
 import { MYDAY_RULES, TASK_KINDS, applyOutcome, buildMyDay, dueText, followUpDatesToTasks, istAt, istDayDiff, istParts, reconcileTasks, taskVisible } from "./myday";
 import MyDay from "./MyDayPage";
 
@@ -527,14 +527,11 @@ function PlaceholderPage({ item }) {
 
 // Single-user CRM: every action is done by "you"
 const ME = "You";
-const HOSPITALS = ["Cloudnine", "Motherhood", "Rainbow", "Manipal", "Apollo Cradle", "Other"];
-const ZONES = ["Whitefield", "Marathahalli", "HSR Layout", "Bellandur", "Sarjapur Road", "Koramangala", "Indiranagar", "Jayanagar", "JP Nagar", "Hebbal", "Yelahanka", "Electronic City"];
 const SOURCES = ["WhatsApp", "Website", "Aria Chat", "Walk-in", "Meta ad", "Instagram", "Hospital referral", "Referral"];
 // Postnatal program a "Baby born" family is interested in (Leads → Baby born, lead record → Care requirements)
 const POSTNATAL_PROGRAMS = ["Nursing care", "Lactation", "Yoga", "Nutrition", "Mental therapy"];
 // Prenatal program a pregnancy lead is interested in (Leads → Pregnancy, lead record → Care requirements)
 const PRENATAL_PROGRAMS = ["Yoga", "Nutrition", "Garbha Samskara", "Labour preparation", "Childbirth education", "Mental therapy"];
-const SERVICES = ["Nurse care", "Moba / Japa care", "Newborn care", "Mother care", "Night care", "Lactation support", "Massage"];
 const SHIFT_TYPES = ["Day", "Night", "24 hrs"];
 const PAYMENT_STATUSES = ["Not sent", "Link sent", "Partial", "Paid", "Refunded"];
 const BOOKING_STATUSES = ["Not booked", "Tentative", "Confirmed", "Cancelled"];
@@ -2230,7 +2227,7 @@ export function describeEvent(ev) {
       const pdf = msgs.find((m) => m.kind === "pdf");
       if (pdf) return ["package", "Package sent", pdf.text];
       const last = msgs[msgs.length - 1];
-      return ["whatsapp", last?.from === "lead" ? "WhatsApp received" : "WhatsApp sent", q(last?.text)];
+      return ["whatsapp", last?.from === "lead" ? "WhatsApp received" : ev.by === "Claude" ? "WhatsApp sent through Claude" : "WhatsApp sent", q(last?.text)];
     }
     case "unread": return ["whatsapp", "WhatsApp received", ev.reason];
     case "call": return [ev.label === "Consult" ? "consult" : "call", ev.label === "Consult" ? "Consult done" : `Call${ev.duration ? ` · ${ev.duration} min` : ""}`, [ev.outcome, ev.notes].filter(Boolean).join(" · ")];
