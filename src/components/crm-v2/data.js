@@ -419,8 +419,11 @@ export async function loadCRM({ quiet = false } = {}) {
     throw new Error("Signed out");
   }
   if (!res.ok) throw new Error(`Could not load CRM data (${res.status})`);
-  const d = await res.json();
+  return shapeCRM(await res.json(), since);
+}
 
+// Raw rows → what the CRM shows. The Claude connector (src/app/api/mcp) uses it too, so both agree.
+export function shapeCRM(d, since = Date.now()) {
   const wonClosure = new Map();
   const lostClosure = new Map();
   // A customer can have several Won closures (trial, then a month, then an extension):

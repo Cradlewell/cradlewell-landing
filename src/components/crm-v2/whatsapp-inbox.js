@@ -138,6 +138,16 @@ export function buildChats({ wa, leads, now = new Date(), contactReads = {}, sta
   return chats;
 }
 
+// A chat needs a reply when the customer spoke last. Only the last 30 days count:
+// older unanswered chats are from the old bot era and stay under All.
+export const needsHumanReply = (c, now = Date.now()) => {
+  const last = c.messages.at(-1);
+  return c.status !== "resolved" && last?.from === "lead" && now - last.at <= RECENT_MS;
+};
+
+// The reply Claude drafted for this chat, until anyone writes another message or the 24 hours end
+export const draftFor = (c, lead) => (c.windowOpen && lead?.aiDraft?.text && lead.aiDraft.replyTo === c.messages.at(-1)?.id ? lead.aiDraft.text : null);
+
 // How long the inbox has gone without any customer message. A long gap usually
 // means Meta isn't reaching the webhook, so the inbox says so.
 export function quietFor(wa, now = new Date()) {

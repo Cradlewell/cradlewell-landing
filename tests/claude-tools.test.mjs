@@ -1,0 +1,100 @@
+// The Claude connector: what each tool returns or refuses, and who gets in.
+// Run with: npm test. Fixtures only: nothing here calls the database.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { TOOLS, ToolError, toolNamed } from "../src/lib/claude-tools.js";
+import { answer, keyMatches } from "../src/lib/mcp-core.ts";
+import { buildChats, draftFor, EMPTY_WA, mergeWa } from "../src/components/crm-v2/whatsapp-inbox.js";
+import { shapeCRM } from "../src/components/crm-v2/data.js";
+
+const NOW = new Date("2026-12-11T10:00:00+05:30");
+const ago = (h) => new Date(NOW.getTime() - h * 3600000).toISOString();
+const lead = (n, over = {}) => ({ id: `L${n}`, customer_no: n, name: `Parent ${n}`, phone: `980000000${n}`, address: "12 Secret Street", stage: "New", source: "WhatsApp", owner: "Unassigned", created_at: ago(50 - n), lead_date: ago(50 - n), meta: {}, ...over });
+const msg = (id, n, direction, h, message = "hello") => ({ id, wa_phone: `91980000000${n}`, direction, message, created_at: ago(h) });
+
+function crm({ leads = [lead(1), lead(2), lead(3, { stage: "Lost" }), lead(4), lead(5)], followups = [], messages, optedOut = [] } = {}) {
+  const c = shapeCRM({ leads, followups });
+  const rows = messages ?? [msg("m1", 1, "inbound", 5), msg("m2", 1, "outbound", 4), msg("m3", 1, "inbound", 3, "Price?"), msg("m4", 2, "inbound", 30), msg("m5", 4, "inbound", 2), msg("m6", 5, "inbound", 3), msg("m7", 5, "outbound", 1)];
+  return { ...c, chats: buildChats({ wa: mergeWa(EMPTY_WA, { messages: rows, optedOut }, NOW), leads: c.leads, now: NOW }) };
+}
+const run = (name, args = {}, c = crm()) => toolNamed(name).run(c, args, NOW);
+const refuses = (name, args, pattern, c) => assert.throws(() => run(name, args, c), (e) => e instanceof ToolError && pattern.test(e.message));
+
+test("Claude can only read, add a note, add a follow-up and save a draft", () => {
+  assert.deepEqual(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ["add_note", "add_follow_up", "save_draft_reply"]);
+  for (const t of TOOLS.filter((x) => x.annotations.readOnlyHint)) assert.equal(run(t.name, { customer_id: "CW-C-0001" }).write, undefined);
+});
+
+test("leads are found by name, number or stage, without phone numbers or addresses", () => {
+  assert.deepEqual(run("find_leads").leads.map((l) => l.customer_id), ["CW-C-0005", "CW-C-0004", "CW-C-0003", "CW-C-0002", "CW-C-0001"]);
+  assert.equal(run("find_leads", { search: "+91 98000 00002" }).leads[0].customer_id, "CW-C-0002");
+  assert.equal(run("find_leads", { stage: "lost" }).total, 1);
+  refuses("find_leads", { stage: "Nope" }, /No such stage/);
+  for (const t of ["find_leads", "get_lead", "read_chat"]) assert.doesNotMatch(JSON.stringify(run(t, { customer_id: "cw-c-0001" })), /9800000001|Secret/);
+});
+
+test("unanswered chats leave out answered and opted-out ones; ones that can be answered come first", () => {
+  const { chats } = run("list_unanswered_chats", {}, crm());
+  assert.deepEqual(chats.map((c) => [c.customer_id, c.can_draft_reply]), [["CW-C-0001", true], ["CW-C-0004", true], ["CW-C-0002", false]]);
+  assert.equal(run("list_unanswered_chats", {}, crm({ optedOut: ["9800000001"] })).total, 2);
+});
+
+test("a draft is saved for the newest message only, and goes away once anyone writes again", () => {
+  const { write, sent } = run("save_draft_reply", { customer_id: "CW-C-0001", text: " Hi! ", last_message_id: "m3" });
+  assert.equal(sent, false);
+  assert.deepEqual(write.meta.aiDraft, { text: "Hi!", at: NOW, replyTo: "m3" });
+  refuses("save_draft_reply", { customer_id: "CW-C-0001", text: "Hi", last_message_id: "m1" }, /newer message/);
+  refuses("save_draft_reply", { customer_id: "CW-C-0002", text: "Hi", last_message_id: "m4" }, /24 hours/);
+  refuses("save_draft_reply", { customer_id: "CW-C-0001", text: "Hi", last_message_id: "m3" }, /STOP/, crm({ optedOut: ["9800000001"] }));
+  const chat = crm().chats.find((c) => c.leadId === "L1");
+  assert.equal(draftFor(chat, write.meta), "Hi!");
+  assert.equal(draftFor({ ...chat, messages: [...chat.messages, { id: "m9" }] }, write.meta), null);
+  assert.equal(draftFor({ ...chat, windowOpen: false }, write.meta), null);
+  assert.equal(draftFor(chat, null), null);
+});
+
+test("a follow-up is read as India time, and refused when wrong, past or a second one", () => {
+  const add = (due, c, id = "CW-C-0001") => [{ customer_id: id, action: "Share packages", due }, c];
+  const { write } = run("add_follow_up", ...add("2026-12-12T11:00"));
+  assert.equal(write.followup.due.toISOString(), "2026-12-12T05:30:00.000Z");
+  assert.equal(write.event.by, "Claude");
+  for (const bad of ["2026-12-11T09:00", "2028-01-01T10:00"]) refuses("add_follow_up", add(bad)[0], /in the future/);
+  for (const bad of ["2027-02-31T10:00", "tomorrow", "2026-12-12T25:00"]) refuses("add_follow_up", add(bad)[0], /real date/);
+  refuses("add_follow_up", add("2026-12-12T11:00", null, "CW-C-0003")[0], /is Lost/);
+  const busy = crm({ followups: [{ id: "f1", lead_id: "L1", type: "WhatsApp", due_at: ago(1), note: "Call back", completed: false, created_at: ago(9) }] });
+  refuses("add_follow_up", add("2026-12-12T11:00")[0], /already has an open follow-up/, busy);
+  assert.equal(run("list_follow_ups", {}, busy).follow_ups[0].action, "Call back");
+});
+
+test("only the exact key gets in, and a missing or short key lets nobody in", () => {
+  const key = "k".repeat(40);
+  assert.equal(keyMatches(`Bearer ${key}`, key), true);
+  for (const h of [null, "", "Bearer", "Bearer ", key, `Bearer ${key}x`, `Basic ${key}`]) assert.equal(keyMatches(h, key), false);
+  assert.equal(keyMatches("Bearer ", ""), false);
+  assert.equal(keyMatches("Bearer short", "short"), false);
+});
+
+const server = { tools: TOOLS, instructions: "hi", call: async (name) => ({ content: [{ type: "text", text: name }] }) };
+const ask = (body, headers = {}) => answer({ jsonrpc: "2.0", id: 1, ...body }, (h) => headers[h] ?? null, server);
+
+test("the earlier connection style works: initialize, then list and call tools", async () => {
+  assert.equal((await ask({ method: "initialize", params: { protocolVersion: "2025-06-18" } })).body.result.protocolVersion, "2025-06-18");
+  assert.equal((await answer({ jsonrpc: "2.0", method: "notifications/initialized" }, () => null, server)).status, 202);
+  assert.equal((await ask({ method: "tools/list" })).body.result.tools.length, TOOLS.length);
+  assert.equal((await ask({ method: "tools/call", params: { name: "find_leads" } })).body.result.content[0].text, "find_leads");
+  assert.equal((await ask({ method: "tools/call", params: { name: "send_message" } })).body.error.code, -32602);
+  assert.equal((await ask({ method: "resources/list" })).body.error.code, -32601);
+  assert.equal((await answer([], () => null, server)).status, 400);
+});
+
+test("the July 2026 connection style works, and checks its version and headers", async () => {
+  const v = "2026-07-28";
+  const params = (version, extra) => ({ ...extra, _meta: { "io.modelcontextprotocol/protocolVersion": version } });
+  const found = await ask({ method: "server/discover", params: params(v) }, { "mcp-protocol-version": v, "mcp-method": "server/discover" });
+  assert.equal(found.body.result.resultType, "complete");
+  assert.ok(found.body.result.supportedVersions.includes(v));
+  const call = { method: "tools/call", params: params(v, { name: "find_leads" }) };
+  assert.equal((await ask(call, { "mcp-protocol-version": v, "mcp-method": "tools/call", "mcp-name": "find_leads" })).status, 200);
+  assert.equal((await ask(call, { "mcp-protocol-version": v, "mcp-method": "tools/call", "mcp-name": "add_note" })).body.error.code, -32020);
+  assert.equal((await ask({ method: "tools/list", params: params("2099-01-01") })).body.error.code, -32022);
+});

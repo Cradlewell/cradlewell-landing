@@ -12,7 +12,7 @@ import {
   LogOut, Flag, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
-import { EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser } from "./whatsapp-inbox";
+import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser } from "./whatsapp-inbox";
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
@@ -2237,8 +2237,8 @@ export function describeEvent(ev) {
     case "payment": return ["payment", ev.status === "paid" ? "Payment received" : ev.status === "opened" ? "Payment link opened" : "Payment link sent", [ev.amount ? fmtINR(ev.amount) : null, ev.note].filter(Boolean).join(" · ")];
     case "stage": return [/Consult/.test(ev.to) ? "consult" : "stage", ev.to === "Consult booked" ? "Consult booked" : ev.to === "Consult done" ? "Consult done" : "Stage changed", ev.to === "Consult booked" && ev.when ? `for ${shortWhen(ev.when)}` : `${ev.from} → ${ev.to}${ev.extra ? ` · ${ev.extra}` : ""}`];
     case "created": return ["created", "Lead created", ev.source ? `from ${ev.source}` : ""];
-    case "note": return ["note", "Note added", ev.text];
-    case "followup": return ["followup", ev.done ? "Follow-up done" : ev.snoozed ? "Follow-up moved" : "Follow-up set", ev.done ? [ev.outcome, ev.action, ev.kind && ev.notes].filter(Boolean).join(" · ") : ev.when ? `${fmtDay(ev.when)}, ${fmtTime(ev.when)}${ev.action ? ` · ${ev.action}` : ""}` : ""];
+    case "note": return ["note", ev.by === "Claude" ? "Note by Claude" : "Note added", ev.text];
+    case "followup": return ["followup", ev.done ? "Follow-up done" : ev.snoozed ? "Follow-up moved" : ev.by === "Claude" ? "Follow-up set by Claude" : "Follow-up set", ev.done ? [ev.outcome, ev.action, ev.kind && ev.notes].filter(Boolean).join(" · ") : ev.when ? `${fmtDay(ev.when)}, ${fmtTime(ev.when)}${ev.action ? ` · ${ev.action}` : ""}` : ""];
     case "file": return ["file", "File added", ev.name];
     case "service": return ["service", "Service sold", `${EXPERT[ev.expert]?.name || ""}${ev.pack > 1 ? ` · pack of ${ev.pack}` : ""}`];
     case "edit": return ["stage", "Details updated", ev.text || ev.field || ""];
@@ -4589,16 +4589,6 @@ function InboxDetails({ chat, lead, now, actions, onOpenRecord, onCreateLead }) 
 
 /* ---------- Page ---------- */
 
-// A chat needs a reply when the lead spoke last or called and we missed it
-const lastTalk = (c) => { for (let i = c.messages.length - 1; i >= 0; i--) if (c.messages[i].from !== "event") return c.messages[i]; return null; };
-// Only the last 30 days count: older unanswered chats are from the old bot era and stay under All.
-const NEEDS_REPLY_MAX_AGE = RECENT_MS;
-const needsHumanReply = (c) => {
-  if (c.status === "resolved") return false;
-  const last = lastTalk(c);
-  return last?.from === "lead" && Date.now() - last.at <= NEEDS_REPLY_MAX_AGE;
-};
-
 const INBOX_FILTERS = [
   { id: "all", label: "All", fn: () => true },
   { id: "unread", label: "Unread", fn: (c) => c.unread },
@@ -4757,7 +4747,7 @@ function TemplateDialog({ chat, lead, name, onClose, onSent }) {
 
 // Reply box for a real WhatsApp conversation: free text inside the 24-hour
 // window (with the "/" quick replies), an approved template outside it.
-function InboxComposer({ chat, lead, name, draft, canSend, blockedReason, sending, error, onSend, onTemplate }) {
+function InboxComposer({ chat, lead, name, draft, suggestion, onDiscardSuggestion, canSend, blockedReason, sending, error, onSend, onTemplate }) {
   const [text, setText] = useState(draft || "");
   const [tplIdx, setTplIdx] = useState(0);
   const ref = useRef(null);
@@ -4833,6 +4823,16 @@ function InboxComposer({ chat, lead, name, draft, canSend, blockedReason, sendin
                   </span>
                 </button>
               ))}
+            </div>
+          )}
+          {suggestion && !text && (
+            <div className="border-b border-line px-3 py-2.5">
+              <div className="text-small font-medium text-brand-strong">Draft by Claude · check it before sending</div>
+              <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap text-body text-ink-2">{suggestion}</p>
+              <div className="mt-2 flex items-center gap-1">
+                <button onClick={() => { setText(suggestion); ref.current?.focus(); }} className={btn("primary", "sm")}>Use this draft</button>
+                <button onClick={onDiscardSuggestion} className="h-7 rounded-md px-2 text-small text-ink-3 hover:bg-surface-hover">Discard</button>
+              </div>
             </div>
           )}
           {photo && (
@@ -5106,6 +5106,7 @@ ${text}` : "📷 Photo") : text, at: new Date() });
                   </span>
                   <span className="mt-0.5 flex items-center gap-2">
                     <span className={`flex-1 truncate text-body ${c.unread ? "text-[#111b21] font-medium" : "text-[#667781]"}`}>
+                      {draftFor(c, leadOf(c)) && <span className="font-medium text-brand-strong">Draft ready · </span>}
                       {last?.from === "agent" ? "You: " : ""}
                       {last?.text}
                     </span>
@@ -5160,6 +5161,8 @@ ${text}` : "📷 Photo") : text, at: new Date() });
               <InboxComposer
                 key={`${chat.id}:${draft?.key || ""}`}
                 draft={draft?.text}
+                suggestion={draftFor(chat, lead)}
+                onDiscardSuggestion={() => updateLead(lead.id, { aiDraft: null })}
                 chat={chat}
                 lead={lead}
                 name={name}

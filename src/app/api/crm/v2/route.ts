@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabase, fetchAllPages } from "@/lib/supabase-server";
+import { supabase } from "@/lib/supabase-server";
+import { loadCrmRows } from "@/lib/crm-rows";
 import { requireAuth } from "@/lib/auth-guard";
 
 /* ==========================================================================
@@ -24,26 +25,11 @@ const FOLLOWUP_COLS = new Set(["id", "lead_id", "type", "due_at", "note", "compl
 const pick = (row: Row, cols: Set<string>) =>
   Object.fromEntries(Object.entries(row).filter(([k]) => cols.has(k)));
 
-async function all(table: string, order = "id") {
-  return fetchAllPages<Row>((from, to) =>
-    supabase.from(table).select("*").order(order, { ascending: true }).range(from, to)
-  );
-}
-
 export async function GET(req: NextRequest) {
   const authErr = await requireAuth(req);
   if (authErr) return authErr;
   try {
-    const [leads, followups, closures, activity, consults, timelines, settings] = await Promise.all([
-      all("leads"),
-      all("followups"),
-      all("closures"),
-      all("activity_logs"),
-      all("crm_consults"),
-      all("crm_timelines", "lead_id"),
-      all("crm_settings"),
-    ]);
-    return NextResponse.json({ leads, followups, closures, activity, consults, timelines, settings });
+    return NextResponse.json(await loadCrmRows());
   } catch (err) {
     console.error("[crm v2 GET]", err);
     return NextResponse.json({ error: "Could not load CRM data" }, { status: 500 });
