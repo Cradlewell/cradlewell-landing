@@ -54,7 +54,36 @@ const startOfDay = (d) => {
 
 /* ---------- Old → new vocabularies ---------- */
 
-export const STAGE_IDS = ["New", "Qualified", "Consult booked", "Consult done", "Payment pending", "Won", "Deferred", "Lost"];
+// The pipeline's stages, in order. Columns between New and Won are the team's own
+// (Settings → Pipeline stages); this list is updated in place so every page sees them.
+export const CORE_STAGES = ["Qualified", "Consult booked", "Consult done", "Payment pending"];
+export const STAGE_IDS = ["New", ...CORE_STAGES, "Won", "Deferred", "Lost"];
+export const hasStage = (s) => STAGE_IDS.includes(s);
+
+// The website, payments and follow-ups depend on these four: they can't be removed or moved.
+const END_STAGES = ["Won", "Deferred", "Lost"];
+export const isFixedStage = (name) => name === "New" || END_STAGES.includes(name);
+const stageRank = (name) => (name === "New" ? 0 : 2 + END_STAGES.indexOf(name)); // the team's own are 1
+export const orderStages = (list) => [...list].sort((a, b) => stageRank(a.name) - stageRank(b.name));
+
+export function setStageNames(names) {
+  const own = [...new Set(names)].filter((n) => n && !isFixedStage(n));
+  STAGE_IDS.splice(0, STAGE_IDS.length, "New", ...own, ...END_STAGES);
+}
+
+// Checks a new column's name; a removed built-in one gets its exact name back.
+export function newStageName(typed) {
+  const name = typed.trim().replace(/\s+/g, " ");
+  const is = (s) => s.toLowerCase() === name.toLowerCase();
+  if (!name) return { error: "Give the column a name." };
+  if (STAGE_IDS.some(is)) return { error: `There's already a column called ${STAGE_IDS.find(is)}.` };
+  return { name: CORE_STAGES.find(is) || name };
+}
+
+// Leads of a removed column go to another one. Lost and deferred leads that came
+// from it are updated too, as prevStage is where reopening and reports put them.
+export const moveOutOfStage = (leads, from, to) =>
+  leads.map((l) => (l.stage === from ? { ...l, stage: to } : l.prevStage === from ? { ...l, prevStage: to } : l));
 
 // The 12 stages the old CRM used, mapped onto the new 8.
 export const LEGACY_STAGE = {
@@ -372,7 +401,7 @@ function activityToEvent(a) {
   if (a.type === "note") return { ...base, type: "note", text: msg };
   if (a.type === "stage") {
     const to = (msg.match(/"([^"]+)"/) || [])[1];
-    if (to) return { ...base, type: "stage", from: "", to: normStage(to), extra: LEGACY_STAGE[to] && to !== normStage(to) ? to : null };
+    if (to) return { ...base, type: "stage", from: "", to: LEGACY_STAGE[to] || to, extra: LEGACY_STAGE[to] ? to : null };
   }
   return { ...base, type: "edit", text: msg };
 }
@@ -383,6 +412,7 @@ function activityToEvent(a) {
 const loginUrl = (query = "") => (/^crm\./i.test(window.location.hostname) ? "/login" : "/crm/login") + query;
 
 export async function loadCRM({ quiet = false } = {}) {
+  const since = Date.now();
   const res = await fetch("/api/crm/v2", { cache: "no-store" });
   if (res.status === 401) {
     if (!quiet) window.location.href = loginUrl();
@@ -434,6 +464,10 @@ export async function loadCRM({ quiet = false } = {}) {
     .sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || String(a.id).localeCompare(String(b.id)))
     .forEach((r, i) => customerNo.set(r.id, i + 1));
 
+  const settingsRows = Object.fromEntries((d.settings || []).map((s) => [s.id, unpack(s.data)]));
+  // Before the leads are read: a lead in a column this tab doesn't know would show as New
+  if (settingsRows.settings?.stages && !isBusy("settings", "settings", since)) setStageNames(settingsRows.settings.stages.map((s) => s.name));
+
   const ctx = { wonClosure, lostClosure, nextFollowUp, stageSince, customerNo };
   const leads = (d.leads || []).map((r) => dbLeadToUi(r, ctx)).sort((a, b) => b.createdAt - a.createdAt);
   const ids = new Set(leads.map((l) => l.id));
@@ -453,8 +487,6 @@ export async function loadCRM({ quiet = false } = {}) {
   const consults = (d.consults || [])
     .map((c) => ({ ...(unpack(c.data) || {}), id: c.id, leadId: c.lead_id }))
     .filter((c) => c.start instanceof Date && ids.has(c.leadId));
-
-  const settingsRows = Object.fromEntries((d.settings || []).map((s) => [s.id, unpack(s.data)]));
 
   return {
     leads,
@@ -540,6 +572,7 @@ export function mergeOp(prev, next) {
 // Objects that came from a refresh: the save step skips them, so pulling in
 // someone else's change never echoes it back to the server.
 const REMOTE = new WeakSet();
+export const markRemote = (x) => (REMOTE.add(x), x);
 export const isRemote = (x) => !!x && typeof x === "object" && REMOTE.has(x);
 
 const sending = new Map(); // key → requests in flight

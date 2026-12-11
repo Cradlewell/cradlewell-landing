@@ -9,7 +9,7 @@
    here is the Asia/Kolkata calendar day, whatever the device's time zone.
    ========================================================================== */
 
-import { FOLLOWUP_CUTOFF } from "./data.js";
+import { FOLLOWUP_CUTOFF, hasStage } from "./data.js";
 
 const DAY = 86400000;
 const IST_MS = 330 * 60000; // Asia/Kolkata is UTC+5:30 all year (no daylight saving)
@@ -116,8 +116,6 @@ export const MYDAY_RULES = {
   newLeadsSince: FOLLOWUP_CUTOFF,
   // Consultations from earlier days that still have no outcome are shown for this long
   consultOutcomeLookbackDays: 14,
-  // Stages where a lead is an open opportunity and needs a next action
-  activeStages: ["New", "Qualified", "Consult booked", "Consult done", "Payment pending"],
   // Unscheduled leads touched in this many days are counted apart from the older backlog
   schedulingRecentDays: 30,
   // A customer reply waiting longer than this is late
@@ -142,6 +140,9 @@ export const FILTERS = [
 export const inFilter = (row, id) => id === "all" || row.groups.includes(id);
 
 /* ---------- Lead facts ---------- */
+
+// An open opportunity, which needs a next action: any pipeline column before Won
+const isOpenStage = (stage) => !["Won", "Deferred", "Lost"].includes(stage);
 
 // Nobody from the team has reached this lead yet. The customer's own form
 // submission is a last interaction, but not contact from us.
@@ -378,7 +379,7 @@ export function buildMyDay({ leads = [], followups = [], consults = [], timeline
 
   // 5. Waiting states: quiet until their review time
   for (const l of leads) {
-    const w = hasAction.has(l.id) || !r.activeStages.includes(l.stage) ? null : waitingOf(l);
+    const w = hasAction.has(l.id) || !isOpenStage(l.stage) ? null : waitingOf(l);
     if (!w) continue;
     hasAction.add(l.id);
     const overdueBy = Math.max(0, t - ms(w.reviewAt));
@@ -391,7 +392,7 @@ export function buildMyDay({ leads = [], followups = [], consults = [], timeline
   const unscheduled = [];
   for (const l of leads) {
     const deferEnded = l.stage === "Deferred" && asDate(l.deferredUntil) && ms(l.deferredUntil) <= t;
-    if (hasAction.has(l.id) || (!r.activeStages.includes(l.stage) && !deferEnded)) continue;
+    if (hasAction.has(l.id) || (!isOpenStage(l.stage) && !deferEnded)) continue;
     if (!usablePhone(l) || chatFor.get(l.id)?.optedOut || l.lostReason || /invalid|duplicate/i.test(l.legacy?.stage || "")) continue;
     // When anything last happened: it arrived, enquired, changed stage or was worked on
     const touched = Math.max(0, ...[l.createdAt, l.enquiredAt, l.stageSince, l.lastActivity?.at].map(ms).filter(Number.isFinite));
@@ -557,7 +558,7 @@ export function applyOutcome({ followups, lead, row, outcome, note = "", reason 
     action: row.kind === "reply" ? "Customer reply" : row.action || row.reason || "", ...(reason || note ? { notes: [reason, note].filter(Boolean).join(" · ") } : {}),
   }];
   const to = rule.move?.[lead.stage];
-  if (to) {
+  if (to && hasStage(to)) { // a removed column: the lead stays where it is
     leadPatch.stage = to;
     events.unshift({ id: eventIds.stage || `ev-stage-${lead.id}-${at.getTime()}`, type: "stage", from: lead.stage, to, by, at: new Date(at.getTime() + 2) });
   }

@@ -2,7 +2,7 @@
 // Uses Node's built-in runner, so there is nothing extra to install.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { settleTasks, stageKey, phoneDigits, uiLeadToDb, dbLeadToUi, dbFollowupToUi } from "../src/components/crm-v2/data.js";
+import { settleTasks, stageKey, phoneDigits, uiLeadToDb, dbLeadToUi, dbFollowupToUi, STAGE_IDS, setStageNames, orderStages, newStageName, moveOutOfStage, normStage } from "../src/components/crm-v2/data.js";
 
 const NOW = new Date("2026-11-16T10:00:00Z");
 const task = (id, extra = {}) => ({ id, leadId: "L1", type: "Call", action: "Call", due: NOW, status: "open", ...extra });
@@ -162,4 +162,26 @@ test("an open call follow-up becomes a WhatsApp one; finished calls keep their h
   assert.equal(dbFollowupToUi({ ...row, meta: { type: "Call" } }).type, "WhatsApp");
   assert.equal(dbFollowupToUi({ ...row, completed: true }).type, "Call");
   assert.equal(dbFollowupToUi({ ...row, type: "Payment reminder" }).type, "Payment");
+});
+
+test("pipeline columns: own ones are added, ordered and removed; the fixed four always stay", (t) => {
+  const usual = [...STAGE_IDS];
+  t.after(() => setStageNames(usual));
+  assert.deepEqual(orderStages(["Lost", "Trial", "Won", "Qualified", "New", "Deferred"].map((name) => ({ name }))).map((s) => s.name), ["New", "Trial", "Qualified", "Won", "Deferred", "Lost"]);
+
+  setStageNames(["Trial", "Qualified", "Won"]);
+  assert.deepEqual(STAGE_IDS, ["New", "Trial", "Qualified", "Won", "Deferred", "Lost"]);
+  assert.equal(normStage("Trial"), "Trial");
+  assert.equal(normStage("Payment pending"), "New"); // removed: still shown somewhere
+
+  assert.deepEqual(newStageName("  Price   sent "), { name: "Price sent" });
+  assert.deepEqual(newStageName("consult DONE"), { name: "Consult done" }); // its automatic step works again
+  assert.ok(newStageName(" ").error && newStageName("trial").error && newStageName("won").error);
+});
+
+test("removing a column moves its leads, and lost leads that came from it", () => {
+  const a = { id: "a", stage: "Trial" }, b = { id: "b", stage: "Lost", prevStage: "Trial" }, c = { id: "c", stage: "New" };
+  const out = moveOutOfStage([a, b, c], "Trial", "Qualified");
+  assert.deepEqual(out.map((l) => [l.stage, l.prevStage]), [["Qualified", undefined], ["Lost", "Qualified"], ["New", undefined]]);
+  assert.equal(out[2], c); // untouched leads aren't saved again
 });

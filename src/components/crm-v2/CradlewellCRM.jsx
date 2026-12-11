@@ -16,7 +16,7 @@ import { EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, qu
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
-import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack } from "./data";
+import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack } from "./data";
 import { MYDAY_RULES, TASK_KINDS, applyOutcome, buildMyDay, dueText, followUpDatesToTasks, istAt, istDayDiff, istParts, reconcileTasks, taskVisible } from "./myday";
 import MyDay from "./MyDayPage";
 
@@ -549,17 +549,30 @@ const WA_TEMPLATES = ["Welcome & brochure", "Consult reminder", "Payment link re
 // Mock per-day rates used to make amounts realistic (not final package pricing)
 const DAY_RATE = { "Day-8": 3000, "Day-10": 3500, "Day-12": 4000, "Night-10": 4000, "Night-12": 4500, "24 hrs-24": 7000 };
 
-const STAGES = [
-  { id: "New", dot: "bg-stone-400" },
-  { id: "Qualified", dot: "bg-teal-500" },
-  { id: "Consult booked", dot: "bg-blue-500" },
-  { id: "Consult done", dot: "bg-amber-500" },
-  { id: "Payment pending", dot: "bg-emerald-500" },
-  { id: "Won", dot: "bg-emerald-800" },
-  { id: "Deferred", dot: "bg-line-heavy" },
-  { id: "Lost", dot: "bg-red-500" },
-];
-const STAGE_DOT = Object.fromEntries(STAGES.map((s) => [s.id, s.dot]));
+// Colours a stage can have, with the class for its dot (written out so Tailwind finds them)
+const STAGE_COLORS = {
+  "#A8A29E": "bg-[#A8A29E]", "#14B8A6": "bg-[#14B8A6]", "#3B82F6": "bg-[#3B82F6]", "#0EA5E9": "bg-[#0EA5E9]", "#F59E0B": "bg-[#F59E0B]",
+  "#10B981": "bg-[#10B981]", "#065F46": "bg-[#065F46]", "#6E60D4": "bg-[#6E60D4]", "#EF4444": "bg-[#EF4444]",
+};
+const DEFAULT_STAGES = [
+  ["New", "#A8A29E", null], ["Qualified", "#14B8A6", 3], ["Consult booked", "#3B82F6", 1], ["Consult done", "#F59E0B", 2],
+  ["Payment pending", "#10B981", 2], ["Won", "#065F46", null], ["Deferred", "#A8A29E", null], ["Lost", "#EF4444", null],
+].map(([name, color, stuck]) => ({ name, color, stuck }));
+// Filled from Settings → Pipeline stages by applyStages, in place, so every page reads the team's columns
+const STAGES = []; // { id, dot }
+const STAGE_DOT = {}; // name → dot class
+const STAGE_BAR = {}; // name → colour
+const PIPELINE = []; // New … Won
+const PIPE_COLUMNS = []; // the open ones, without Won
+function applyStages(list) {
+  setStageNames(orderStages(list).map((s) => s.name));
+  const color = Object.fromEntries(list.map((s) => [s.name, s.color]));
+  STAGES.splice(0, STAGES.length, ...STAGE_IDS.map((id) => ({ id, dot: STAGE_COLORS[color[id]] || "bg-stone-400" })));
+  STAGES.forEach((s) => { STAGE_DOT[s.id] = s.dot; STAGE_BAR[s.id] = color[s.id]; });
+  PIPELINE.splice(0, PIPELINE.length, ...STAGE_IDS.slice(0, -2));
+  PIPE_COLUMNS.splice(0, PIPE_COLUMNS.length, ...STAGE_IDS.slice(0, -3));
+}
+applyStages(DEFAULT_STAGES);
 
 // [name, number, stage, [P = due in N days | B = born N days ago], hospital, zone, source, package,
 //  (unused), score, outcome tag, [last interaction type, minutes ago], next follow-up in hours ("now" = unread WhatsApp, null = none), extra]
@@ -712,7 +725,7 @@ const fmtFollowUp = (l, now) => {
 
 // get() may return an array (e.g. services); a filter matches if any value is selected
 const FILTER_FIELDS = [
-  { id: "stage", label: "Sales stage", values: STAGES.map((s) => s.id), get: (l) => l.stage },
+  { id: "stage", label: "Sales stage", values: STAGE_IDS, get: (l) => l.stage },
   { id: "care", label: "Care stage", values: ["Pregnancy", "Born"], get: (l) => (l.careUnknown ? "" : l.careKind === "P" ? "Pregnancy" : "Born") },
   { id: "services", label: "Required service", values: SERVICES, get: (l) => l.services },
   { id: "programs", label: "Postnatal program", values: POSTNATAL_PROGRAMS, get: (l) => l.programs || [] },
@@ -1086,7 +1099,7 @@ const stagePatch = (l, stage, extra = {}) => ({
   ...(stage === "Lost" || stage === "Won" ? { nextFollowUp: null, needsReply: false } : {}),
   ...(stage === "Lost" || stage === "Won" || stage === "Deferred" ? { waiting: null } : {}),
   ...(stage === "Won" && extra.dealValue ? wonFields(extra) : {}),
-  ...(extra.consult ? { nextFollowUp: extra.consult.start, needsReply: false, waiting: null } : {}),
+  ...(extra.consult ? { nextFollowUp: extra.consult.start, nextAction: NEXT_ACTION_BY_STAGE["Consult booked"], needsReply: false, waiting: null } : {}),
 });
 const stageEventExtra = (stage, extra = {}) =>
   stage === "Lost" ? extra.lostReason : stage === "Deferred" ? [extra.deferredUntil && `Until ${fmtShortDate(extra.deferredUntil)}`, extra.deferNote].filter(Boolean).join(" · ") : extra.consult ? `${extra.consult.mode} consult · ${fmtDay(extra.consult.start)}, ${fmtTime(extra.consult.start)}` : null;
@@ -1830,8 +1843,6 @@ function HeaderIconButton({ title, active, onClick, children }) {
    LEAD RECORD PAGE
    ========================================================================== */
 
-const PIPELINE = ["New", "Qualified", "Consult booked", "Consult done", "Payment pending", "Won"];
-
 const NEXT_ACTION_BY_STAGE = {
   New: "First message to understand needs",
   Qualified: "Book a consult",
@@ -2053,7 +2064,7 @@ function useRecordActions({ lead, timeline, onUpdate, onEvent, showToast, dismis
       const snapshot = { ...lead };
       const evId = uid();
       set(
-        { stage: to, lostReason: null, deferredUntil: null, deferNote: "", prevStage: null, nextAction: NEXT_ACTION_BY_STAGE[to], ...(to === "Won" ? { nextFollowUp: null, needsReply: false } : {}) },
+        { stage: to, lostReason: null, deferredUntil: null, deferNote: "", prevStage: null, nextAction: NEXT_ACTION_BY_STAGE[to] || null, ...(to === "Won" ? { nextFollowUp: null, needsReply: false } : {}) },
         { id: evId, type: "stage", from: lead.stage, to, by: ME, at: new Date() }
       );
       showToast(`Moved to ${to}`, () => {
@@ -6578,9 +6589,10 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     const l = leadById(b.leadId);
     setConsults((cs) => [...cs, nc]);
     const evs = [{ id: uid(), type: "followup", by: ME, at: new Date(), when: b.start, action: `Consult booked · ${b.mode}` }];
-    if (["New", "Qualified"].includes(l.stage)) evs.unshift({ id: uid(), type: "stage", from: l.stage, to: "Consult booked", by: ME, at: new Date() });
+    const early = PIPELINE.includes(l.stage) && PIPELINE.indexOf(l.stage) < PIPELINE.indexOf("Consult booked");
+    if (early) evs.unshift({ id: uid(), type: "stage", from: l.stage, to: "Consult booked", by: ME, at: new Date() });
     logEvents(l.id, evs);
-    updateLead(l.id, { ...(["New", "Qualified"].includes(l.stage) ? { stage: "Consult booked" } : {}), nextFollowUp: b.start, nextAction: "Consultation" });
+    updateLead(l.id, { ...(early ? { stage: "Consult booked" } : {}), nextFollowUp: b.start, nextAction: "Consultation" });
     setBookOpen(null);
     setSelectedId(nc.id);
     showToast(`Consult booked for ${l.name} · ${fmtDay(b.start)}, ${fmtTime(b.start)}`, () => {
@@ -6603,11 +6615,11 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
   };
 
   // With no consult left on the calendar, "Consult booked" is no longer true:
-  // the lead goes back to Qualified so it shows up for a rebook.
+  // the lead goes back (normally to Qualified) so it shows up for a rebook.
   const releaseBooking = (c, l, at) => {
     const another = consults.some((x) => x.id !== c.id && x.leadId === l.id && x.status === "scheduled");
     if (another || l.stage !== "Consult booked") return [];
-    return [{ id: uid(), type: "stage", from: "Consult booked", to: "Qualified", by: ME, at: new Date(at.getTime() + 1) }];
+    return [{ id: uid(), type: "stage", from: "Consult booked", to: stageBeforeBooking(), by: ME, at: new Date(at.getTime() + 1) }];
   };
 
   const markNoShow = () => {
@@ -6620,7 +6632,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     logEvents(l.id, [...stageEvs, { id: uid(), type: "edit", by: ME, at, text: `Consult marked no-show · ${fmtTime(c.start)}` }]);
     const due = workHours(roundQuarter(new Date(Date.now() + 4 * 3600000)));
     setFollowups((fs) => [...fs, { id: uid(), leadId: l.id, type: "WhatsApp", action: "Rebook consult", due, owner: ME, status: "open", auto: "Consult no-show", createdAt: at }]);
-    updateLead(l.id, { ...(stageEvs.length ? { stage: "Qualified" } : {}), nextFollowUp: due, nextAction: "Rebook consult", tag: "Not responding" });
+    updateLead(l.id, { ...(stageEvs.length ? { stage: stageBeforeBooking() } : {}), nextFollowUp: due, nextAction: "Rebook consult", tag: "Not responding" });
     setConfirmNoShow(false);
     showToast(`Marked no-show · rebook follow-up set for ${dayDiff(due, now) === 0 ? "today" : "tomorrow"}, ${fmtTime(due)}`);
   };
@@ -6637,7 +6649,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     const due = rebook ? workHours(roundQuarter(new Date(Date.now() + DAY))) : null;
     const fuId = rebook ? uid() : null;
     if (rebook) setFollowups((fs) => [...fs, { id: fuId, leadId: l.id, type: "WhatsApp", action: "Rebook consult", due, owner: ME, status: "open", auto: "Consult cancelled", createdAt: at }]);
-    updateLead(l.id, { ...(stageEvs.length ? { stage: "Qualified" } : {}), nextFollowUp: due, nextAction: rebook ? "Rebook consult" : null });
+    updateLead(l.id, { ...(stageEvs.length ? { stage: stageBeforeBooking() } : {}), nextFollowUp: due, nextAction: rebook ? "Rebook consult" : null });
     setConfirmCancel(false);
     showToast(`Consult cancelled${rebook ? " · rebook follow-up set for tomorrow" : ""}`, () => {
       setConsults(snapshot.consults);
@@ -6656,22 +6668,24 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     const tag = { Interested: "Interested", "Needs time": "Deferred", "Price concern": "Price concern", "Not interested": "Lost", "Paid on call": "Converted" }[o.outcome];
     const evs = [{ id: uid(), type: "call", label: "Consult", by: ME, at, duration, outcome: tag, notes: [o.notes, o.objections.length ? `Objections: ${o.objections.join(", ")}` : "", `Quoted ${o.packageQuoted} at ${fmtINR(o.priceQuoted)}`].filter(Boolean).join(" · ") }];
     let patch = { tag, package: o.packageQuoted, lastActivity: { type: "Consult", at, by: ME, none: false } };
-    const toStage = (to) => {
+    const toStage = (...wanted) => {
+      const to = wanted.find(hasStage);
+      if (!to) return; // the column was removed: the lead stays where it is
       if (l.stage !== to) evs.unshift({ id: uid(), type: "stage", from: l.stage, to, by: ME, at: new Date(at.getTime() + 1000) });
       patch.stage = to;
     };
     if (o.outcome === "Paid on call") {
       // Ending a call never marks a sale as won — payment has to be verified first
-      toStage("Payment pending");
+      toStage("Payment pending", "Consult done");
       const verifyAt = workHours(roundQuarter(new Date(Date.now() + 2 * 3600000)));
       patch = { ...patch, nextFollowUp: verifyAt, nextAction: "Verify payment received", needsReply: false };
       evs.unshift({ id: uid(), type: "followup", by: ME, at: new Date(at.getTime() + 2000), when: verifyAt, action: `Verify payment received · ${fmtINR(o.priceQuoted)} said paid on call` });
       setFollowups((fs) => [...fs, { id: uid(), leadId: l.id, type: "Payment", action: "Verify payment received", due: verifyAt, owner: ME, status: "open", createdAt: at }]);
     } else if (o.outcome === "Not interested") {
       toStage("Lost");
-      patch = { ...patch, lostReason: o.objections.includes("Price") ? "Price" : o.objections.includes("Family help available") ? "Family will manage" : "Not needed", prevStage: "Consult done", nextFollowUp: null };
+      patch = { ...patch, lostReason: o.objections.includes("Price") ? "Price" : o.objections.includes("Family help available") ? "Family will manage" : "Not needed", prevStage: hasStage("Consult done") ? "Consult done" : l.stage, nextFollowUp: null };
     } else if (o.sendLink) {
-      toStage("Payment pending");
+      toStage("Payment pending", "Consult done");
       patch = { ...patch, paymentStatus: "Link sent", paymentLinkOpened: false };
       evs.unshift({ id: uid(), type: "payment", status: "sent", amount: o.priceQuoted, by: ME, at: new Date(at.getTime() + 2000), note: "Not opened yet" });
     } else toStage("Consult done");
@@ -6982,7 +6996,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
       {confirmNoShow && sel && (
         <Modal title="Mark as no-show?" onClose={() => setConfirmNoShow(false)} width={400}>
           <div className="p-5 text-body leading-relaxed text-ink-2">
-            {selLead?.name} didn&apos;t join the {fmtTime(sel.start)} consult. A follow-up to rebook is added in about 4 hours{selLead?.stage === "Consult booked" ? ", and the lead moves back to Qualified" : ""}. You can send them a WhatsApp from the consult afterwards.
+            {selLead?.name} didn&apos;t join the {fmtTime(sel.start)} consult. A follow-up to rebook is added in about 4 hours{selLead?.stage === "Consult booked" ? `, and the lead moves back to ${stageBeforeBooking()}` : ""}. You can send them a WhatsApp from the consult afterwards.
           </div>
           <div className="flex justify-end gap-2 px-5 pb-5">
             <SecondaryButton onClick={() => setConfirmNoShow(false)}>Cancel</SecondaryButton>
@@ -6998,6 +7012,9 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
   );
 }
 
+// Where a lead goes when its consult didn't happen
+const stageBeforeBooking = () => (hasStage("Qualified") ? "Qualified" : PIPELINE[Math.max(0, PIPELINE.indexOf("Consult booked") - 1)]);
+
 const CANCEL_REASONS = ["Family asked to cancel", "Family will rebook later", "Booked by mistake", "Other"];
 
 function CancelConsultModal({ consult, lead, onClose, onConfirm }) {
@@ -7008,7 +7025,7 @@ function CancelConsultModal({ consult, lead, onClose, onConfirm }) {
       <div className="p-5 text-body text-ink-2">
         <p>
           {lead?.name}, {fmtDay(consult.start)} at {fmtTime(consult.start)}.
-          {lead?.stage === "Consult booked" ? " The lead moves back to Qualified." : ""}
+          {lead?.stage === "Consult booked" ? ` The lead moves back to ${stageBeforeBooking()}.` : ""}
         </p>
         <div className="mt-4 mb-2 text-small leading-4 text-ink-4">Reason</div>
         <div className="space-y-0.5">
@@ -7036,7 +7053,6 @@ function CancelConsultModal({ consult, lead, onClose, onConfirm }) {
    PIPELINE — kanban over the same leads
    ========================================================================== */
 
-const PIPE_COLUMNS = ["New", "Qualified", "Consult booked", "Consult done", "Payment pending"];
 // Days in stage before a card counts as stuck (Consult booked is measured from the consult time)
 const STUCK_LIMITS = { Qualified: 3, "Consult booked": 1, "Consult done": 2, "Payment pending": 2 };
 
@@ -7070,7 +7086,6 @@ function stuckDays(l, consults, now) {
 }
 
 // ---------- Pipeline cards (Pivora-style) ----------
-const STAGE_BAR = { New: "#A8A29E", Qualified: "#14B8A6", "Consult booked": "#3B82F6", "Consult done": "#F59E0B", "Payment pending": "#F97316", Won: "#10B981" };
 // Colour is reserved for urgency: only High priority gets a tint; package and source stay neutral
 const PRIORITY_TAG = { High: "bg-ink text-white", Medium: "bg-surface-hover text-ink-2", Low: "bg-surface-hover text-ink-3" };
 const priorityOf = (l) => leadPriority(l);
@@ -7716,7 +7731,6 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
    REPORTS — synthetic sales history (seeded, ~13 months) + aggregations
    ========================================================================== */
 
-const FUNNEL_STAGES = ["New", "Qualified", "Consult booked", "Consult done", "Payment pending", "Won"];
 const CHART_TRACK = "#F1EFEA";
 
 // Report rows built from real leads: one row per lead, with the time it entered each stage
@@ -7739,8 +7753,8 @@ function buildReportData() {
     if (at[l.stage] == null) at[l.stage] = since;
     // A lead that reached a later stage has passed the earlier ones: back-fill missing steps
     const reached = l.stage === "Lost" || l.stage === "Deferred" ? l.prevStage : l.stage;
-    const ri = FUNNEL_STAGES.indexOf(reached);
-    for (let i = ri - 1; i >= 1; i--) if (at[FUNNEL_STAGES[i]] == null) at[FUNNEL_STAGES[i]] = at[FUNNEL_STAGES[i + 1]] ?? since;
+    const ri = PIPELINE.indexOf(reached);
+    for (let i = ri - 1; i >= 1; i--) if (at[PIPELINE[i]] == null) at[PIPELINE[i]] = at[PIPELINE[i + 1]] ?? since;
 
     const babyDays = l.babyDob ? Math.floor((created - l.babyDob.getTime()) / DAY) : null;
     const hour = l.createdAt.getHours();
@@ -8001,7 +8015,7 @@ function ReportsPage({ onOpenLeads, followups }) {
 
   /* ----- funnel ----- */
   // Stage throughput: leads that entered each stage during the period
-  const funnel = FUNNEL_STAGES.map((s) => ({ name: s, value: rows.filter((r) => inRange(r.at[s], range)).length }));
+  const funnel = PIPELINE.map((s) => ({ name: s, value: rows.filter((r) => inRange(r.at[s], range)).length }));
   let biggest = null;
   for (let i = 1; i < funnel.length; i++) {
     const a = funnel[i - 1].value;
@@ -8424,10 +8438,7 @@ function buildSettings() {
       ["Payment link opened", 1, 0, 0],
       ["Daily summary at 8 pm", 0, 0, 1],
     ].map(([name, app, wa, mail]) => ({ id: sid(), name, app: !!app, wa: !!wa, mail: !!mail })),
-    stages: [
-      ["New", "#A8A29E", null], ["Qualified", "#14B8A6", 3], ["Consult booked", "#3B82F6", 1], ["Consult done", "#F59E0B", 2],
-      ["Payment pending", "#10B981", 2], ["Won", "#065F46", null], ["Deferred", "#A8A29E", null], ["Lost", "#EF4444", null],
-    ].map(([name, color, stuck]) => ({ id: sid(), name, color, stuck })),
+    stages: DEFAULT_STAGES.map((s) => ({ id: sid(), ...s })),
     lostReasons: LOST_REASONS.map((name) => ({ id: sid(), name })),
     quickReplies: DEFAULT_QUICK_REPLIES.map((r) => ({ ...r })),
     deferReasons: ["Baby not born yet", "Family visiting for now", "Budget next month", "Travelling", "Still deciding", "Other"].map((name) => ({ id: sid(), name })),
@@ -8561,28 +8572,67 @@ function useReorder(onMove) {
   return { rowProps, grip, rowCls };
 }
 
-const STAGE_COLORS = ["#A8A29E", "#14B8A6", "#3B82F6", "#0EA5E9", "#F59E0B", "#10B981", "#065F46", "#6E60D4", "#EF4444"];
-
 /* ---------- Pages ---------- */
 
-function StageSettings({ s, upd, patch, remove }) {
-  const { rowProps, grip, rowCls } = useReorder((a, b) => upd("stages", (st) => moveItem(st, a, b)));
+function RemoveStageModal({ stage, count, options, onClose, onConfirm }) {
+  const [to, setTo] = useState(options[Math.max(0, options.indexOf(stage.before))]);
+  return (
+    <Modal title={`Remove ${stage.name}?`} onClose={onClose} width={400}>
+      <div className="p-5 space-y-4 text-body text-ink-2">
+        <p>{count === 1 ? "1 lead is" : `${count} leads are`} in this column. No lead is deleted. Choose where {count === 1 ? "it goes" : "they go"}.</p>
+        <Field label="Move to">
+          <select autoFocus value={to} onChange={(e) => setTo(e.target.value)} className={inputCls}>
+            {options.map((o) => <option key={o}>{o}</option>)}
+          </select>
+        </Field>
+      </div>
+      <div className="flex justify-end gap-2 px-5 pb-5">
+        <SecondaryButton onClick={onClose}>Cancel</SecondaryButton>
+        <PrimaryButton onClick={() => onConfirm(to)}>Move and remove</PrimaryButton>
+      </div>
+    </Modal>
+  );
+}
+
+function StageSettings({ s, upd, patch, leads, removeStage }) {
+  const stages = orderStages(s.stages);
+  const { rowProps, grip, rowCls } = useReorder((a, b) => upd("stages", (st) => moveItem(orderStages(st), a, b)));
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [removing, setRemoving] = useState(null); // { id, name, before }
+  const add = (e) => {
+    e.preventDefault();
+    const res = newStageName(name);
+    if (res.error) return setError(res.error);
+    const free = Object.keys(STAGE_COLORS).find((c) => !s.stages.some((x) => x.color === c)) || "#6E60D4";
+    const usual = DEFAULT_STAGES.find((x) => x.name === res.name);
+    // Listed last among the team's own columns, just before Won
+    upd("stages", (st) => orderStages([...st, { id: sid(), color: free, stuck: null, ...usual, name: res.name }]));
+    setName("");
+    setError("");
+  };
+  const askRemove = (st, i) => {
+    const before = stages[i - 1].name;
+    if (leads.some((l) => l.stage === st.name)) setRemoving({ ...st, before });
+    else removeStage(st, before);
+  };
   const [colorFor, setColorFor] = useState(null);
   const close = useCallback(() => setColorFor(null), []);
   return (
     <>
-      <SHeader title="Pipeline stages" desc="The stages are fixed. Set a colour, and how long a lead can sit in a stage before it's flagged as stuck." />
+      <SHeader title="Pipeline stages" desc="These are the columns on your Pipeline board. Add or remove columns, drag to reorder them, and set a colour and a stuck limit for each." />
       <div className="border-t border-line">
-        {s.stages.map((st, i) => {
+        {stages.map((st, i) => {
+          const fixed = isFixedStage(st.name);
           const terminal = ["Won", "Lost", "Deferred"].includes(st.name);
           return (
-            <div key={st.id} {...rowProps(i)} className={`group flex items-center gap-3 h-12 border-b border-line-subtle hover:bg-surface-subtle ${rowCls(i)}`}>
-              {grip(i)}
+            <div key={st.id} {...(fixed ? {} : rowProps(i))} className={`group flex items-center gap-3 h-12 border-b border-line-subtle hover:bg-surface-subtle ${fixed ? "" : rowCls(i)}`}>
+              {fixed ? <span className="w-4 shrink-0" /> : grip(i)}
               <button onClick={(e) => setColorFor({ id: st.id, anchor: e.currentTarget })} className="h-5 w-5 rounded-md flex items-center justify-center hover:bg-surface-active" aria-label="Stage colour">
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: st.color }} />
               </button>
-              <span className="w-56 font-medium text-body">{st.name}</span>
-              <div className="ml-auto flex items-center gap-2 text-body text-ink-3">
+              <span className="min-w-0 leading-4 break-words font-medium text-body">{st.name}</span>
+              <div className="ml-auto shrink-0 flex items-center gap-2 text-body text-ink-3">
                 {terminal ? (
                   <span className="text-ink-4 text-small leading-4">{st.name === "Won" ? "Closed stage" : "Off-pipeline"}</span>
                 ) : st.stuck == null ? (
@@ -8596,16 +8646,34 @@ function StageSettings({ s, upd, patch, remove }) {
                   </>
                 )}
               </div>
-              <div className="w-8" />
+              <div className="w-8 shrink-0">{!fixed && <RowDelete onClick={() => askRemove(st, i)} label={`Remove ${st.name}`} />}</div>
             </div>
           );
         })}
       </div>
-      <div className="mt-4 text-small leading-4 text-ink-4">For Consult booked, the limit counts days after the consult time. Stuck limits update the Pipeline board right away.</div>
+      <form onSubmit={add} className="mt-4 flex items-center gap-2">
+        <input value={name} onChange={(e) => { setName(e.target.value); setError(""); }} maxLength={30} placeholder="New column name" aria-label="New column name" aria-invalid={!!error} aria-describedby={error ? "cw-stage-error" : undefined} className={`${inputCls} max-w-[260px]`} />
+        <NewButton type="submit" disabled={!name.trim()}>Add column</NewButton>
+      </form>
+      {error && <div id="cw-stage-error" role="alert" className="mt-2 text-small leading-4 text-red-700">{error}</div>}
+      <div className="mt-4 space-y-1.5 text-small leading-4 text-ink-4">
+        <p>New, Won, Deferred and Lost always stay, because website leads, payments and follow-ups use them.</p>
+        <p>The CRM moves leads into Qualified, Consult booked, Consult done and Payment pending by itself. If you remove one, that step is skipped. Add it again with the same name to bring it back.</p>
+        <p>For Consult booked, the stuck limit counts days after the consult time.</p>
+      </div>
+      {removing && (
+        <RemoveStageModal
+          stage={removing}
+          count={leads.filter((l) => l.stage === removing.name).length}
+          options={stages.map((x) => x.name).filter((n) => n !== removing.name && PIPE_COLUMNS.includes(n))}
+          onClose={() => setRemoving(null)}
+          onConfirm={(to) => { removeStage(removing, to); setRemoving(null); }}
+        />
+      )}
       {colorFor && (
         <FixedMenu anchor={colorFor.anchor} onClose={close} width={196}>
           <div className="p-2 grid grid-cols-9 gap-1">
-            {STAGE_COLORS.map((c) => (
+            {Object.keys(STAGE_COLORS).map((c) => (
               <button key={c} onClick={() => { patch("stages", colorFor.id, { color: c }); close(); }} className="h-4 w-4 rounded-full ring-offset-2 hover:ring-2 hover:ring-line-strong" style={{ background: c }} aria-label={c} />
             ))}
           </div>
@@ -8761,7 +8829,7 @@ function QuickReplySettings({ s, upd, patch, remove }) {
 
 /* ---------- Shell ---------- */
 
-function SettingsPage({ settings, setSettings, showToast, leads, pageRequest }) {
+function SettingsPage({ settings, setSettings, showToast, leads, removeStage, pageRequest }) {
   const [page, setPage] = useState(pageRequest?.page || "stages");
   useEffect(() => { if (pageRequest?.page) setPage(pageRequest.page); }, [pageRequest]);
   const upd = useCallback((key, fn) => setSettings((s) => ({ ...s, [key]: typeof fn === "function" ? fn(s[key]) : fn })), [setSettings]);
@@ -8774,7 +8842,7 @@ function SettingsPage({ settings, setSettings, showToast, leads, pageRequest }) 
     });
     showToast(msg, () => setSettings((s) => ({ ...s, [key]: snapshot })));
   };
-  const props = { s: settings, upd, patch, remove, showToast, leads };
+  const props = { s: settings, upd, patch, remove, showToast, leads, removeStage };
   return (
     <div className="h-[calc(100dvh-48px)] md:h-[100dvh] flex">
       <nav aria-label="Settings" className="hidden md:block w-[200px] shrink-0 bg-surface-sidebar border-r border-line overflow-y-auto px-1.5 py-6">
@@ -9457,10 +9525,13 @@ function CRMApp({ initial }) {
   const [timelines, setTimelines] = useState(() => initial.timelines || {});
   LIVE.timelines = timelines;
   const prevStages = useRef(null);
+  const keepStageSince = useRef(false); // a removed column moved these leads, not someone working on them
   useEffect(() => {
     const prev = prevStages.current;
     prevStages.current = Object.fromEntries(leads.map((l) => [l.id, l.stage]));
-    if (!prev) return;
+    const keep = keepStageSince.current;
+    keepStageSince.current = false;
+    if (!prev || keep) return;
     const changed = leads.filter((l) => prev[l.id] && prev[l.id] !== l.stage && !isRemote(l) && (!l.stageSince || Date.now() - l.stageSince > 2000));
     if (changed.length) {
       const ids = new Set(changed.map((l) => l.id));
@@ -9539,6 +9610,7 @@ function CRMApp({ initial }) {
     const iconOf = Object.fromEntries(def.fields.map((f) => [f.id, f.icon]));
     return { ...def, ...saved, fields: (saved.fields || def.fields).map((f) => ({ ...f, icon: iconOf[f.id] || Hash })) };
   });
+  applyStages(settings.stages); // before any page below reads the columns
   // Settings that other pages read live: stuck limits (Pipeline) and lost reasons (lost picker)
   useEffect(() => {
     Object.keys(STUCK_LIMITS).forEach((k) => delete STUCK_LIMITS[k]);
@@ -9632,7 +9704,7 @@ function CRMApp({ initial }) {
     if (prev.consults !== consults)
       ops.push(...diffById(prev.consults, consults, "consults", (c) => (c.leadId ? { lead_id: c.leadId, data: pack(c) } : null)));
     if (prev.timelines !== timelines) ops.push(...diffTimelines(prev.timelines, timelines, new Set(leads.map((l) => l.id))));
-    if (prev.settings !== settings) ops.push({ coll: "settings", op: "upsert", id: "settings", row: { data: pack(settings) } });
+    if (prev.settings !== settings && !isRemote(settings)) ops.push({ coll: "settings", op: "upsert", id: "settings", row: { data: pack(settings) } });
     if (prev.customViews !== customViews) ops.push({ coll: "settings", op: "upsert", id: "views", row: { data: pack(customViews) } });
     if (prev.inboxReads !== inboxReads) ops.push({ coll: "settings", op: "upsert", id: "inbox-reads", row: { data: inboxReads } });
     saved.current = { leads, followups, consults, timelines, settings, customViews, inboxReads };
@@ -9684,6 +9756,11 @@ function CRMApp({ initial }) {
         setFollowups((cur) => mergeRemote(cur, d.followups, take("followups"), gone("followups")));
         setConsults((cur) => mergeRemote(cur, d.consults, take("consults"), gone("consults")));
         setTimelines((cur) => mergeRemoteMap(cur, d.timelines, take("timelines")));
+        // Columns and other settings changed on another computer (icons aren't stored, so fields stay local)
+        if (d.settings && !isBusy("settings", "settings", since)) {
+          const { fields: _icons, ...theirs } = d.settings;
+          setSettings((cur) => (Object.keys(theirs).every((k) => JSON.stringify(theirs[k]) === JSON.stringify(cur[k])) ? cur : markRemote({ ...cur, ...theirs })));
+        }
         setRefreshState({ updatedAt: new Date(), error: false });
       } catch {
         // offline or signed out: the next attempt picks it up. My day says it's showing older data.
@@ -9722,8 +9799,8 @@ function CRMApp({ initial }) {
     });
     return { amount, target: Number(settings.revenueTarget) || 500000, month: new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", month: "long" }).format(now) };
   }, [leads, settings.revenueTarget, minuteKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (REPORT_INPUT.leads !== leads || REPORT_INPUT.consults !== consults || REPORT_INPUT.timelines !== timelines)
-    Object.assign(REPORT_INPUT, { leads, consults, timelines, version: REPORT_INPUT.version + 1 });
+  if (REPORT_INPUT.leads !== leads || REPORT_INPUT.consults !== consults || REPORT_INPUT.timelines !== timelines || REPORT_INPUT.stages !== settings.stages)
+    Object.assign(REPORT_INPUT, { leads, consults, timelines, stages: settings.stages, version: REPORT_INPUT.version + 1 });
   const consultsToday = consults.filter((c) => dayDiff(c.start, now) === 0).length;
   const leadIndex = useMemo(() => new Map(leads.map((l) => [l.id, l])), [leads]);
   const fuOverdue = followups.filter((f) => taskVisible(f, leadIndex.get(f.leadId)) && f.due < now).length;
@@ -9739,6 +9816,30 @@ function CRMApp({ initial }) {
     setToast(null);
   };
   useEffect(() => { setSaveErrorHandler((msg) => showToast(msg)); }, [showToast]);
+  // Settings → Pipeline stages: removes a column and moves its leads to another one
+  const removeStage = (st, to) => {
+    const stagesBefore = settings.stages;
+    const was = new Map(leads.filter((l) => l.stage === st.name || l.prevStage === st.name).map((l) => [l.id, l]));
+    const moved = leads.filter((l) => l.stage === st.name).length;
+    if (was.size) {
+      keepStageSince.current = true;
+      setLeads((ls) => moveOutOfStage(ls, st.name, to));
+    }
+    setSettings((s) => ({ ...s, stages: s.stages.filter((x) => x.id !== st.id) }));
+    showToast(`Removed ${st.name}${moved ? ` · ${moved} lead${moved === 1 ? "" : "s"} moved to ${to}` : ""}`, () => {
+      setSettings((s) => ({ ...s, stages: stagesBefore }));
+      if (was.size) {
+        keepStageSince.current = true;
+        setLeads((ls) => ls.map((l) => {
+          const o = was.get(l.id);
+          if (!o) return l;
+          if (o.stage === st.name) return l.stage === to ? { ...l, stage: st.name } : l; // moved on since: leave it
+          return l.stage === o.stage && l.prevStage === to ? { ...l, prevStage: st.name } : l;
+        }));
+      }
+      dismissToast();
+    });
+  };
   // Adopt the customer number the database gave a new lead (it can differ if a website lead arrived meanwhile)
   useEffect(() => {
     setAssignedHandler((assigned) =>
@@ -9787,11 +9888,12 @@ function CRMApp({ initial }) {
     setLeads((ls) => ls.map((l) => (l.id === id ? { ...l, ...res.leadPatch } : l)));
     setTimelines((t) => ({ ...t, [id]: [...res.events, ...(t[id] || buildTimeline(lead))] }));
   };
-  const applyStage = (id, stage, extra = {}) => {
+  const applyStage = (id, asked, extra = {}) => {
     const l = leads.find((x) => x.id === id);
     if (!l) return;
+    const stage = hasStage(asked) ? asked : PIPE_COLUMNS.includes(l.stage) ? l.stage : stageBeforeBooking(); // a removed column: the lead stays where it is
     if (stage === "Won" && extra.dealValue) recordWin(id, extra);
-    if (stage === "Consult booked" && extra.consult) bookConsult(extra.consult);
+    if (extra.consult) bookConsult(extra.consult);
     if (l.stage !== stage)
       setTimelines((t) => ({ ...t, [id]: [{ id: uid(), type: "stage", from: l.stage, to: stage, by: ME, at: new Date(), extra: stageEventExtra(stage, extra) }, ...(t[id] || buildTimeline(l))] }));
     setLeads((ls) => ls.map((x) => (x.id === id ? { ...x, ...stagePatch(x, stage, extra) } : x)));
@@ -9826,7 +9928,7 @@ function CRMApp({ initial }) {
   // Saved views: live counts (recomputed each minute or when leads/chats change)
   const minuteTick = Math.floor(now / 60000);
   const viewCtx = useMemo(() => ({ ...savedViewCtx(leads, chats, Date.now()), unscheduled: new Set(day.unscheduled.map((u) => u.leadId)) }), [leads, chats, day.unscheduled, minuteTick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const allViews = [...BUILTIN_VIEWS, ...customViews];
+  const allViews = [...BUILTIN_VIEWS.filter((v) => v.id !== "payment" || hasStage("Payment pending")), ...customViews];
   const viewRowMatch = useCallback(
     // Custom views put their filters into the Leads filter chips, so the row check only adds the built-in base
     (v, l) => (v.custom ? !v.base || BUILTIN_VIEW[v.base].match(l, viewCtx) : v.match(l, viewCtx)),
@@ -10025,7 +10127,7 @@ function CRMApp({ initial }) {
               setFollowups={setFollowups}
             />
           ) : activeNav === "settings" ? (
-            <SettingsPage settings={settings} setSettings={setSettings} showToast={showToast} leads={leads} pageRequest={settingsPageRequest} />
+            <SettingsPage settings={settings} setSettings={setSettings} showToast={showToast} leads={leads} removeStage={removeStage} pageRequest={settingsPageRequest} />
           ) : activeNav === "reports" ? (
             <ReportsPage
               followups={followups}
