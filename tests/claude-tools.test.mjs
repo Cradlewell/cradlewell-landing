@@ -13,20 +13,20 @@ const ago = (h) => new Date(NOW.getTime() - h * 3600000).toISOString();
 const lead = (n, over = {}) => ({ id: `L${n}`, customer_no: n, name: `Parent ${n}`, phone: `980000000${n}`, address: "12 Secret Street", stage: "New", source: "WhatsApp", owner: "Unassigned", created_at: ago(50 - n), lead_date: ago(50 - n), meta: {}, ...over });
 const msg = (id, n, direction, h, message = "hello") => ({ id, wa_phone: `91980000000${n}`, direction, message, created_at: ago(h) });
 
-function crm({ leads = [lead(1), lead(2), lead(3, { stage: "Lost" }), lead(4), lead(5)], followups = [], messages, optedOut = [] } = {}) {
-  const c = shapeCRM({ leads, followups });
+function crm({ leads = [lead(1), lead(2), lead(3, { stage: "Lost" }), lead(4), lead(5)], followups = [], messages, optedOut = [], consults = [], times = [] } = {}) {
+  const c = shapeCRM({ leads, followups, consults: consults.map((x) => ({ id: x.id, lead_id: x.leadId, data: pack(x) })) });
   const rows = messages ?? [msg("m1", 1, "inbound", 5), msg("m2", 1, "outbound", 4), msg("m3", 1, "inbound", 3, "Price?"), msg("m4", 2, "inbound", 30), msg("m5", 4, "inbound", 2), msg("m6", 5, "inbound", 3), msg("m7", 5, "outbound", 1)];
-  return { ...c, chats: buildChats({ wa: mergeWa(EMPTY_WA, { messages: rows, optedOut }, NOW), leads: c.leads, now: NOW }) };
+  return { ...c, times, chats: buildChats({ wa: mergeWa(EMPTY_WA, { messages: rows, optedOut }, NOW), leads: c.leads, now: NOW }) };
 }
 const run = (name, args = {}, c = crm()) => toolNamed(name).run(c, args, NOW);
 const refuses = (name, args, pattern, c) => assert.throws(() => run(name, args, c), (e) => e instanceof ToolError && pattern.test(e.message));
 
 test("Claude can only read, and do the changes listed here", () => {
-  assert.deepEqual(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ["add_note", "add_follow_up", "reschedule_follow_up", "fill_lead_details", "correct_lead_details", "create_lead", "change_stage", "close_lead", "reopen_lead", "change_owner", "complete_follow_up", "mark_chat_resolved", "save_draft_reply", "send_reply", "send_template"]);
-  // Marked destructive so Claude asks first; only a sent message leaves the CRM
-  assert.deepEqual(TOOLS.filter((t) => t.annotations.destructiveHint).map((t) => t.name), ["correct_lead_details", "close_lead", "send_reply", "send_template"]);
-  assert.deepEqual(TOOLS.filter((t) => t.annotations.openWorldHint).map((t) => t.name), ["send_reply", "send_template"]);
-  for (const t of TOOLS.filter((x) => x.annotations.readOnlyHint)) assert.equal(run(t.name, { customer_id: "CW-C-0001" }).write, undefined);
+  assert.deepEqual(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ["add_note", "add_follow_up", "reschedule_follow_up", "fill_lead_details", "correct_lead_details", "create_lead", "change_stage", "close_lead", "reopen_lead", "change_owner", "complete_follow_up", "mark_chat_resolved", "save_draft_reply", "send_reply", "send_template", "book_consultation", "reschedule_consultation", "cancel_consultation"]);
+  // Marked destructive so Claude asks first; only a sent message and a consultation leave the CRM
+  assert.deepEqual(TOOLS.filter((t) => t.annotations.destructiveHint).map((t) => t.name), ["correct_lead_details", "close_lead", "send_reply", "send_template", "book_consultation", "reschedule_consultation", "cancel_consultation"]);
+  assert.deepEqual(TOOLS.filter((t) => t.annotations.openWorldHint).map((t) => t.name), ["send_reply", "send_template", "book_consultation", "reschedule_consultation", "cancel_consultation"]);
+  for (const t of TOOLS.filter((x) => x.annotations.readOnlyHint)) assert.equal(run(t.name, { customer_id: "CW-C-0001", date: "2026-12-12" }).write, undefined);
 });
 
 test("leads are found by name, number or stage, without phone numbers or addresses", () => {
@@ -338,6 +338,48 @@ test("a chat marked resolved leaves the unanswered list until the customer write
   assert.equal(after([msg("m3", 1, "inbound", 3), msg("m9", 1, "inbound", 2.99)]), 1);
   refuses("mark_chat_resolved", { customer_id: "CW-C-0001", last_message_id: "m1" }, /newer message/);
   refuses("mark_chat_resolved", { customer_id: "CW-C-0005", last_message_id: "m7" }, /team wrote last/);
+});
+
+const consult = (over = {}) => ({ id: "cal-u1", leadId: "L1", calUid: "u1", status: "scheduled", start: new Date("2026-12-12T09:00:00+05:30"), duration: 30, mode: "Video", meetUrl: "https://meet.google.com/abc", bookedAt: new Date(ago(5)), ...over });
+const TIMES = ["2026-12-14T09:00:00.000+05:30", "2026-12-14T11:30:00.000+05:30"];
+const asked = { customer_name: "parent 1", customer_id: "CW-C-0001" };
+
+test("free times are asked for one India day, from today, and shown in India time", () => {
+  const { times } = toolNamed("list_free_times");
+  assert.equal(times({ date: "2026-12-14" }, NOW), +new Date("2026-12-14T00:00:00+05:30"));
+  assert.equal(times({ date: "2026-12-11" }, NOW), +new Date("2026-12-11T00:00:00+05:30"));
+  assert.throws(() => times({ date: "2026-12-10" }, NOW), /from today/);
+  assert.equal(toolNamed("book_consultation").times({ start: "2026-12-14T02:00" }, NOW), +new Date("2026-12-14T00:00:00+05:30"));
+  assert.deepEqual(run("list_free_times", { date: "2026-12-14" }, crm({ times: TIMES })).free_times, ["2026-12-14T09:00", "2026-12-14T11:30"]);
+});
+
+test("a consultation is booked only for the named customer, at a free time, and never twice", () => {
+  const ok = { ...asked, start: "2026-12-14T11:30" };
+  const { cal, write, ...shown } = run("book_consultation", ok, crm({ times: TIMES }));
+  assert.deepEqual([cal.kind, cal.lead.id, +cal.start, write], ["created", "L1", +new Date(TIMES[1]), undefined]);
+  assert.doesNotMatch(JSON.stringify(shown), /9800000001/);
+  refuses("book_consultation", { ...ok, customer_name: "Parent 2" }, /Nothing was booked/, crm({ times: TIMES }));
+  refuses("book_consultation", { ...ok, start: "2026-12-14T12:00" }, /isn't free.*09:00, 11:30/, crm({ times: TIMES }));
+  refuses("book_consultation", { ...ok, start: "2026-12-11T09:00" }, /in the future/, crm({ times: TIMES }));
+  refuses("book_consultation", ok, /already has a consultation/, crm({ times: TIMES, consults: [consult()] }));
+  refuses("book_consultation", { ...ok, customer_name: "Parent 3", customer_id: "CW-C-0003" }, /reopen_lead/, crm({ times: TIMES }));
+  // A cancelled or past one doesn't stand in the way
+  assert.ok(run("book_consultation", ok, crm({ times: TIMES, consults: [consult({ status: "cancelled" }), consult({ id: "b", start: new Date(ago(9)) })] })).booked);
+});
+
+test("a consultation is moved or cancelled by its time, and only if it is in Cal.com", () => {
+  const c = crm({ times: TIMES, consults: [consult()] });
+  assert.deepEqual(run("get_lead", { customer_id: "CW-C-0001" }, c).upcoming_consultations, [{ start: "2026-12-12T09:00", minutes: 30, mode: "Video", video_link: "https://meet.google.com/abc", in_cal_com: true }]);
+  const move = { ...asked, current_start: "2026-12-12T09:00", new_start: "2026-12-14T09:00" };
+  const { cal } = run("reschedule_consultation", move, c);
+  assert.deepEqual([cal.kind, cal.consult.id, +cal.start], ["moved", "cal-u1", +new Date(TIMES[0])]);
+  refuses("reschedule_consultation", { ...move, new_start: "2026-12-14T10:00" }, /isn't free/, c);
+  refuses("reschedule_consultation", { ...move, current_start: "2026-12-12T10:00" }, /no consultation at that time. Upcoming: 2026-12-12T09:00/, c);
+  const cancel = { ...asked, start: "2026-12-12T09:00", reason: "Baby unwell" };
+  assert.deepEqual([run("cancel_consultation", cancel, c).cal.kind, run("cancel_consultation", cancel, c).cal.reason], ["cancelled", "Baby unwell"]);
+  refuses("cancel_consultation", { ...cancel, customer_name: "Parent 2" }, /Nothing was cancelled/, c);
+  refuses("cancel_consultation", cancel, /no upcoming consultation/);
+  refuses("cancel_consultation", cancel, /only in the CRM/, crm({ consults: [consult({ calUid: undefined })] }));
 });
 
 test("only the exact key gets in, and a missing or short key lets nobody in", () => {

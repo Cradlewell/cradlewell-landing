@@ -135,3 +135,19 @@ test("a cancellation leaves alone a lead with another consult, a Won lead and an
   assert.equal(write("BOOKING_CANCELLED"), null);
   assert.equal(write("BOOKING_CANCELLED", {}, crm([lead()], [booked({ status: "done" })])), null);
 });
+
+test("what Claude does is saved on the lead it was asked about, and marked as Claude's", () => {
+  // Two leads can share a number
+  const two = [lead({ id: "L0", customer_no: 2 }), lead()];
+  const b = { kind: "created", uid: "u1", start: new Date(START), duration: 30, mode: "Video", meetUrl: "https://meet.google.com/abc", note: "", name: "", phone: "9800000001", leadId: "L1", by: "Claude" };
+  const w = bookingWrite(crm(two), b, NOW);
+  assert.equal(w.lead.id, "L1");
+  assert.equal(w.consult.leadId, "L1");
+  assert.equal(w.row.stage, "Consult booked");
+  assert.ok(w.event.every((e) => e.by === "Claude"));
+  assert.match(w.event[0].text, /in Cal\.com$/);
+  // The webhook for the same booking then adds nothing
+  assert.equal(write("BOOKING_CREATED", {}, crm(two, [w.consult])), null);
+  const moved = bookingWrite(crm(two, [w.consult]), { ...b, kind: "moved", uid: "u2", oldUid: "u1", start: new Date("2026-12-14T05:00:00Z") }, NOW);
+  assert.deepEqual([moved.lead.id, moved.consult.id, moved.consult.calUid], ["L1", "cal-u1", "u2"]);
+});

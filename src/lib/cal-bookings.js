@@ -51,11 +51,12 @@ export function goneBooking(uid, { status, data }) {
   return data?.status === "cancelled" && !data.rescheduledToUid ? { kind: "cancelled", uid, reason: str(data.cancellationReason, 200) } : null;
 }
 
-// What to save (see crm-save.ts), or null when the CRM already has it
+// What to save (see crm-save.ts), or null when the CRM already has it.
+// Claude's own bookings come here too, with by: "Claude" and the leadId it was asked about.
 export function bookingWrite(crm, b, now) {
   const at = (uid) => uid && crm.consults.find((c) => c.calUid === uid);
   const live = (c) => (c?.status === "scheduled" ? c : null);
-  const event = (e) => ({ id: `cal-${crypto.randomUUID()}`, by: "Cal.com", at: now, ...e });
+  const event = (e) => ({ id: `cal-${crypto.randomUUID()}`, by: b.by || "Cal.com", at: now, ...e });
   const isOpen = (l) => !["Won", "Lost", "Deferred"].includes(l.stage);
 
   if (b.kind === "cancelled") {
@@ -83,7 +84,7 @@ export function bookingWrite(crm, b, now) {
   const saved = at(b.uid); // delivered twice, or booked in the CRM: at most the video link is still missing
   if (saved) return b.meetUrl && !saved.meetUrl && live(saved) ? { lead: { id: saved.leadId }, consult: { ...saved, meetUrl: b.meetUrl } } : null;
   const old = b.kind === "moved" ? live(at(b.oldUid)) : null;
-  const known = (old && crm.leads.find((x) => x.id === old.leadId)) || crm.leads.find((x) => waKey(x.phone) === b.phone);
+  const known = (old && crm.leads.find((x) => x.id === old.leadId)) || crm.leads.find((x) => (b.leadId ? x.id === b.leadId : waKey(x.phone) === b.phone));
   if (!known && b.phone.length < 10) throw new Error(`booking ${b.uid} has no usable phone number`);
 
   const l = known || { id: crypto.randomUUID(), stage: "New" };

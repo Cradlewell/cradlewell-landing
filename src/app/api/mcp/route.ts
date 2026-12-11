@@ -5,6 +5,8 @@ import { markChanged } from "@/lib/crm-changes";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { answer, keyMatches, MIN_KEY_LENGTH } from "@/lib/mcp-core";
 import { INSTRUCTIONS, TOOLS, ToolError, toolNamed } from "@/lib/claude-tools";
+import { UNSURE, CalError, bookCal, changeCal, freeTimes } from "@/lib/cal-api";
+import { bookingWrite } from "@/lib/cal-bookings";
 import { save, type Row, type Write as SavedWrite } from "@/lib/crm-save";
 import { shapeCRM } from "@/components/crm-v2/data";
 import { buildChats, EMPTY_WA, mergeWa, RECENT_MS } from "@/components/crm-v2/whatsapp-inbox";
@@ -21,7 +23,11 @@ import { approvedTemplates, sendBlocked, sendImage, sendTemplate, sendText } fro
 
 type Write = SavedWrite & { send?: Send };
 type Send = { phone: string; text?: string; answers?: string; image?: string; template?: { name: string; language: string; values: unknown[]; links: unknown[] } };
-type Result = Row & { write?: Write };
+type Lead = { id: string; name: string; phone: string };
+type Cal = { kind: "created" | "moved" | "cancelled"; lead: Lead; consult?: { id: string; calUid: string; start: Date }; start?: Date; reason?: string };
+type Result = Row & { write?: Write; cal?: Cal };
+
+export const maxDuration = 60;
 
 // Claude's servers send no Origin; only a browser page does
 const ORIGINS = ["https://claude.ai", "https://claude.com"];
@@ -51,7 +57,7 @@ async function call(name: string, args: Row) {
   const tool = toolNamed(name)!;
   try {
     const now = new Date();
-    const crm = { ...(await loadCrm(!!tool.chats, now)), templates: tool.templates ? await loadTemplates() : [] };
+    const crm = { ...(await loadCrm(!!tool.chats, now)), templates: tool.templates ? await loadTemplates() : [], times: tool.times ? await freeTimes(tool.times(args, now)) : [] };
     let done = tool.run(crm, args, now) as Result;
     // Changing the lead itself: check against it as it is right now, so what a teammate just did is kept
     if (done.write?.row) {
@@ -59,7 +65,8 @@ async function call(name: string, args: Row) {
       const fresh = await loadLead(id);
       done = tool.run({ ...crm, leads: crm.leads.flatMap((l: { id: string }) => (l.id === id ? fresh : [l])) }, args, now) as Result;
     }
-    const { write, ...result } = done;
+    const { write, cal, ...result } = done;
+    if (cal) Object.assign(result, await consultation(cal, now));
     if (write) {
       if (write.send) {
         const warning = await sendMessage(write.send);
@@ -80,7 +87,7 @@ async function call(name: string, args: Row) {
     console.log(`[mcp] ${name}${write ? ` saved on ${write.lead.id}` : ""}`);
     return say(JSON.stringify(result));
   } catch (err) {
-    if (err instanceof ToolError) return say(err.message, true);
+    if (err instanceof ToolError || err instanceof CalError) return say(err.message, true);
     console.error(`[mcp] ${name}`, err);
     return say("The CRM had a problem. If you were saving something, part of it may be saved: check the lead before trying again.", true);
   }
@@ -92,6 +99,36 @@ async function loadCrm(withChats: boolean, now: Date) {
   const [rows, wa] = await Promise.all([loadCrmRows(), withChats ? loadWa(now) : null]);
   const crm = shapeCRM(rows);
   return { ...crm, chats: wa ? buildChats({ wa: mergeWa(EMPTY_WA, wa, now), leads: crm.leads, now }) : [] };
+}
+
+// Cal.com first, then the CRM by the same rules as a booking that arrives from Cal.com
+async function consultation({ kind, lead, consult, start, reason = "" }: Cal, now: Date) {
+  // In case someone turns Claude's "ask first" off
+  if (await rateLimit("mcp-consult", 20, 3_600_000)) throw new ToolError("Nothing was changed. Claude can change at most 20 consultations an hour.");
+  if (kind === "created" && (await isAbroad(waKey(lead.phone)))) throw new ToolError("Nothing was booked. This customer's number is from another country: book it on the Cal.com page with their full number.");
+  let b;
+  try {
+    b = kind === "created" ? await bookCal(lead.name, lead.phone, +start!) : await changeCal(consult!.id, kind === "moved" ? +start! : undefined);
+  } catch (err) {
+    if (err instanceof CalError && err.message !== UNSURE) throw err;
+    console.error(`[mcp] consultation ${kind}`, err);
+    throw new ToolError("It isn't clear whether Cal.com did this. Wait a minute, then look at the lead with get_lead before trying again.");
+  }
+  const booking = b
+    ? { kind, uid: b.uid, oldUid: consult?.calUid, start: new Date(b.start), duration: b.duration, meetUrl: b.meetUrl, mode: "Video", note: "", name: "", phone: waKey(lead.phone) }
+    : { kind, uid: consult!.calUid, reason };
+  try {
+    const write = bookingWrite(shapeCRM(await loadCrmRows()), { ...booking, leadId: lead.id, by: "Claude" }, now) as SavedWrite | null;
+    if (write) await save(write);
+  } catch (err) {
+    // Done in Cal.com, so Claude must not hear "try again". Its webhook saves it here in a few seconds.
+    console.error(`[mcp] consultation ${kind} in Cal.com, not saved`, err);
+    return { video_link: b?.meetUrl ?? undefined, note: "This was done in Cal.com. The CRM should show it within a minute. Do not do it again." };
+  } finally {
+    await markChanged(supabase);
+  }
+  console.log(`[mcp] consultation ${kind} on ${lead.id}`);
+  return b ? { video_link: b.meetUrl } : {};
 }
 
 async function loadLead(id: string) {
@@ -121,18 +158,21 @@ async function loadTemplates() {
   }
 }
 
+// Old leads from other countries were saved with only 10 digits, which would reach a stranger in India
+async function isAbroad(phone: string) {
+  if (!phone || isWaUser(phone)) return false;
+  const { data, error } = await supabase.from("whatsapp_messages").select("wa_phone").like("wa_phone", `%${phone}`).limit(50);
+  if (error) throw new ToolError("Nothing was done. Couldn't check this customer's number. Try again.");
+  return data.length > 0 && !data.some((m) => waKey(m.wa_phone) === phone);
+}
+
 // The same checks and the same sending as the CRM inbox, plus limits of its own.
 async function sendMessage({ phone, text = "", answers, image, template }: Send) {
   const refuse = async (res: Response) => { throw new ToolError(`Nothing was sent. ${(await res.json()).error}`); };
   const blocked = await sendBlocked(phone);
   if (blocked) await refuse(blocked);
   if (template) {
-    // Old leads from other countries were saved with only 10 digits, which would reach a stranger in India
-    if (!isWaUser(phone)) {
-      const { data, error } = await supabase.from("whatsapp_messages").select("wa_phone").like("wa_phone", `%${phone}`).limit(50);
-      if (error) throw new ToolError("Nothing was sent. Couldn't check this customer's number. Try again.");
-      if (data.length && !data.some((m) => waKey(m.wa_phone) === phone)) throw new ToolError("Nothing was sent. This customer's number is from another country: send it from the CRM inbox.");
-    }
+    if (await isAbroad(phone)) throw new ToolError("Nothing was sent. This customer's number is from another country: send it from the CRM inbox.");
     // Templates can cost money and reach people who didn't just write, so fewer of them
     if (await rateLimit(`mcp-template:${phone}`, 1, 600_000)) throw new ToolError("A template was just sent or tried for this customer. Use read_chat to see if it went out.");
     if (await rateLimit("mcp-template", 20, 3_600_000)) throw new ToolError("Nothing was sent. Claude can send at most 20 templates an hour.");
