@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase, fetchAllPages } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
 import { lastChange } from "@/lib/crm-changes";
-import { GRAPH, fillTemplate, isWaUser, linkValue, summarizeTemplate, templateComponents, toWaNumber, waKey, type TemplateInfo } from "@/lib/whatsapp-core";
-import { deliver, PHONE_ID, sendBlocked, sendBlockedReason, sendingEnabled, sendText, TOKEN, windowClosed } from "@/lib/whatsapp-send";
+import { GRAPH, isWaUser, toWaNumber, waKey } from "@/lib/whatsapp-core";
+import { approvedTemplates, sendBlocked, sendBlockedReason, sendImage, sendingEnabled, sendTemplate, sendText, TOKEN, WABA_ID } from "@/lib/whatsapp-send";
 
 /* ==========================================================================
    CRM WhatsApp inbox (signed-in team only).
@@ -21,11 +21,6 @@ import { deliver, PHONE_ID, sendBlocked, sendBlockedReason, sendingEnabled, send
    DELETE ?phone=10 digits → deletes that number's chat from the CRM (not from the customer's
         phone). The lead and any STOP opt-out stay.
    ========================================================================== */
-
-const WABA_ID = process.env.WHATSAPP_WABA_ID ?? process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
-
-// Stays under Vercel's 4.5 MB request limit once base64-encoded
-const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 
 // created_at: when the customer sent it (can be hours before it reaches us). received_at: when it was stored.
 type MsgRow = { id: string; wa_phone: string; direction: string; message: string; created_at: string; received_at: string; wa_message_id: string | null; media_id: string | null };
@@ -93,49 +88,11 @@ export async function POST(req: NextRequest) {
   if (!isWaUser(phone) && (phone.length < 10 || phone.length > 15)) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
   const blocked = await sendBlocked(phone);
   if (blocked) return blocked;
-  const to = toWaNumber(phone);
 
   if (body.action === "send") return sendText(phone, String(body.text ?? ""));
-
-  if (body.action === "image") {
-    const caption = String(body.text ?? "").trim();
-    if (caption.length > 1024) return NextResponse.json({ error: "A photo's caption can be at most 1024 characters." }, { status: 400 });
-    const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(body.image ?? ""));
-    if (!m) return NextResponse.json({ error: "Attach a JPEG or PNG photo." }, { status: 400 });
-    const bytes = Buffer.from(m[2], "base64");
-    if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return NextResponse.json({ error: "The photo must be under 3 MB." }, { status: 400 });
-    const closed = await windowClosed(phone);
-    if (closed) return closed;
-    // WhatsApp needs the file uploaded first; the message then points at its media id
-    const form = new FormData();
-    form.append("messaging_product", "whatsapp");
-    form.append("type", m[1]);
-    form.append("file", new Blob([bytes], { type: m[1] }), m[1] === "image/png" ? "photo.png" : "photo.jpg");
-    const up = await fetch(`${GRAPH}/${PHONE_ID}/media`, { method: "POST", headers: { Authorization: `Bearer ${TOKEN}` }, body: form });
-    const upJson = await up.json().catch(() => ({}));
-    if (!up.ok || !upJson?.id) {
-      console.error("[crm/whatsapp media] Meta error", up.status, JSON.stringify(upJson?.error ?? upJson));
-      return NextResponse.json({ error: `WhatsApp didn't accept the photo${upJson?.error?.message ? `: ${upJson.error.message}` : "."}` }, { status: 502 });
-    }
-    return deliver(to, { type: "image", image: { id: upJson.id, ...(caption ? { caption } : {}) } }, caption ? `📷 Photo\n${caption}` : "📷 Photo", String(upJson.id));
-  }
-
+  if (body.action === "image") return sendImage(phone, String(body.image ?? ""), String(body.text ?? ""));
   if (body.action === "template") {
-    const name = String(body.name ?? "");
-    const language = String(body.language ?? "en");
-    const vars = Array.isArray(body.vars) ? body.vars.map((v) => String(v ?? "").trim()) : [];
-    const tpl = (await approvedTemplates()).find((t) => t.name === name && t.language === language);
-    if (!tpl) return NextResponse.json({ error: "That template isn't approved in WhatsApp Manager." }, { status: 400 });
-    if (!tpl.supported) return NextResponse.json({ error: `This template can't be sent from the CRM: ${tpl.reason}.` }, { status: 400 });
-    if (vars.length !== tpl.params || vars.some((v) => !v)) return NextResponse.json({ error: `Fill in all ${tpl.params} template value${tpl.params === 1 ? "" : "s"}.` }, { status: 400 });
-    // Link buttons (e.g. "Join Google Meet"): the end of each link, in button order
-    const linkInputs = Array.isArray(body.links) ? body.links.map((v) => String(v ?? "")) : [];
-    const links = tpl.links.map((l, i) => ({ index: l.index, text: l.text, value: linkValue(l, linkInputs[i] ?? "") }));
-    const missing = links.find((l) => !l.value);
-    if (missing) return NextResponse.json({ error: `Add the link for the "${missing.text}" button.` }, { status: 400 });
-    const components = templateComponents(vars, links);
-    const shown = (fillTemplate(tpl.body, vars) || `[Template] ${name}`) + links.map((l) => `\n[${l.text}] ${tpl.links.find((x) => x.index === l.index)?.prefix ?? ""}${l.value}`).join("");
-    return deliver(to, { type: "template", template: { name, language: { code: language }, ...(components.length ? { components } : {}) } }, shown);
+    return sendTemplate(phone, String(body.name ?? ""), String(body.language ?? "en"), Array.isArray(body.vars) ? body.vars : [], Array.isArray(body.links) ? body.links : []);
   }
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
 }
@@ -183,20 +140,6 @@ async function mediaFile(id: string, range: string | null) {
     console.error("[crm/whatsapp media GET]", err);
     return NextResponse.json({ error: "This file isn't available right now" }, { status: 502 });
   }
-}
-
-let templateCache: { at: number; list: TemplateInfo[] } | null = null;
-async function approvedTemplates(): Promise<TemplateInfo[]> {
-  if (templateCache && Date.now() - templateCache.at < 5 * 60 * 1000) return templateCache.list;
-  if (!TOKEN || !WABA_ID) return [];
-  const res = await fetch(`${GRAPH}/${WABA_ID}/message_templates?fields=name,language,status,category,components&limit=200`, {
-    headers: { Authorization: `Bearer ${TOKEN}` },
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
-  const list = ((json?.data ?? []) as Record<string, unknown>[]).filter((t) => t.status === "APPROVED").map(summarizeTemplate);
-  templateCache = { at: Date.now(), list };
-  return list;
 }
 
 async function listTemplates() {

@@ -16,8 +16,9 @@ import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, c
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
-import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, HOSPITALS, ZONES, SERVICES, SOURCES, NEXT_ACTION_BY_STAGE, LOST_REASONS, stagePatch, wonFields } from "./data";
+import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, HOSPITALS, ZONES, SERVICES, SOURCES, NEXT_ACTION_BY_STAGE, LOST_REASONS, packageValue, stagePatch, wonFields } from "./data";
 import { MYDAY_RULES, TASK_KINDS, applyOutcome, buildMyDay, dueText, followUpDatesToTasks, istAt, istDayDiff, istParts, reconcileTasks, taskVisible } from "./myday";
+import { buildReportRows, inRange, kpis, lostReasons, prevRange, salesBySource, stagesReached } from "./reports";
 import MyDay from "./MyDayPage";
 
 /* ==========================================================================
@@ -625,13 +626,6 @@ const customerId = (n) => `CW-C-${String(n).padStart(4, "0")}`;
 
 // Auto-calculated fields
 const serviceDays = (l) => (l.careStart && l.careEnd ? dayDiff(l.careEnd, l.careStart) + 1 : null);
-const packageValue = (l) => {
-  // Real money only: the closed deal amount or budget (dealValue), else what was quoted.
-  // (The prototype estimated from placeholder day rates; those numbers weren't Cradlewell prices.)
-  if (l.dealValue > 0) return l.dealValue;
-  if (l.quoted > 0) return l.quoted;
-  return 0;
-};
 const babyAge = (l, now) => {
   if (!l.babyDob) return null;
   const d = Math.max(0, Math.floor((now - l.babyDob) / DAY));
@@ -7701,76 +7695,13 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
 
 const CHART_TRACK = "#F1EFEA";
 
-// Report rows built from real leads: one row per lead, with the time it entered each stage
-// (from its timeline), its outcome, consult and revenue. The app root sets REPORT_INPUT.
+// What the report rows are built from (./reports.js). The app root sets it.
 const REPORT_INPUT = { leads: [], consults: [], timelines: {}, version: 0 };
-function buildReportData() {
-  const { leads, consults, timelines } = REPORT_INPUT;
-  const consultsBy = {};
-  consults.forEach((c) => (consultsBy[c.leadId] ||= []).push(c));
-  return leads.map((l) => {
-    const created = l.createdAt.getTime();
-    const evs = timelines[l.id] || SEED_TIMELINES[l.id] || [];
-    const at = { New: created };
-    // Earliest time the lead entered each stage
-    evs.filter((e) => e.type === "stage" && e.to && e.at).forEach((e) => {
-      const t = e.at.getTime();
-      if (at[e.to] == null || t < at[e.to]) at[e.to] = t;
-    });
-    const since = (l.stageSince || l.createdAt).getTime();
-    if (at[l.stage] == null) at[l.stage] = since;
-    // A lead that reached a later stage has passed the earlier ones: back-fill missing steps
-    const reached = l.stage === "Lost" || l.stage === "Deferred" ? l.prevStage : l.stage;
-    const ri = PIPELINE.indexOf(reached);
-    for (let i = ri - 1; i >= 1; i--) if (at[PIPELINE[i]] == null) at[PIPELINE[i]] = at[PIPELINE[i + 1]] ?? since;
-
-    const babyDays = l.babyDob ? Math.floor((created - l.babyDob.getTime()) / DAY) : null;
-    const hour = l.createdAt.getHours();
-    const mine = (consultsBy[l.id] || []).filter((c) => c.status !== "cancelled").sort((a, b) => b.start - a.start);
-    const c = mine[0];
-    const r = {
-      id: l.id,
-      created,
-      source: l.source || "Other",
-      zone: l.zone || "Unknown",
-      hospital: l.hospital || "Unknown",
-      careKind: l.careKind,
-      ageBand: l.careKind === "P" ? "Expecting" : babyDays == null ? "Unknown" : babyDays < 8 ? "0–7 days" : babyDays <= 30 ? "8–30 days" : babyDays <= 90 ? "1–3 months" : "3+ months",
-      shift: l.shiftType || "Unknown",
-      arrival: hour >= 20 || hour < 8 ? "Night (8 pm–8 am)" : "Day (8 am–8 pm)",
-      pkg: l.package || "None",
-      at,
-      outcome: null,
-      outcomeAt: null,
-      consult: c ? { at: c.start.getTime(), show: c.status === "done", noShow: c.status === "noshow", objections: c.objections || [], paid: l.stage === "Won" } : undefined,
-    };
-    if (l.stage === "Won") {
-      const wonAt = at.Won ?? (l.customerSince ? l.customerSince.getTime() : since);
-      r.outcome = "won";
-      r.outcomeAt = wonAt;
-      r.daysToPaid = Math.max(0, (wonAt - created) / DAY);
-      r.deferredBefore = 0;
-      r.revenue = packageValue(l) || l.amountPaid || 0;
-    } else if (l.stage === "Lost") {
-      r.outcome = "lost";
-      r.outcomeAt = since;
-      r.lostReason = l.lostReason || "Other";
-      r.lostStage = l.prevStage || "Qualified";
-    } else if (l.stage === "Deferred") {
-      r.outcome = "deferred";
-      r.outcomeAt = since;
-      r.lostStage = l.prevStage || "Qualified";
-      r.deferDays = l.deferredUntil ? Math.max(0, Math.round((l.deferredUntil - since) / DAY)) : 30;
-    }
-    return r;
-  });
-}
-
 let REPORT_DATA = null;
 let REPORT_VERSION = -1;
 const reportData = () => {
   if (!REPORT_DATA || REPORT_VERSION !== REPORT_INPUT.version) {
-    REPORT_DATA = buildReportData();
+    REPORT_DATA = buildReportRows({ ...REPORT_INPUT, seededTimelines: SEED_TIMELINES });
     REPORT_VERSION = REPORT_INPUT.version;
   }
   return REPORT_DATA;
@@ -7798,19 +7729,6 @@ const periodRange = (period, custom) => {
   const start = period === "today" ? startOfDay(new Date()).getTime() : startOfDay(new Date(end - (p.days - 1) * DAY)).getTime();
   return { start, end };
 };
-const prevRange = ({ start, end }) => ({ start: start - (end - start), end: start });
-const inRange = (t, r) => t != null && t >= r.start && t < r.end;
-
-function kpis(rows, range) {
-  const created = rows.filter((r) => inRange(r.created, range));
-  const won = rows.filter((r) => r.outcome === "won" && inRange(r.outcomeAt, range));
-  const revenue = won.reduce((s, r) => s + r.revenue, 0);
-  // Flow-based: payments in the period ÷ leads in the period (a cohort measure undercounts recent periods)
-  const bornWon = won.filter((r) => r.careKind === "B" && !(r.deferredBefore > 30));
-  const avgDays = bornWon.length ? bornWon.reduce((s, r) => s + r.daysToPaid, 0) / bornWon.length : null;
-  return { leads: created.length, won: won.length, revenue, conv: created.length ? (won.length / created.length) * 100 : 0, avgDays };
-}
-
 const fmtMoneyShort = (n) => fmtShortINR(n);
 const pct = (n) => `${Math.round(n)}%`;
 
@@ -7983,7 +7901,7 @@ function ReportsPage({ onOpenLeads, followups }) {
 
   /* ----- funnel ----- */
   // Stage throughput: leads that entered each stage during the period
-  const funnel = PIPELINE.map((s) => ({ name: s, value: rows.filter((r) => inRange(r.at[s], range)).length }));
+  const funnel = stagesReached(rows, range);
   let biggest = null;
   for (let i = 1; i < funnel.length; i++) {
     const a = funnel[i - 1].value;
@@ -7995,17 +7913,11 @@ function ReportsPage({ onOpenLeads, followups }) {
   const topDropReason = Object.entries(dropReasons).sort((a, b) => b[1] - a[1])[0];
 
   /* ----- lost reasons ----- */
-  const lostMap = {};
-  rows.filter((r) => r.outcome === "lost" && inRange(r.outcomeAt, range)).forEach((r) => (lostMap[r.lostReason] = (lostMap[r.lostReason] || 0) + 1));
-  const lost = Object.entries(lostMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+  const lost = lostReasons(rows, range);
 
   /* ----- by source ----- */
   const avgConv = cur.conv;
-  const bySource = SOURCES.map((s) => {
-    const c = created.filter((r) => r.source === s);
-    const w = rows.filter((r) => r.source === s && r.outcome === "won" && inRange(r.outcomeAt, range));
-    return { name: s, leads: c.length, won: w.length, conv: c.length ? (w.length / c.length) * 100 : 0, revenue: w.reduce((t, r) => t + r.revenue, 0) };
-  }).sort((a, b) => b.leads - a.leads);
+  const bySource = salesBySource(rows, range, SOURCES);
 
   /* ----- follow-ups on time (done in the period; late = completed after the day it was due) ----- */
   const fuStats = useMemo(() => {

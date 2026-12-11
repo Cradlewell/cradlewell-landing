@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TOOLS, ToolError, toolNamed } from "../src/lib/claude-tools.js";
 import { answer, keyMatches } from "../src/lib/mcp-core.ts";
+import { summarizeTemplate } from "../src/lib/whatsapp-core.ts";
 import { buildChats, draftFor, EMPTY_WA, mergeWa } from "../src/components/crm-v2/whatsapp-inbox.js";
 import { pack, shapeCRM, uiFollowupToDb } from "../src/components/crm-v2/data.js";
 
@@ -21,10 +22,10 @@ const run = (name, args = {}, c = crm()) => toolNamed(name).run(c, args, NOW);
 const refuses = (name, args, pattern, c) => assert.throws(() => run(name, args, c), (e) => e instanceof ToolError && pattern.test(e.message));
 
 test("Claude can only read, and do the changes listed here", () => {
-  assert.deepEqual(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ["add_note", "add_follow_up", "reschedule_follow_up", "fill_lead_details", "correct_lead_details", "create_lead", "change_stage", "close_lead", "reopen_lead", "change_owner", "complete_follow_up", "mark_chat_resolved", "save_draft_reply", "send_reply"]);
+  assert.deepEqual(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ["add_note", "add_follow_up", "reschedule_follow_up", "fill_lead_details", "correct_lead_details", "create_lead", "change_stage", "close_lead", "reopen_lead", "change_owner", "complete_follow_up", "mark_chat_resolved", "save_draft_reply", "send_reply", "send_template"]);
   // Marked destructive so Claude asks first; only a sent message leaves the CRM
-  assert.deepEqual(TOOLS.filter((t) => t.annotations.destructiveHint).map((t) => t.name), ["correct_lead_details", "close_lead", "send_reply"]);
-  assert.deepEqual(TOOLS.filter((t) => t.annotations.openWorldHint).map((t) => t.name), ["send_reply"]);
+  assert.deepEqual(TOOLS.filter((t) => t.annotations.destructiveHint).map((t) => t.name), ["correct_lead_details", "close_lead", "send_reply", "send_template"]);
+  assert.deepEqual(TOOLS.filter((t) => t.annotations.openWorldHint).map((t) => t.name), ["send_reply", "send_template"]);
   for (const t of TOOLS.filter((x) => x.annotations.readOnlyHint)) assert.equal(run(t.name, { customer_id: "CW-C-0001" }).write, undefined);
 });
 
@@ -69,6 +70,69 @@ test("a reply is sent only to the named customer, for their newest message, when
   refuses("send_reply", ok, /STOP/, crm({ optedOut: ["9800000001"] }));
   // Once a reply has gone out, the same request is refused: its message is no longer the newest
   refuses("send_reply", ok, /newer message/, crm({ messages: [msg("m3", 1, "inbound", 3), msg("m8", 1, "outbound", 0)] }));
+});
+
+test("a saved photo is sent by name with the text as its caption", () => {
+  const c = { ...crm(), settings: { quickReplies: [{ name: "Payment Request", text: "x", image: "data:image/png;base64,AAAA" }, { name: "Welcome", text: "y" }] } };
+  const ok = { customer_name: "Parent 1", customer_id: "CW-C-0001", text: "Please scan", last_message_id: "m3", photo: "payment request" };
+  assert.deepEqual(run("read_chat", { customer_id: "CW-C-0001" }, c).photos_you_can_send, ["Payment Request"]);
+  const { write, ...shown } = run("send_reply", ok, c);
+  assert.deepEqual(write.send, { phone: "9800000001", text: "Please scan", answers: "m3", image: "data:image/png;base64,AAAA" });
+  assert.equal(write.event.messages[0].text, "📷 Photo\nPlease scan");
+  assert.doesNotMatch(JSON.stringify(shown), /base64/);
+  refuses("send_reply", { ...ok, photo: "Welcome" }, /saved ones are: Payment Request/, c);
+  refuses("send_reply", { ...ok, text: "x".repeat(1025) }, /1024/, c);
+});
+
+test("a template goes only to the named customer, with exactly the text that was approved", () => {
+  const templates = [
+    { name: "check_in", language: "en", category: "MARKETING", components: [{ type: "BODY", text: "Hi {{1}},\n\nstill need {{2}}?" }, { type: "BUTTONS", buttons: [{ type: "URL", text: "Book", url: "https://cal.com/{{1}}" }] }] },
+    { name: "video", language: "en", components: [{ type: "HEADER", format: "VIDEO" }, { type: "BODY", text: "Hi" }] },
+  ].map(summarizeTemplate);
+  const c = (over) => ({ ...crm(over), templates });
+  const listed = run("list_templates", {}, c());
+  assert.deepEqual([listed.templates.map((t) => t.template), listed.cannot_be_sent.map((t) => t.template)], [["check_in"], ["video"]]);
+
+  // Parent 2 wrote 30 hours ago: a reply is refused, a template isn't
+  const ok = { customer_name: "Parent 2", customer_id: "CW-C-0002", template: "check_in", language: "en", values: ["Asha", "night care"], links: ["https://cal.com/visit"], message: "Hi Asha, still need night care?" };
+  const { write, ...shown } = run("send_template", ok, c());
+  assert.deepEqual(write.send, { phone: "9800000002", template: { name: "check_in", language: "en", values: ok.values, links: ok.links } });
+  const text = "Hi Asha,\n\nstill need night care?\n[Book] https://cal.com/visit";
+  assert.equal(write.event.messages[0].text, text);
+  assert.doesNotMatch(JSON.stringify(shown), /9800000002/);
+  assert.equal(run("send_template", { ...ok, customer_name: "Parent 3", customer_id: "CW-C-0003" }, c()).write.send.phone, "9800000003"); // no chat yet
+
+  refuses("send_template", { ...ok, customer_name: "Parent 1" }, /not Parent 1/, c());
+  refuses("send_template", { ...ok, message: "Hi Asha, still need day care?" }, /doesn't match/, c());
+  refuses("send_template", { ...ok, values: ["Asha"] }, /all 2 template values/, c());
+  refuses("send_template", { ...ok, links: [] }, /Add the link/, c());
+  refuses("send_template", { ...ok, template: "video", message: "Hi" }, /can't be sent/, c());
+  refuses("send_template", { ...ok, template: "made_up" }, /isn't approved/, c());
+  refuses("send_template", ok, /STOP/, c({ optedOut: ["9800000002"] }));
+  refuses("send_template", ok, /already got this/, c({ messages: [msg("a", 2, "inbound", 30), msg("b", 2, "outbound", 1, text)] }));
+  refuses("send_template", ok, /no valid WhatsApp number/, c({ leads: [lead(1), lead(2, { phone: "12345" })], messages: [] }));
+});
+
+test("the sales report counts leads and sales in India days, against the period before", () => {
+  const at = (d) => new Date(`${d}+05:30`).toISOString();
+  const row = (n, created, over) => lead(n, { created_at: at(created), lead_date: at(created), ...over });
+  const c = crm({ messages: [], leads: [
+    row(1, "2026-12-01T00:30:00"), // 30 Nov in UTC, December in India
+    row(2, "2026-11-20T10:00:00", { stage: "Won", source: "Website", meta: pack({ stageSince: new Date(at("2026-12-05T10:00:00")), dealValue: 50000 }) }),
+    row(3, "2026-12-02T10:00:00", { stage: "Lost", meta: pack({ stageSince: new Date(at("2026-12-03T10:00:00")), lostReason: "Price" }) }),
+    row(4, "2026-11-10T10:00:00", { source: "Walk-in" }),
+  ] });
+  const r = run("sales_report", { from: "2026-12-01", to: "2026-12-11" }, c);
+  assert.deepEqual([r.from, r.to, r.new_leads, r.won, r.conversion_percent, r.sales_value_inr], ["2026-12-01", "2026-12-11", 2, 1, 50, 50000]);
+  assert.deepEqual([r.period_before.to, r.period_before.new_leads, r.period_before.won], ["2026-11-30", 0, 0]);
+  assert.deepEqual(r.lost_reasons, { Price: 1 });
+  assert.deepEqual(r.by_source.map((s) => [s.source, s.new_leads, s.won, s.conversion_percent]), [["WhatsApp", 2, 0, 0], ["Website", 0, 1, null]]);
+  const month = run("sales_report", {}, c);
+  assert.deepEqual([month.from, month.new_leads], ["2026-11-12", 3]);
+  assert.deepEqual(month.by_month.map((m) => [m.from, m.to, m.new_leads, m.won]), [["2026-11-12", "2026-11-30", 1, 0], ["2026-12-01", "2026-12-11", 2, 1]]);
+  refuses("sales_report", { from: "2026-12-05", to: "2026-12-01" }, /before/, c);
+  refuses("sales_report", { from: "2026-12-05" }, /to is required/, c);
+  refuses("sales_report", { period: "forever" }, /period must be/, c);
 });
 
 test("a follow-up is read as India time, and refused when wrong, past or a second one", () => {

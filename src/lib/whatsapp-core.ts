@@ -330,3 +330,21 @@ export const templateComponents = (vars: string[], links: { index: number; value
   ...(vars.length ? [{ type: "body", parameters: vars.map((text) => ({ type: "text", text: String(text) })) }] : []),
   ...links.map((l) => ({ type: "button", sub_type: "url", index: String(l.index), parameters: [{ type: "text", text: l.value }] })),
 ];
+
+// A filled-in template: what goes to Meta and what the inbox shows, or why it can't be sent
+export function templateMessage(tpl: TemplateInfo, rawVars: unknown[], rawLinks: unknown[]): { error: string } | { text: string; shown: string; payload: Record<string, unknown> } {
+  if (!tpl.supported) return { error: `This template can't be sent from the CRM: ${tpl.reason}.` };
+  const vars = rawVars.map((v) => String(v ?? "").trim());
+  if (vars.length !== tpl.params || vars.some((v) => !v)) return { error: `Fill in all ${tpl.params} template value${tpl.params === 1 ? "" : "s"}.` };
+  // Link buttons (e.g. "Join Google Meet"): the end of each link, in button order
+  const links = tpl.links.map((l, i) => ({ index: l.index, text: l.text, prefix: l.prefix, value: linkValue(l, String(rawLinks[i] ?? "")) }));
+  const missing = links.find((l) => !l.value);
+  if (missing) return { error: `Add the link for the "${missing.text}" button.` };
+  const components = templateComponents(vars, links);
+  const text = fillTemplate(tpl.body, vars);
+  return {
+    text,
+    shown: (text || `[Template] ${tpl.name}`) + links.map((l) => `\n[${l.text}] ${l.prefix}${l.value}`).join(""),
+    payload: { type: "template", template: { name: tpl.name, language: { code: tpl.language }, ...(components.length ? { components } : {}) } },
+  };
+}

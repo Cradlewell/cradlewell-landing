@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase-server";
-import { GRAPH, isWaUser, toWaNumber, windowOpen } from "@/lib/whatsapp-core";
+import { GRAPH, isWaUser, summarizeTemplate, templateMessage, toWaNumber, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
 
 // Sending WhatsApp messages, for the CRM inbox and the Claude connector: one set of checks for both.
 
 export const TOKEN = process.env.WHATSAPP_ACCESS_TOKEN;
-export const PHONE_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
+const PHONE_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
+export const WABA_ID = process.env.WHATSAPP_WABA_ID ?? process.env.WHATSAPP_BUSINESS_ACCOUNT_ID;
+
+// Stays under Vercel's 4.5 MB request limit once base64-encoded
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 
 const configured = () => !!(TOKEN && PHONE_ID);
 // Messages only go to customers from the live site. Local and preview copies
@@ -24,7 +28,7 @@ export async function sendBlocked(phone: string) {
   return null;
 }
 
-export async function windowClosed(phone: string) {
+async function windowClosed(phone: string) {
   const { data: lastIn } = await supabase
     .from("whatsapp_messages")
     .select("created_at")
@@ -47,8 +51,55 @@ export async function sendText(phone: string, raw: string) {
   return deliver(toWaNumber(phone), { type: "text", text: { body: text, preview_url: true } }, text);
 }
 
+// A JPEG/PNG photo (data: URL) with an optional caption, in the 24-hour window
+export async function sendImage(phone: string, image: string, rawCaption: string) {
+  const caption = rawCaption.trim();
+  if (caption.length > 1024) return NextResponse.json({ error: "A photo's caption can be at most 1024 characters." }, { status: 400 });
+  const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(image);
+  if (!m) return NextResponse.json({ error: "Attach a JPEG or PNG photo." }, { status: 400 });
+  const bytes = Buffer.from(m[2], "base64");
+  if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return NextResponse.json({ error: "The photo must be under 3 MB." }, { status: 400 });
+  const closed = await windowClosed(phone);
+  if (closed) return closed;
+  // WhatsApp needs the file uploaded first; the message then points at its media id
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", m[1]);
+  form.append("file", new Blob([bytes], { type: m[1] }), m[1] === "image/png" ? "photo.png" : "photo.jpg");
+  const up = await fetch(`${GRAPH}/${PHONE_ID}/media`, { method: "POST", headers: { Authorization: `Bearer ${TOKEN}` }, body: form });
+  const upJson = await up.json().catch(() => ({}));
+  if (!up.ok || !upJson?.id) {
+    console.error("[crm/whatsapp media] Meta error", up.status, JSON.stringify(upJson?.error ?? upJson));
+    return NextResponse.json({ error: `WhatsApp didn't accept the photo${upJson?.error?.message ? `: ${upJson.error.message}` : "."}` }, { status: 502 });
+  }
+  return deliver(toWaNumber(phone), { type: "image", image: { id: upJson.id, ...(caption ? { caption } : {}) } }, caption ? `📷 Photo\n${caption}` : "📷 Photo", String(upJson.id));
+}
+
+// An approved template, at any time
+export async function sendTemplate(phone: string, name: string, language: string, vars: unknown[], links: unknown[]) {
+  const tpl = (await approvedTemplates()).find((t) => t.name === name && t.language === language);
+  if (!tpl) return NextResponse.json({ error: "That template isn't approved in WhatsApp Manager." }, { status: 400 });
+  const msg = templateMessage(tpl, vars, links);
+  if ("error" in msg) return NextResponse.json({ error: msg.error }, { status: 400 });
+  return deliver(toWaNumber(phone), msg.payload, msg.shown);
+}
+
+let templateCache: { at: number; list: TemplateInfo[] } | null = null;
+export async function approvedTemplates(): Promise<TemplateInfo[]> {
+  if (templateCache && Date.now() - templateCache.at < 5 * 60 * 1000) return templateCache.list;
+  if (!TOKEN || !WABA_ID) return [];
+  const res = await fetch(`${GRAPH}/${WABA_ID}/message_templates?fields=name,language,status,category,components&limit=200`, {
+    headers: { Authorization: `Bearer ${TOKEN}` },
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
+  const list = ((json?.data ?? []) as Record<string, unknown>[]).filter((t) => t.status === "APPROVED").map(summarizeTemplate);
+  templateCache = { at: Date.now(), list };
+  return list;
+}
+
 // Sends through the Cloud API, then stores the message so it shows in the inbox.
-export async function deliver(to: string, payload: Record<string, unknown>, shown: string, mediaId: string | null = null) {
+async function deliver(to: string, payload: Record<string, unknown>, shown: string, mediaId: string | null = null) {
   const res = await fetch(`${GRAPH}/${PHONE_ID}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },

@@ -159,6 +159,14 @@ export function wonFields(extra) {
   return { package: extra.package, dealValue: extra.dealValue, amountPaid: extra.amountPaid, paymentMethod: extra.paymentMethod || null, customerSince: null, lastWin: { at: new Date(), paid: extra.amountPaid || 0 } };
 }
 
+export const packageValue = (l) => {
+  // Real money only: the closed deal amount or budget (dealValue), else what was quoted.
+  // (The prototype estimated from placeholder day rates; those numbers weren't Cradlewell prices.)
+  if (l.dealValue > 0) return l.dealValue;
+  if (l.quoted > 0) return l.quoted;
+  return 0;
+};
+
 // What a stage change does to a lead, wherever it's made from
 export const stagePatch = (l, stage, extra = {}) => ({
   prevStage: stage === "Lost" || stage === "Deferred" ? (STAGE_IDS.slice(0, -2).includes(l.stage) ? l.stage : l.prevStage) : null,

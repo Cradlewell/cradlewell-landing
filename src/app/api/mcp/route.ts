@@ -7,8 +7,8 @@ import { answer, keyMatches, MIN_KEY_LENGTH } from "@/lib/mcp-core";
 import { INSTRUCTIONS, TOOLS, ToolError, toolNamed } from "@/lib/claude-tools";
 import { pack, shapeCRM, uiFollowupToDb } from "@/components/crm-v2/data";
 import { buildChats, EMPTY_WA, mergeWa, RECENT_MS } from "@/components/crm-v2/whatsapp-inbox";
-import { waKey } from "@/lib/whatsapp-core";
-import { sendBlocked, sendText } from "@/lib/whatsapp-send";
+import { isWaUser, waKey } from "@/lib/whatsapp-core";
+import { approvedTemplates, sendBlocked, sendImage, sendTemplate, sendText } from "@/lib/whatsapp-send";
 
 /* ==========================================================================
    The Claude connector: https://www.cradlewell.com/api/mcp
@@ -20,7 +20,7 @@ import { sendBlocked, sendText } from "@/lib/whatsapp-send";
 
 type Row = Record<string, unknown>;
 type Write = { lead: { id: string }; create?: Row; event?: Row | Row[]; done?: Row; followup?: Row; tasks?: Row[]; move?: { id: string; due: Date }; row?: Row; meta?: Row; send?: Send };
-type Send = { phone: string; text: string; answers: string };
+type Send = { phone: string; text?: string; answers?: string; image?: string; template?: { name: string; language: string; values: unknown[]; links: unknown[] } };
 type Result = Row & { write?: Write };
 
 // Claude's servers send no Origin; only a browser page does
@@ -51,7 +51,7 @@ async function call(name: string, args: Row) {
   const tool = toolNamed(name)!;
   try {
     const now = new Date();
-    const crm = await loadCrm(!!tool.chats, now);
+    const crm = { ...(await loadCrm(!!tool.chats, now)), templates: tool.templates ? await loadTemplates() : [] };
     let done = tool.run(crm, args, now) as Result;
     // Changing the lead itself: check against it as it is right now, so what a teammate just did is kept
     if (done.write?.row) {
@@ -62,7 +62,7 @@ async function call(name: string, args: Row) {
     const { write, ...result } = done;
     if (write) {
       if (write.send) {
-        const warning = await sendReply(write.send);
+        const warning = await sendMessage(write.send);
         if (warning) result.note = `${warning} Do not send it again.`;
       }
       try {
@@ -112,18 +112,38 @@ async function loadWa(now: Date) {
   return { messages, optedOut: optedOut.data.map((r) => waKey(r.wa_phone)) };
 }
 
+async function loadTemplates() {
+  try {
+    return await approvedTemplates();
+  } catch (err) {
+    console.error("[mcp] templates", err);
+    throw new ToolError("Couldn't load the templates from WhatsApp, so nothing was sent. Try again in a minute.");
+  }
+}
+
 // The same checks and the same sending as the CRM inbox, plus limits of its own.
-async function sendReply({ phone, text, answers }: Send) {
+async function sendMessage({ phone, text = "", answers, image, template }: Send) {
   const refuse = async (res: Response) => { throw new ToolError(`Nothing was sent. ${(await res.json()).error}`); };
   const blocked = await sendBlocked(phone);
   if (blocked) await refuse(blocked);
+  if (template) {
+    // Old leads from other countries were saved with only 10 digits, which would reach a stranger in India
+    if (!isWaUser(phone)) {
+      const { data, error } = await supabase.from("whatsapp_messages").select("wa_phone").like("wa_phone", `%${phone}`).limit(50);
+      if (error) throw new ToolError("Nothing was sent. Couldn't check this customer's number. Try again.");
+      if (data.length && !data.some((m) => waKey(m.wa_phone) === phone)) throw new ToolError("Nothing was sent. This customer's number is from another country: send it from the CRM inbox.");
+    }
+    // Templates can cost money and reach people who didn't just write, so fewer of them
+    if (await rateLimit(`mcp-template:${phone}`, 1, 600_000)) throw new ToolError("A template was just sent or tried for this customer. Use read_chat to see if it went out.");
+    if (await rateLimit("mcp-template", 20, 3_600_000)) throw new ToolError("Nothing was sent. Claude can send at most 20 templates an hour.");
+  }
   // One reply per customer message, so a repeated request can't send it twice. And an hourly
   // cap, in case someone turns Claude's "ask first" off.
-  if (await rateLimit(`mcp-send:${answers}`, 1, 120_000)) throw new ToolError("A reply to this message was just sent or tried. Use read_chat to see if it went out.");
+  if (answers && (await rateLimit(`mcp-send:${answers}`, 1, 120_000))) throw new ToolError("A reply to this message was just sent or tried. Use read_chat to see if it went out.");
   if (await rateLimit("mcp-send", 60, 3_600_000)) throw new ToolError("Nothing was sent. Claude can send at most 60 messages an hour: save a draft instead.");
   let res: Response;
   try {
-    res = await sendText(phone, text);
+    res = template ? await sendTemplate(phone, template.name, template.language, template.values, template.links) : image ? await sendImage(phone, image, text) : await sendText(phone, text);
   } catch (err) {
     console.error("[mcp] send", err);
     throw new ToolError("It isn't clear whether the message went out. Ask the person to check the chat on WhatsApp before sending it again.");
