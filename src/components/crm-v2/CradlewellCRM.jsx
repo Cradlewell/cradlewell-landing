@@ -9549,6 +9549,8 @@ function CRMApp({ initial }) {
   const waLoading = useRef(false);
   const waSeen = useRef(new Set());
   const lastWaPoll = useRef(0);
+  const refreshNow = useRef(null); // reloads leads, follow-ups and history (set further down)
+  const claudeSeen = useRef(undefined); // Claude's last save that this tab has loaded
   const loadWa = useCallback(async () => {
     if (waLoading.current) return;
     waLoading.current = true;
@@ -9565,6 +9567,9 @@ function CRMApp({ initial }) {
       if (waCursor.current && fresh.length) playChatSound("received");
       waCursor.current = j.cursor || waCursor.current;
       setWa((s) => mergeWa(s, j));
+      // Claude saved something: load it now. Marked as seen only once loaded, so a failed or skipped reload is tried again
+      if (claudeSeen.current === undefined) claudeSeen.current = j.claudeSavedAt;
+      else if (j.claudeSavedAt && j.claudeSavedAt !== claudeSeen.current) refreshNow.current?.(true).then((ok) => ok && (claudeSeen.current = j.claudeSavedAt));
     } catch {
       setWa((s) => ({ ...s, error: true }));
     } finally {
@@ -9736,12 +9741,11 @@ function CRMApp({ initial }) {
   }, [leads, followups, consults, timelines, settings, customViews, inboxReads]);
 
   // Pick up new website/WhatsApp leads and other people's edits without a
-  // reload: when the tab is opened again after a minute away, and every 3
-  // minutes while it's visible. Anything this tab is still saving keeps its
+  // reload: when the tab is opened again after a minute away, every 3
+  // minutes while it's visible, and as soon as Claude saves something. Anything this tab is still saving keeps its
   // local version; the rest takes the server's.
   const lastRefresh = useRef(Date.now());
   const [refreshState, setRefreshState] = useState(() => ({ updatedAt: new Date(), error: false }));
-  const refreshNow = useRef(null);
   useEffect(() => {
     let busy = false;
     const refresh = async (force = false) => {
@@ -9765,6 +9769,7 @@ function CRMApp({ initial }) {
           setSettings((cur) => (Object.keys(theirs).every((k) => JSON.stringify(theirs[k]) === JSON.stringify(cur[k])) ? cur : markRemote({ ...cur, ...theirs })));
         }
         setRefreshState({ updatedAt: new Date(), error: false });
+        return true;
       } catch {
         // offline or signed out: the next attempt picks it up. My day says it's showing older data.
         setRefreshState((st) => ({ ...st, error: true }));
