@@ -3,7 +3,7 @@ import { supabase } from "@/lib/supabase-server";
 import { loadCrmRows } from "@/lib/crm-rows";
 import { markChanged } from "@/lib/crm-changes";
 import { save, type Write } from "@/lib/crm-save";
-import { bookingWrite, readBooking } from "@/lib/cal-bookings";
+import { bookingWrite, changingInCrm, readBooking } from "@/lib/cal-bookings";
 import { signatureValid } from "@/lib/whatsapp-core";
 import { shapeCRM } from "@/components/crm-v2/data";
 
@@ -32,9 +32,9 @@ export async function POST(req: NextRequest) {
   const booking = readBooking(body);
   if (!booking) return NextResponse.json({ ok: true, ignored: true });
 
-  // Booked with the CRM's own button: that tab saves it. Look again once it has had time to,
+  // Booked, moved or cancelled with the CRM's own buttons: that tab saves it. Look again once it has had time to,
   // so a booking isn't lost if the tab was closed.
-  if (booking.fromCrm) {
+  if (booking.fromCrm || (await changedInCrm(booking.oldUid || booking.uid))) {
     after(async () => {
       await new Promise((r) => setTimeout(r, 15_000));
       if (await store(booking)) await markChanged(supabase);
@@ -45,6 +45,11 @@ export async function POST(req: NextRequest) {
   if (changed === null) return NextResponse.json({ error: "Couldn't save the booking" }, { status: 500 });
   if (changed) after(() => markChanged(supabase)); // open CRM tabs load it within seconds
   return NextResponse.json({ ok: true });
+}
+
+async function changedInCrm(uid: string) {
+  const { data } = await supabase.from("crm_consults").select("data").eq("data->>calUid", uid);
+  return (data ?? []).some((r) => changingInCrm(r.data, new Date()));
 }
 
 // true: saved. false: the CRM already had it. null: it couldn't be saved.

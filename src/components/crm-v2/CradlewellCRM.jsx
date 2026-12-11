@@ -5953,7 +5953,9 @@ const eventLine = (e) => {
 
 /* ---------- Book modal ---------- */
 
+// initial.consult: a Cal.com consultation to move to another time, instead of a new booking
 function BookConsultModal({ leads, consults, now, initial = {}, onClose, onBook }) {
+  const moving = initial.consult;
   // Name and number: leads can share a name, and the booking goes to this number
   const label = (l) => `${l.name} · ${phoneText(l) || l.customerId}`;
   const [leadLabel, setLeadLabel] = useState(() => (initial.lead ? label(initial.lead) : ""));
@@ -5979,15 +5981,19 @@ function BookConsultModal({ leads, consults, now, initial = {}, onClose, onBook 
   }, [date, key]);
   const loading = cal?.key !== key;
   const offline = !loading && cal?.connected === false; // no key in Vercel yet: the CRM's own calendar, as before
-  const slots = offline ? freeSlots(consults, new Date(`${date}T00:00:00`), now) : loading ? [] : (cal?.slots || []).map((s) => new Date(s)).filter((s) => !isTaken(consults, s));
+  const slots = offline ? freeSlots(consults, new Date(`${date}T00:00:00`), now) : loading ? [] : (cal?.slots || []).map((s) => new Date(s)).filter((s) => !isTaken(consults, s, moving?.id));
   const picked = slots.some((s) => s.getTime() === slot);
   const close = busy ? () => {} : onClose;
   const submit = async () => {
     const b = { leadId: lead.id, start: new Date(slot), note: note.trim() };
-    if (offline) return onBook({ ...b, mode });
+    if (offline && !moving) return onBook({ ...b, mode });
     setBusy(true);
     setError(null);
     try {
+      if (moving) {
+        const r = await postWa({ action: "reschedule", id: moving.id, start: b.start.toISOString() }, "/api/crm/cal");
+        return onBook({ calUid: r.uid, start: new Date(r.start), duration: r.duration, meetUrl: r.meetUrl || moving.meetUrl });
+      }
       const r = await postWa({ name: lead.name, phone: lead.phone, start: b.start.toISOString() }, "/api/crm/cal");
       onBook({ ...b, id: `cal-${r.uid}`, calUid: r.uid, start: new Date(r.start), duration: r.duration, meetUrl: r.meetUrl, mode: "Video" });
     } catch (e) {
@@ -5997,12 +6003,12 @@ function BookConsultModal({ leads, consults, now, initial = {}, onClose, onBook 
     setBusy(false);
   };
   return (
-    <Modal title="Book consultation" onClose={close} width={520}>
+    <Modal title={moving ? "Reschedule consultation" : "Book consultation"} onClose={close} width={520}>
       <div className="p-5 space-y-4">
-        <Field label="Lead" required>
+        {moving ? <div className="text-body text-ink-2">{lead?.name} · now {fmtDay(moving.start)}, {fmtTime(moving.start)}</div> : <Field label="Lead" required>
           <SearchSelect value={leadLabel} onChange={setLeadLabel} options={leads.filter((l) => !["Won", "Lost"].includes(l.stage)).map(label)} placeholder="Search leads" />
           {lead && <div className="mt-1.5 text-small text-ink-4 tabular-nums">{lead.customerId} · {phoneText(lead)} · {leadCareLine(lead, now)}</div>}
-        </Field>
+        </Field>}
         <div className="grid grid-cols-2 gap-4">
           <Field label="Date">
             <input type="date" value={date} min={toLocalInput(new Date()).slice(0, 10)} onChange={(e) => { setDate(e.target.value); setSlot(null); }} className={`${inputCls} tabular-nums`} />
@@ -6025,7 +6031,7 @@ function BookConsultModal({ leads, consults, now, initial = {}, onClose, onBook 
             <div className="text-body text-ink-4">No free slots this day. Try another date</div>
           )}
         </Field>
-        {offline ? <Field label="Mode">
+        {moving ? <div className="text-small text-ink-4">The booking moves in Cal.com too.</div> : offline ? <Field label="Mode">
           <div className="flex h-9 w-[220px] rounded-md border border-line-control p-0.5">
             {[["Phone", Phone], ["Video", Video]].map(([m, Icon]) => (
               <button key={m} type="button" onClick={() => setMode(m)} className={`flex-1 rounded text-small inline-flex items-center justify-center gap-1.5 transition-colors duration-150 ${mode === m ? "bg-surface-active font-medium" : "text-ink-4 hover:text-ink"}`}><Icon className="h-3.5 w-3.5" /> {m}</button>
@@ -6033,15 +6039,15 @@ function BookConsultModal({ leads, consults, now, initial = {}, onClose, onBook 
           </div>
           <div className="mt-1.5 text-small text-amber-700">Cal.com isn&apos;t connected, so this is saved in the CRM only.</div>
         </Field> : <div className="text-small text-ink-4">Booked in Cal.com as a Google Meet video call. Cal.com gets the lead&apos;s name and phone number, not your note.</div>}
-        <Field label="Note">
+        {!moving && <Field label="Note">
           <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Husband joining, NICU discharge plan" className={`${inputCls} h-auto py-2 resize-none`} />
-        </Field>
+        </Field>}
       </div>
       <div className="flex items-center justify-between gap-2 px-5 py-4 border-t border-line">
         <span role="alert" className="min-w-0 text-small text-red-700">{error}</span>
         <div className="flex shrink-0 gap-2">
           <SecondaryButton disabled={busy} onClick={onClose}>Cancel</SecondaryButton>
-          <PrimaryButton disabled={!lead || !picked || busy} onClick={submit}>{busy ? "Booking…" : "Book consultation"}</PrimaryButton>
+          <PrimaryButton disabled={!lead || !picked || busy} onClick={submit}>{busy ? (moving ? "Moving…" : "Booking…") : moving ? "Reschedule" : "Book consultation"}</PrimaryButton>
         </div>
       </div>
     </Modal>
@@ -6612,13 +6618,18 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
   const reschedule = (id, start) => {
     const c = consults.find((x) => x.id === id);
     if (!c || c.status !== "scheduled") return;
-    // The customer's invite and video link are in Cal.com, which the CRM can't change
-    if (c.calUid) return showToast("This was booked in Cal.com. Reschedule it there and it updates here.");
+    // Only to a time that's free in Cal.com, so it's picked (or confirmed) in the form
+    if (c.calUid) return setBookOpen({ lead: leadById(c.leadId), date: start, consult: c });
+    moveConsult(c, { start });
+  };
+  const moveConsult = (c, patch) => {
     const snapshot = consults;
-    patchConsult(id, { start, rescheduledFrom: c.rescheduledFrom || c.start });
+    const { start } = patch;
+    setBookOpen(null);
+    patchConsult(c.id, { ...patch, rescheduledFrom: c.rescheduledFrom || c.start });
     logEvents(c.leadId, [{ id: uid(), type: "followup", by: ME, at: new Date(), when: start, action: `Consult rescheduled from ${fmtDay(c.start)}, ${fmtTime(c.start)}` }]);
     updateLead(c.leadId, { nextFollowUp: start, nextAction: "Consultation" });
-    showToast(`Rescheduled to ${fmtDay(start)}, ${fmtTime(start)}`, () => {
+    showToast(`Rescheduled to ${fmtDay(start)}, ${fmtTime(start)}`, c.calUid ? undefined : () => {
       setConsults(snapshot);
       dismissToast();
     });
@@ -6647,10 +6658,21 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     showToast(`Marked no-show · rebook follow-up set for ${dayDiff(due, now) === 0 ? "today" : "tomorrow"}, ${fmtTime(due)}`);
   };
 
-  const cancelConsult = (reason, rebook) => {
+  // Off the CRM's list only; a cancelled booking stays in Cal.com's history and the lead's
+  const deleteConsult = (c) => {
+    setConsults((cs) => cs.filter((x) => x.id !== c.id));
+    setDrawerOpen(false);
+    showToast("Consultation deleted", () => {
+      setConsults((cs) => [...cs, c]);
+      dismissToast();
+    });
+  };
+
+  const cancelConsult = async (reason, rebook) => {
     const c = sel;
     const l = selLead;
     if (!c || !l || c.status !== "scheduled") return;
+    if (c.calUid) await postWa({ action: "cancel", id: c.id }, "/api/crm/cal"); // throws, and nothing changes here, if Cal.com didn't
     const snapshot = { consults, lead: l };
     patchConsult(c.id, { status: "cancelled", cancelReason: reason, cancelledAt: new Date() });
     const at = new Date();
@@ -6661,7 +6683,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     if (rebook) setFollowups((fs) => [...fs, { id: fuId, leadId: l.id, type: "WhatsApp", action: "Rebook consult", due, owner: ME, status: "open", auto: "Consult cancelled", createdAt: at }]);
     updateLead(l.id, { ...(stageEvs.length ? { stage: stageBeforeBooking() } : {}), nextFollowUp: due, nextAction: rebook ? "Rebook consult" : null });
     setConfirmCancel(false);
-    showToast(`Consult cancelled${rebook ? " · rebook follow-up set for tomorrow" : ""}`, () => {
+    showToast(`Consult cancelled${rebook ? " · rebook follow-up set for tomorrow" : ""}`, c.calUid ? undefined : () => {
       setConsults(snapshot.consults);
       updateLead(l.id, { stage: snapshot.lead.stage, nextFollowUp: snapshot.lead.nextFollowUp, nextAction: snapshot.lead.nextAction });
       if (fuId) setFollowups((fs) => fs.filter((f) => f.id !== fuId));
@@ -6758,7 +6780,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
         {sel.status === "scheduled" && (sel.meetUrl || sel.calUid) && (
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-small">
             {sel.meetUrl && <a href={sel.meetUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-ink-2 underline underline-offset-2 hover:text-ink"><Video className="h-3.5 w-3.5" /> Open the video call</a>}
-            {sel.calUid && <a href={`https://cal.com/booking/${sel.calUid}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-ink-2 underline underline-offset-2 hover:text-ink"><ExternalLink className="h-3.5 w-3.5" /> Reschedule or cancel in Cal.com</a>}
+            {sel.calUid && <a href={`https://cal.com/booking/${sel.calUid}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-ink-2 underline underline-offset-2 hover:text-ink"><ExternalLink className="h-3.5 w-3.5" /> View in Cal.com</a>}
           </div>
         )}
 
@@ -6790,7 +6812,13 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
                 </div>
               )
             ) : sel.status === "cancelled" ? (
-              section("Cancelled", <div className="text-body text-ink-3">{sel.cancelReason || "Cancelled"}</div>)
+              section(
+                "Cancelled",
+                <div className="text-body text-ink-3">
+                  {sel.cancelReason || "Cancelled"}
+                  <button onClick={() => deleteConsult(sel)} className="mt-2 flex items-center gap-1.5 text-red-700 underline underline-offset-2"><Trash2 className="h-3.5 w-3.5" /> Delete consultation</button>
+                </div>
+              )
             ) : null}
             {section("Key notes", <KeyNotes notes={l.keyNotes || seedKeyNotes(l)} onChange={(list) => updateLead(l.id, { keyNotes: list })} />)}
             {section(
@@ -6811,7 +6839,6 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
                 ) : (
                   <PrimaryButton onClick={() => { setCall({ startedAt: Date.now(), notes: "" }); setPanel("call"); }} className="flex-1 flex items-center justify-center gap-1.5"><CalendarCheck className="h-3.5 w-3.5" /> Start consult</PrimaryButton>
                 )}
-                {!sel.calUid && <button onClick={(e) => setResAnchor(resAnchor ? null : e.currentTarget)} title="Reschedule" aria-label="Reschedule" className="h-8 w-8 rounded-md border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle hover:text-ink"><CalendarClock className="h-4 w-4" /></button>}
                 <button
                   onClick={() => setConfirmNoShow(true)}
                   disabled={sel.start > now}
@@ -6821,7 +6848,13 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
                 >
                   <UserX className="h-4 w-4" />
                 </button>
-                {!sel.calUid && <button onClick={() => setConfirmCancel(true)} title="Cancel consult" aria-label="Cancel consult" className="h-8 w-8 rounded-md border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle hover:text-ink"><CircleX className="h-4 w-4" /></button>}
+              </div>
+            )}
+            {/* A Cal.com booking can't be moved or cancelled once it has started */}
+            {sel.status === "scheduled" && (!sel.calUid || sel.start > now) && (
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                <SecondaryButton onClick={(e) => (sel.calUid ? reschedule(sel.id, sel.start) : setResAnchor(resAnchor ? null : e.currentTarget))} className="flex items-center justify-center gap-1.5"><CalendarClock className="h-3.5 w-3.5" /> Reschedule</SecondaryButton>
+                <SecondaryButton onClick={() => setConfirmCancel(true)} className="flex items-center justify-center gap-1.5"><CircleX className="h-3.5 w-3.5" /> Cancel</SecondaryButton>
               </div>
             )}
           </>
@@ -7024,7 +7057,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
 
       {confirmCancel && sel && <CancelConsultModal consult={sel} lead={selLead} onClose={() => setConfirmCancel(false)} onConfirm={cancelConsult} />}
 
-      {bookOpen && <BookConsultModal leads={leads} consults={consults} now={now} initial={bookOpen} onClose={() => setBookOpen(null)} onBook={book} />}
+      {bookOpen && <BookConsultModal leads={leads} consults={consults} now={now} initial={bookOpen} onClose={() => setBookOpen(null)} onBook={(b) => (bookOpen.consult ? moveConsult(bookOpen.consult, b) : book(b))} />}
     </div>
   );
 }
@@ -7037,12 +7070,25 @@ const CANCEL_REASONS = ["Family asked to cancel", "Family will rebook later", "B
 function CancelConsultModal({ consult, lead, onClose, onConfirm }) {
   const [reason, setReason] = useState(CANCEL_REASONS[0]);
   const [rebook, setRebook] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm(reason, rebook);
+    } catch (e) {
+      setError(e instanceof TypeError ? "The connection dropped. Wait a minute and check Consultations before trying again." : e.message);
+      setBusy(false);
+    }
+  };
   return (
-    <Modal title="Cancel this consult?" onClose={onClose} width={400}>
+    <Modal title="Cancel this consult?" onClose={busy ? () => {} : onClose} width={400}>
       <div className="p-5 text-body text-ink-2">
         <p>
           {lead?.name}, {fmtDay(consult.start)} at {fmtTime(consult.start)}.
           {lead?.stage === "Consult booked" ? ` The lead moves back to ${stageBeforeBooking()}.` : ""}
+          {consult.calUid ? " It is cancelled in Cal.com too, and can't be undone." : ""}
         </p>
         <div className="mt-4 mb-2 text-small leading-4 text-ink-4">Reason</div>
         <div className="space-y-0.5">
@@ -7057,10 +7103,11 @@ function CancelConsultModal({ consult, lead, onClose, onConfirm }) {
           <input type="checkbox" checked={rebook} onChange={(e) => setRebook(e.target.checked)} className="accent-ink" />
           Add a follow-up to rebook tomorrow
         </label>
+        {error && <div role="alert" className="mt-3 text-small text-red-700">{error}</div>}
       </div>
       <div className="flex justify-end gap-2 px-5 pb-5">
-        <SecondaryButton onClick={onClose}>Keep consult</SecondaryButton>
-        <PrimaryButton onClick={() => onConfirm(reason, rebook)}>Cancel consult</PrimaryButton>
+        <SecondaryButton disabled={busy} onClick={onClose}>Keep consult</SecondaryButton>
+        <PrimaryButton disabled={busy} onClick={confirm}>{busy ? "Cancelling…" : "Cancel consult"}</PrimaryButton>
       </div>
     </Modal>
   );
@@ -9520,7 +9567,7 @@ function CRMApp({ initial }) {
     loadWa();
     // Keeps checking while the tab is in the background (every 15 s; browsers may slow a hidden
     // tab to about once a minute), so new messages still chime and show in the tab title
-    const t = setInterval(() => { if (!document.hidden || Date.now() - lastWaPoll.current >= 15000) loadWa(); }, activeNav === "inbox" ? 3000 : 15000);
+    const t = setInterval(() => { if (!document.hidden || Date.now() - lastWaPoll.current >= 15000) loadWa(); }, activeNav === "inbox" ? 3000 : activeNav === "consultations" ? 5000 : 15000);
     const onVisible = () => { if (!document.hidden) loadWa(); };
     document.addEventListener("visibilitychange", onVisible);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
@@ -9637,10 +9684,29 @@ function CRMApp({ initial }) {
     }, 600);
     return () => clearTimeout(t);
   }, [leads, followups, consults]);
-  // Deleting a booking in Cal.com tells nobody, so ask when the CRM opens and around each visit to Consultations.
-  // Anything found is saved on the server and loads like a teammate's change.
+  // Deleting a booking in Cal.com tells nobody, so ask: when the CRM opens, on coming back to this tab
+  // (usually from Cal.com), and every 20 s while Consultations is open. The server saves what it finds.
   const onConsultations = activeNav === "consultations";
-  useEffect(() => { fetch("/api/crm/cal", { method: "PUT", headers: { "Content-Type": "application/json" } }).catch(() => {}); }, [onConsultations]);
+  const lastCalCheck = useRef(0);
+  useEffect(() => {
+    const check = () => {
+      if (document.hidden || Date.now() - lastCalCheck.current < 5000) return;
+      lastCalCheck.current = Date.now();
+      fetch("/api/crm/cal", { method: "PUT", headers: { "Content-Type": "application/json" } })
+        .then((r) => r.json())
+        .then((j) => { if (j.cancelled) refreshNow.current?.(); })
+        .catch(() => {});
+    };
+    check();
+    const t = onConsultations ? setInterval(check, 20000) : null;
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [onConsultations]);
   // Booking from a stage change (Leads, Pipeline, lead record) — same shape as the Consultations page
   const bookConsult = (b) => setConsults((cs) => [...cs, { id: uid(), duration: 30, status: "scheduled", bookedAt: new Date(), ...b }]);
 

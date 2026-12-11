@@ -2,7 +2,7 @@
 // Run with: npm test. Fixtures only: nothing here calls the database.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FROM_CRM, bookingWrite, goneBooking, readBooking, toCheck } from "../src/lib/cal-bookings.js";
+import { FROM_CRM, bookingWrite, changingInCrm, goneBooking, readBooking, toCheck } from "../src/lib/cal-bookings.js";
 import { pack, shapeCRM } from "../src/components/crm-v2/data.js";
 
 const NOW = new Date("2026-12-11T10:00:00+05:30");
@@ -67,10 +67,18 @@ test("a booking deleted in Cal.com is cancelled; an error, a refused key or a mo
   for (const r of [{ status: 200, data: { status: "accepted" } }, { status: 401 }, { status: 429 }, { status: 500 }, { status: 200, data: { status: "cancelled", rescheduledToUid: "u2" } }]) assert.equal(goneBooking("u1", r), null);
 });
 
-test("only upcoming Cal.com bookings are checked, not one made a moment ago", () => {
+test("only upcoming Cal.com bookings are checked, not one made or being changed in the CRM a moment ago", () => {
   const old = new Date(+NOW - 600000);
-  const list = [booked({ bookedAt: old }), booked({ id: "b", bookedAt: NOW }), booked({ id: "c", bookedAt: old, calUid: undefined }), booked({ id: "d", bookedAt: old, status: "cancelled" }), booked({ id: "e", bookedAt: old, start: old })];
-  assert.deepEqual(toCheck(crm([lead()], list), NOW).map((c) => c.id), ["cal-u1"]);
+  const list = [booked({ bookedAt: old }), booked({ id: "b", bookedAt: NOW }), booked({ id: "c", bookedAt: old, calUid: undefined }), booked({ id: "d", bookedAt: old, status: "cancelled" }), booked({ id: "e", bookedAt: old, start: old }), booked({ id: "f", bookedAt: old, crmActionAt: new Date(+NOW - 5000).toISOString() })];
+  assert.deepEqual(toCheck(list, NOW).map((c) => c.id), ["cal-u1"]);
+});
+
+test("the webhook adds nothing once the CRM has saved its own move or cancellation", () => {
+  assert.equal(write("BOOKING_RESCHEDULED", { uid: "u2", rescheduleUid: "u1" }, crm([lead()], [booked({ calUid: "u2" })])), null);
+  assert.equal(write("BOOKING_CANCELLED", {}, crm([lead()], [booked({ status: "cancelled" })])), null);
+  assert.equal(changingInCrm({ crmActionAt: new Date(+NOW - 5000).toISOString() }, NOW), true);
+  assert.equal(changingInCrm({ crmActionAt: new Date(+NOW - 90000).toISOString() }, NOW), false);
+  assert.equal(changingInCrm({}, NOW), false);
 });
 
 test("later stages and paying customers aren't moved; a Lost or Deferred lead comes back", () => {

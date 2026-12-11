@@ -37,8 +37,11 @@ export function readBooking(body) {
 }
 
 // Cal.com sends nothing when a booking is deleted there, so the CRM asks about each upcoming one.
-// Not those booked in the last 2 minutes, which Cal.com may still be saving.
-export const toCheck = (crm, now) => crm.consults.filter((c) => c.calUid && c.status === "scheduled" && c.start > now && !(now - c.bookedAt < 120000));
+// Not those booked in the last 2 minutes, which Cal.com may still be saving, or being changed from the CRM.
+export const toCheck = (consults, now) => consults.filter((c) => c.calUid && c.status === "scheduled" && c.start > now && !(now - c.bookedAt < 120000) && !changingInCrm(c, now));
+
+// Being moved or cancelled with the CRM's own buttons (src/app/api/crm/cal): that tab saves the result
+export const changingInCrm = (c, now) => now - Date.parse(c.crmActionAt) < 60000;
 
 // The cancellation to save from Cal.com's answer about a booking, or null while it stands.
 // Only a clear "not found" counts: an error or a refused key changes nothing.
