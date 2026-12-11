@@ -57,7 +57,7 @@ async function call(name: string, args: Row) {
   const tool = toolNamed(name)!;
   try {
     const now = new Date();
-    const crm = { ...(await loadCrm(!!tool.chats, now)), templates: tool.templates ? await loadTemplates() : [], times: tool.times ? await freeTimes(tool.times(args, now)) : [] };
+    const crm = { ...(await loadCrm(tool.chats, now)), templates: tool.templates ? await loadTemplates() : [], times: tool.times ? await freeTimes(tool.times(args, now)) : [] };
     let done = tool.run(crm, args, now) as Result;
     // Changing the lead itself: check against it as it is right now, so what a teammate just did is kept
     if (done.write?.row) {
@@ -95,8 +95,8 @@ async function call(name: string, args: Row) {
 
 // shortcut: reads every lead on each call, as the CRM does when it opens; query only what a
 // tool needs once there are many thousands of leads.
-async function loadCrm(withChats: boolean, now: Date) {
-  const [rows, wa] = await Promise.all([loadCrmRows(), withChats ? loadWa(now) : null]);
+async function loadCrm(chats: unknown, now: Date) {
+  const [rows, wa] = await Promise.all([loadCrmRows(), chats ? loadWa(now, typeof chats === "number" ? chats * 86_400_000 : RECENT_MS) : null]);
   const crm = shapeCRM(rows);
   return { ...crm, chats: wa ? buildChats({ wa: mergeWa(EMPTY_WA, wa, now), leads: crm.leads, now }) : [] };
 }
@@ -137,8 +137,10 @@ async function loadLead(id: string) {
   return shapeCRM({ leads: data }).leads;
 }
 
-async function loadWa(now: Date) {
-  const since = new Date(now.getTime() - RECENT_MS).toISOString();
+// shortcut: loads every number's messages to read one chat; query that one number's
+// messages once there are many more.
+async function loadWa(now: Date, backMs: number) {
+  const since = new Date(now.getTime() - backMs).toISOString();
   const [messages, optedOut] = await Promise.all([
     fetchAllPages((from, to) =>
       supabase.from("whatsapp_messages").select("id, wa_phone, direction, message, created_at").gt("created_at", since).order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, to)

@@ -37,6 +37,17 @@ test("leads are found by name, number or stage, without phone numbers or address
   for (const t of ["find_leads", "get_lead", "read_chat"]) assert.doesNotMatch(JSON.stringify(run(t, { customer_id: "cw-c-0001" })), /9800000001|Secret/);
 });
 
+test("reading a chat shows 60 days of messages, newest up to the limit, with how many there are", () => {
+  const old = [msg("o1", 1, "inbound", 24 * 50, "Asked in October"), msg("o2", 1, "outbound", 24 * 49)];
+  const c = crm({ messages: [...old, msg("m3", 1, "inbound", 3, "Back again")] });
+  const full = run("read_chat", { customer_id: "CW-C-0001" }, c);
+  assert.equal(full.total_messages, 3);
+  assert.equal(full.messages[0].text, "Asked in October");
+  assert.deepEqual(run("read_chat", { customer_id: "CW-C-0001", limit: 1 }, c).messages.map((m) => m.text), ["Back again"]);
+  assert.equal(toolNamed("read_chat").chats, 60);
+  assert.equal(toolNamed("list_unanswered_chats").chats, true); // everything else stays at 30 days
+});
+
 test("unanswered chats leave out answered and opted-out ones; ones that can be answered come first", () => {
   const { chats } = run("list_unanswered_chats", {}, crm());
   assert.deepEqual(chats.map((c) => [c.customer_id, c.can_draft_reply]), [["CW-C-0001", true], ["CW-C-0004", true], ["CW-C-0002", false]]);

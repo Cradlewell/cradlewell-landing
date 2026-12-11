@@ -327,18 +327,19 @@ const DEFS = [
     },
   },
   {
-    name: "read_chat", title: "Read a chat", read: true, chats: true,
-    description: "A lead's WhatsApp messages from the last 30 days, oldest first, with the last_message_id that save_draft_reply needs.",
-    props: { customer_id: customerId, limit: limit(100, 30) }, required: ["customer_id"],
+    // chats: 60 = days of messages loaded; the other chat tools load 30
+    name: "read_chat", title: "Read a chat", read: true, chats: 60,
+    description: "A lead's WhatsApp messages from the last 60 days, oldest first, with the last_message_id that save_draft_reply needs. Shows the newest `limit` messages; total_messages says how many there are.",
+    props: { customer_id: customerId, limit: limit(300, 30) }, required: ["customer_id"],
     run(crm, args) {
       const l = leadOf(crm, args);
       const c = chatOf(crm, l);
-      if (!c) return { customer_id: l.customerId, name: l.name, messages: [], note: "No WhatsApp messages in the last 30 days." };
+      if (!c) return { customer_id: l.customerId, name: l.name, messages: [], note: "No WhatsApp messages in the last 60 days." };
       return {
-        customer_id: l.customerId, name: l.name, last_message_id: c.messages.at(-1).id,
+        customer_id: l.customerId, name: l.name, last_message_id: c.messages.at(-1).id, total_messages: c.messages.length,
         can_draft_reply: !noDraft(c), why_not: noDraft(c), draft_ready: draftFor(c, l),
         photos_you_can_send: savedPhotos(crm).map((r) => r.name.trim()),
-        messages: c.messages.slice(-limitOf(args, 100, 30)).map((m) => ({ at: when(m.at), from: m.from === "lead" ? "Customer" : "Cradlewell", text: cut(m.text, 4096) })),
+        messages: c.messages.slice(-limitOf(args, 300, 30)).map((m) => ({ at: when(m.at), from: m.from === "lead" ? "Customer" : "Cradlewell", text: cut(m.text, 4096) })),
       };
     },
   },
