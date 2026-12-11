@@ -344,6 +344,43 @@ const DEFS = [
     },
   },
   {
+    name: "search_chats", title: "Search chats", read: true, chats: 60,
+    description: "Leads whose WhatsApp messages contain all of the given words (any order, any case), newest match first, from up to the last 60 days. One row per lead, with its newest matching message and whether the customer is waiting for a reply.",
+    props: {
+      words: { type: "string", maxLength: 100, description: "e.g. night care, price, twins" },
+      within_days: { type: "integer", minimum: 1, maximum: 60, description: "Default 30" },
+      from: { type: "string", enum: ["customer", "cradlewell", "anyone"], description: "Whose messages to search. Default customer" },
+      limit: limit(50, 20),
+    },
+    required: ["words"],
+    run(crm, args, now) {
+      const words = text(args, "words", 100).toLowerCase().split(/\s+/);
+      const days = Math.min(60, Math.max(1, Math.trunc(Number(args.within_days)) || 30));
+      const from = args.from ?? "customer";
+      if (!["customer", "cradlewell", "anyone"].includes(from)) fail("from must be customer, cradlewell or anyone.");
+      const byId = new Map(crm.leads.map((l) => [l.id, l]));
+      let notLeads = 0;
+      const found = crm.chats.flatMap((c) => {
+        const hits = c.messages.filter((m) => now - m.at <= days * DAY && (from === "anyone" || (m.from === "lead") === (from === "customer"))
+          && words.every((w) => String(m.text ?? "").toLowerCase().includes(w)));
+        if (!hits.length) return [];
+        const l = byId.get(c.leadId);
+        if (!l) return notLeads++, []; // not a lead: Claude can't act on it, and its number stays hidden
+        const m = hits.at(-1);
+        return [{ at: m.at, row: {
+          customer_id: l.customerId, name: l.name, stage: l.stage, owner: l.owner, matching_messages: hits.length,
+          newest_match: { at: when(m.at), from: m.from === "lead" ? "Customer" : "Cradlewell", text: cut(m.text, 300) },
+          waiting_for_reply: needsHumanReply(c, now) && !c.optedOut,
+        } }];
+      }).sort((a, b) => b.at - a.at);
+      return {
+        searched: `${from === "anyone" ? "all" : from === "customer" ? "customers'" : "Cradlewell's"} messages from the last ${days} days`,
+        total: found.length, chats_not_linked_to_a_lead: notLeads,
+        leads: found.slice(0, limitOf(args, 50, 20)).map((f) => f.row),
+      };
+    },
+  },
+  {
     name: "list_follow_ups", title: "List follow-ups", read: true,
     description: "Open follow-ups, soonest first, for everyone or for the leads of one owner.",
     props: { when: { type: "string", enum: ["overdue", "today", "next_7_days", "next_30_days", "all"], description: "Default: overdue. all = every open one, overdue or later" }, owner: { type: "string", maxLength: 60, description: "Only leads with this owner; Unassigned = leads without one" }, limit: limit(100, 50) },

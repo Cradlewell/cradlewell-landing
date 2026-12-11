@@ -26,7 +26,7 @@ test("Claude can only read, and do the changes listed here", () => {
   // Marked destructive so Claude asks first; only a sent message and a consultation leave the CRM
   assert.deepEqual(TOOLS.filter((t) => t.annotations.destructiveHint).map((t) => t.name), ["correct_lead_details", "close_lead", "send_reply", "send_template", "book_consultation", "reschedule_consultation", "cancel_consultation"]);
   assert.deepEqual(TOOLS.filter((t) => t.annotations.openWorldHint).map((t) => t.name), ["send_reply", "send_template", "book_consultation", "reschedule_consultation", "cancel_consultation"]);
-  for (const t of TOOLS.filter((x) => x.annotations.readOnlyHint)) assert.equal(run(t.name, { customer_id: "CW-C-0001", date: "2026-12-12" }).write, undefined);
+  for (const t of TOOLS.filter((x) => x.annotations.readOnlyHint)) assert.equal(run(t.name, { customer_id: "CW-C-0001", date: "2026-12-12", words: "hello" }).write, undefined);
 });
 
 test("leads are found by name, number or stage, without phone numbers or addresses", () => {
@@ -46,6 +46,24 @@ test("reading a chat shows 60 days of messages, newest up to the limit, with how
   assert.deepEqual(run("read_chat", { customer_id: "CW-C-0001", limit: 1 }, c).messages.map((m) => m.text), ["Back again"]);
   assert.equal(toolNamed("read_chat").chats, 60);
   assert.equal(toolNamed("list_unanswered_chats").chats, true); // everything else stays at 30 days
+});
+
+test("chat search finds leads by words in their messages, newest first, without numbers or non-leads", () => {
+  const c = crm({ messages: [
+    msg("a1", 1, "inbound", 24 * 40, "Do you have NIGHT care?"), msg("a2", 1, "outbound", 24 * 39, "Yes, night care is 8pm-8am"),
+    msg("b1", 2, "inbound", 5, "night shift care price?"), msg("c1", 4, "inbound", 24 * 61, "night care please"),
+    { id: "x1", wa_phone: "919811111111", direction: "inbound", message: "night care", created_at: ago(2) },
+  ] });
+  const found = run("search_chats", { words: "care night" }, c);
+  assert.deepEqual([found.total, found.chats_not_linked_to_a_lead, found.leads.map((l) => l.customer_id)], [1, 1, ["CW-C-0002"]]);
+  assert.equal(found.leads[0].waiting_for_reply, true);
+  // 40 days back needs within_days; Cradlewell's own replies only when asked; over 60 days never
+  assert.deepEqual(run("search_chats", { words: "night care", within_days: 60 }, c).leads.map((l) => l.customer_id), ["CW-C-0002", "CW-C-0001"]);
+  assert.equal(run("search_chats", { words: "8pm", within_days: 60 }, c).total, 0);
+  assert.equal(run("search_chats", { words: "8pm", within_days: 60, from: "cradlewell" }, c).leads[0].newest_match.from, "Cradlewell");
+  assert.doesNotMatch(JSON.stringify(run("search_chats", { words: "night", within_days: 60, from: "anyone" }, c)), /98000|98111/);
+  refuses("search_chats", { words: " " }, /words is required/, c);
+  refuses("search_chats", { words: "care", from: "nurse" }, /from must be/, c);
 });
 
 test("unanswered chats leave out answered and opted-out ones; ones that can be answered come first", () => {
