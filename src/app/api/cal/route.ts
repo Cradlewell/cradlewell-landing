@@ -11,10 +11,12 @@ import { shapeCRM } from "@/components/crm-v2/data";
    Cal.com webhook: https://www.cradlewell.com/api/cal
    Set in Cal.com under Settings → Developer → Webhooks, for Booking created,
    rescheduled and cancelled. Each booking lands on the lead with that phone
-   number (a new lead if there is none). One way only: nothing is sent to Cal.com
-   or to the customer. The webhook's secret is CAL_WEBHOOK_SECRET in Vercel;
+   number (a new lead if there is none). Nothing is sent to Cal.com or to the
+   customer from here. The webhook's secret is CAL_WEBHOOK_SECRET in Vercel;
    without it every request is refused.
    ========================================================================== */
+
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   const raw = await req.text();
@@ -30,19 +32,33 @@ export async function POST(req: NextRequest) {
   const booking = readBooking(body);
   if (!booking) return NextResponse.json({ ok: true, ignored: true });
 
+  // Booked with the CRM's own button: that tab saves it. Look again once it has had time to,
+  // so a booking isn't lost if the tab was closed.
+  if (booking.fromCrm) {
+    after(async () => {
+      await new Promise((r) => setTimeout(r, 15_000));
+      if (await store(booking)) await markChanged(supabase);
+    });
+    return NextResponse.json({ ok: true });
+  }
+  const changed = await store(booking);
+  if (changed === null) return NextResponse.json({ error: "Couldn't save the booking" }, { status: 500 });
+  if (changed) after(() => markChanged(supabase)); // open CRM tabs load it within seconds
+  return NextResponse.json({ ok: true });
+}
+
+// true: saved. false: the CRM already had it. null: it couldn't be saved.
+async function store(booking: NonNullable<ReturnType<typeof readBooking>>) {
   // Twice, from fresh data: Cal.com may not send it again, and a lead with this number can appear in between
   for (let attempt = 1; ; attempt++) {
     try {
       const write = bookingWrite(shapeCRM(await loadCrmRows()), booking, new Date()) as Write | null;
-      if (write) {
-        await save(write);
-        after(() => markChanged(supabase)); // open CRM tabs load it within seconds
-      }
+      if (write) await save(write);
       console.log(`[cal] ${booking.kind} ${booking.uid}${write ? ` saved on ${write.lead.id}` : ": nothing to change"}`);
-      return NextResponse.json({ ok: true });
+      return !!write;
     } catch (err) {
       console.error(`[cal] ${booking.kind} ${booking.uid}, attempt ${attempt}`, err);
-      if (attempt === 2) return NextResponse.json({ error: "Couldn't save the booking" }, { status: 500 });
+      if (attempt === 2) return null;
     }
   }
 }

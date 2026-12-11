@@ -1136,7 +1136,7 @@ function StageExtraModal({ pending, count, lead, consults = [], onCancel, onConf
           <div className="flex justify-end px-5 pb-5"><SecondaryButton onClick={onCancel}>OK</SecondaryButton></div>
         </Modal>
       );
-    return <BookConsultModal leads={[lead]} consults={consults} now={new Date()} initial={{ leadName: lead.name }} onClose={onCancel} onBook={(b) => onConfirm({ consult: b })} />;
+    return <BookConsultModal leads={[lead]} consults={consults} now={new Date()} initial={{ lead }} onClose={onCancel} onBook={(b) => onConfirm({ consult: b })} />;
   }
   return <LostOrDeferModal pending={pending} count={count} onCancel={onCancel} onConfirm={onConfirm} />;
 }
@@ -3169,14 +3169,14 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
   const closeMenu = useCallback(() => setMenu(null), []);
 
   /* ----- mutations with undo ----- */
-  const mutate = (ids, patchFn, message) => {
+  const mutate = (ids, patchFn, message, canUndo = true) => {
     const snapshot = leads;
     const idSet = new Set(ids);
     setLeads((prev) => prev.map((l) => (idSet.has(l.id) ? { ...l, ...patchFn(l) } : l)));
-    showToast(message, () => {
+    showToast(message, canUndo ? () => {
       setLeads(snapshot);
       dismissToast();
-    });
+    } : undefined);
   };
   const nameOrCount = (ids) => (ids.length === 1 ? leads.find((l) => l.id === ids[0])?.name : `${ids.length} leads`);
 
@@ -3191,7 +3191,8 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
     mutate(
       ids,
       (l) => stagePatch(l, stage, extra),
-      stage === "Won" ? `${nameOrCount(ids)} ${ids.length > 1 ? "are" : "is"} now in Paid customers` : extra.consult ? `Consult booked for ${nameOrCount(ids)} · ${fmtDay(extra.consult.start)}, ${fmtTime(extra.consult.start)}` : `Moved ${nameOrCount(ids)} to ${stage}`
+      stage === "Won" ? `${nameOrCount(ids)} ${ids.length > 1 ? "are" : "is"} now in Paid customers` : extra.consult ? `Consult booked for ${nameOrCount(ids)} · ${fmtDay(extra.consult.start)}, ${fmtTime(extra.consult.start)}` : `Moved ${nameOrCount(ids)} to ${stage}`,
+      !extra.consult?.calUid // booked in Cal.com: cancelled there
     );
   };
   const requestStage = (ids, stage) => {
@@ -4555,9 +4556,9 @@ const INBOX_FILTERS = [
   { id: "unread", label: "Unread", fn: (c) => c.unread },
 ];
 
-// Sends through /api/crm/whatsapp. Errors carry the server's own wording.
-async function postWa(body) {
-  const res = await fetch("/api/crm/whatsapp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+// Sends through /api/crm/whatsapp (or books through /api/crm/cal). Errors carry the server's own wording.
+async function postWa(body, url = "/api/crm/whatsapp") {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await res.json().catch(() => ({}));
   if (res.status === 401) {
     window.location.href = crmPath("/crm/login");
@@ -4847,7 +4848,7 @@ function InboxComposer({ chat, lead, name, draft, suggestion, onDiscardSuggestio
 // The chat with the newest message
 const latestChatId = (chats) => chats.reduce((best, c) => (!best || (lastMessage(c)?.at || 0) > (lastMessage(best)?.at || 0) ? c : best), null)?.id;
 
-function InboxPage({ chats, wa, onContactRead, leads, setLeads, setFollowups, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey, openRequest, onSent, onReload, onChatDeleted }) {
+function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, setLeads, setFollowups, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey, openRequest, onSent, onReload, onChatDeleted }) {
   const [filter, setFilter] = useState("all");
   // Clicking Inbox in the sidebar always lands on All, with the latest chat open
   useEffect(() => {
@@ -5167,11 +5168,13 @@ ${text}` : "📷 Photo") : text, at: new Date() });
           pending={pendingStage}
           count={1}
           lead={leads.find((l) => l.id === pendingStage.ids[0])}
+          consults={consults}
           onCancel={() => setPendingStage(null)}
           onConfirm={(extra) => {
             const id = pendingStage.ids[0];
             const l = leads.find((x) => x.id === id);
             if (pendingStage.stage === "Won") recordWin(id, extra);
+            if (extra.consult) onBookConsult(extra.consult);
             updateLead(id, stagePatch(l, pendingStage.stage, extra));
             logEvent(id, { id: uid(), type: "stage", from: l.stage, to: pendingStage.stage, by: ME, at: new Date(), extra: stageEventExtra(pendingStage.stage, extra) });
             setPendingStage(null);
@@ -5918,14 +5921,14 @@ const consultStatus = (c, now, nextId) => {
   if (c.confirmed) return { key: "upcoming", label: "Confirmed", cls: "bg-blue-50 text-blue-700", dot: "bg-blue-500" };
   return { key: "upcoming", label: "Awaiting reply", cls: "bg-surface-hover text-ink-3", dot: "bg-stone-400" };
 };
+const isTaken = (consults, s, excludeId) => consults.some((c) => c.id !== excludeId && c.status !== "noshow" && c.status !== "cancelled" && Math.abs(c.start - s) < 30 * 60000);
 const freeSlots = (consults, date, now, excludeId) => {
   const out = [];
   for (let m = 9 * 60; m <= 20 * 60 + 30; m += 30) {
     const s = startOfDay(date);
     s.setMinutes(m);
     if (s < now) continue;
-    const clash = consults.some((c) => c.id !== excludeId && c.status !== "noshow" && c.status !== "cancelled" && Math.abs(c.start - s) < 30 * 60000);
-    if (!clash) out.push(s);
+    if (!isTaken(consults, s, excludeId)) out.push(s);
   }
   return out;
 };
@@ -5951,18 +5954,53 @@ const eventLine = (e) => {
 /* ---------- Book modal ---------- */
 
 function BookConsultModal({ leads, consults, now, initial = {}, onClose, onBook }) {
-  const [leadName, setLeadName] = useState(initial.leadName || "");
+  // Name and number: leads can share a name, and the booking goes to this number
+  const label = (l) => `${l.name} · ${phoneText(l) || l.customerId}`;
+  const [leadLabel, setLeadLabel] = useState(() => (initial.lead ? label(initial.lead) : ""));
   const [date, setDate] = useState(() => toLocalInput(initial.date || atTen(1)).slice(0, 10));
   const [slot, setSlot] = useState(initial.date ? initial.date.getTime() : null);
   const [mode, setMode] = useState("Phone");
   const [note, setNote] = useState("");
-  const lead = leads.find((l) => l.name === leadName);
-  const slots = freeSlots(consults, new Date(`${date}T00:00:00`), now);
+  const [cal, setCal] = useState(null); // Cal.com's free times for `key`
+  const [tries, setTries] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const lead = leads.find((l) => label(l) === leadLabel);
+  const key = `${date}:${tries}`;
+  useEffect(() => {
+    let live = true;
+    const day = new Date(`${date}T00:00:00`);
+    if (isNaN(day)) return;
+    fetch(`/api/crm/cal?start=${day.toISOString()}`, { cache: "no-store" })
+      .then((r) => r.json().then((j) => ({ ok: r.ok, ...j })))
+      .then((j) => live && setCal(j.ok ? { key, ...j } : { key, error: j.error || "Couldn't load the free times." }))
+      .catch(() => live && setCal({ key, error: "Couldn't load the free times. Check your connection." }));
+    return () => { live = false; };
+  }, [date, key]);
+  const loading = cal?.key !== key;
+  const offline = !loading && cal?.connected === false; // no key in Vercel yet: the CRM's own calendar, as before
+  const slots = offline ? freeSlots(consults, new Date(`${date}T00:00:00`), now) : loading ? [] : (cal?.slots || []).map((s) => new Date(s)).filter((s) => !isTaken(consults, s));
+  const picked = slots.some((s) => s.getTime() === slot);
+  const close = busy ? () => {} : onClose;
+  const submit = async () => {
+    const b = { leadId: lead.id, start: new Date(slot), note: note.trim() };
+    if (offline) return onBook({ ...b, mode });
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await postWa({ name: lead.name, phone: lead.phone, start: b.start.toISOString() }, "/api/crm/cal");
+      onBook({ ...b, id: `cal-${r.uid}`, calUid: r.uid, start: new Date(r.start), duration: r.duration, meetUrl: r.meetUrl, mode: "Video" });
+    } catch (e) {
+      setError(e instanceof TypeError ? "The connection dropped. Wait a minute and check Consultations before trying again." : e.message);
+      setTries((n) => n + 1); // show what is still free
+    }
+    setBusy(false);
+  };
   return (
-    <Modal title="Book consultation" onClose={onClose} width={520}>
+    <Modal title="Book consultation" onClose={close} width={520}>
       <div className="p-5 space-y-4">
         <Field label="Lead" required>
-          <SearchSelect value={leadName} onChange={setLeadName} options={leads.filter((l) => !["Won", "Lost"].includes(l.stage)).map((l) => l.name)} placeholder="Search leads" />
+          <SearchSelect value={leadLabel} onChange={setLeadLabel} options={leads.filter((l) => !["Won", "Lost"].includes(l.stage)).map(label)} placeholder="Search leads" />
           {lead && <div className="mt-1.5 text-small text-ink-4 tabular-nums">{lead.customerId} · {phoneText(lead)} · {leadCareLine(lead, now)}</div>}
         </Field>
         <div className="grid grid-cols-2 gap-4">
@@ -5971,7 +6009,11 @@ function BookConsultModal({ leads, consults, now, initial = {}, onClose, onBook 
           </Field>
         </div>
         <Field label="Free slots · 30 min" required>
-          {slots.length ? (
+          {loading && date ? (
+            <div className="text-body text-ink-4">Loading free times from Cal.com…</div>
+          ) : !loading && cal.error ? (
+            <div className="text-body text-red-700">{cal.error} <button type="button" onClick={() => setTries((n) => n + 1)} className="underline underline-offset-2">Try again</button></div>
+          ) : slots.length ? (
             <div className="grid grid-cols-5 gap-1.5 max-h-[132px] overflow-y-auto pr-1">
               {slots.map((s) => (
                 <button key={s.getTime()} type="button" onClick={() => setSlot(s.getTime())} className={`h-8 rounded-md border text-small tabular-nums transition-colors duration-150 ${slot === s.getTime() ? "border-brand bg-brand text-white" : "border-line-control text-ink-2 hover:border-line-heavy"}`}>
@@ -5983,22 +6025,23 @@ function BookConsultModal({ leads, consults, now, initial = {}, onClose, onBook 
             <div className="text-body text-ink-4">No free slots this day. Try another date</div>
           )}
         </Field>
-        <Field label="Mode">
+        {offline ? <Field label="Mode">
           <div className="flex h-9 w-[220px] rounded-md border border-line-control p-0.5">
             {[["Phone", Phone], ["Video", Video]].map(([m, Icon]) => (
               <button key={m} type="button" onClick={() => setMode(m)} className={`flex-1 rounded text-small inline-flex items-center justify-center gap-1.5 transition-colors duration-150 ${mode === m ? "bg-surface-active font-medium" : "text-ink-4 hover:text-ink"}`}><Icon className="h-3.5 w-3.5" /> {m}</button>
             ))}
           </div>
-        </Field>
+          <div className="mt-1.5 text-small text-amber-700">Cal.com isn&apos;t connected, so this is saved in the CRM only.</div>
+        </Field> : <div className="text-small text-ink-4">Booked in Cal.com as a Google Meet video call. Cal.com gets the lead&apos;s name and phone number, not your note.</div>}
         <Field label="Note">
           <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Husband joining, NICU discharge plan" className={`${inputCls} h-auto py-2 resize-none`} />
         </Field>
       </div>
       <div className="flex items-center justify-between gap-2 px-5 py-4 border-t border-line">
-        <span />
-        <div className="flex gap-2">
-          <SecondaryButton onClick={onClose}>Cancel</SecondaryButton>
-          <PrimaryButton disabled={!lead || !slot} onClick={() => onBook({ leadId: lead.id, start: new Date(slot), mode, note: note.trim() })}>Book consultation</PrimaryButton>
+        <span role="alert" className="min-w-0 text-small text-red-700">{error}</span>
+        <div className="flex shrink-0 gap-2">
+          <SecondaryButton disabled={busy} onClick={onClose}>Cancel</SecondaryButton>
+          <PrimaryButton disabled={!lead || !picked || busy} onClick={submit}>{busy ? "Booking…" : "Book consultation"}</PrimaryButton>
         </div>
       </div>
     </Modal>
@@ -6559,7 +6602,8 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     updateLead(l.id, { ...(early ? { stage: "Consult booked" } : {}), nextFollowUp: b.start, nextAction: "Consultation" });
     setBookOpen(null);
     setSelectedId(nc.id);
-    showToast(`Consult booked for ${l.name} · ${fmtDay(b.start)}, ${fmtTime(b.start)}`, () => {
+    // A Cal.com booking can't be undone here: it is cancelled in Cal.com
+    showToast(`Consult booked for ${l.name} · ${fmtDay(b.start)}, ${fmtTime(b.start)}`, b.calUid ? undefined : () => {
       setConsults((cs) => cs.filter((c) => c.id !== nc.id));
       dismissToast();
     });
@@ -6804,7 +6848,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
   const tabDef = TABS.find((t) => t.id === tab);
   const rows = consults.filter(tabDef.fn).sort((a, b) => (a.start - b.start) * tabDef.sort);
 
-  const rebook = (c) => setBookOpen({ leadName: leadById(c.leadId)?.name });
+  const rebook = (c) => setBookOpen({ lead: leadById(c.leadId) });
 
   const actionFor = (c, st) => {
     const base = "h-8 rounded-lg px-3 text-body font-medium inline-flex items-center gap-1.5 transition-colors duration-150";
@@ -7273,7 +7317,7 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
         ...(t[id] || buildTimeline(l)),
       ],
     }));
-    showToast(to === "Won" ? `${l.name} is now a paid customer` : `${l.name} moved to ${to}`, () => {
+    showToast(to === "Won" ? `${l.name} is now a paid customer` : `${l.name} moved to ${to}`, extra.consult?.calUid ? undefined : () => {
       setLeads((prev) => prev.map((x) => (x.id === id ? snapshot : x)));
       setTimelines((t) => ({ ...t, [id]: (t[id] || []).filter((e) => e.id !== evId) }));
       dismissToast();
@@ -10092,6 +10136,8 @@ function CRMApp({ initial }) {
             />
           ) : activeNav === "inbox" ? (
             <InboxPage
+              consults={consults}
+              onBookConsult={bookConsult}
               chats={chats}
               wa={wa}
               onContactRead={markContactRead}

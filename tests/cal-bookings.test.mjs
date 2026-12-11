@@ -2,7 +2,7 @@
 // Run with: npm test. Fixtures only: nothing here calls the database.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bookingWrite, readBooking } from "../src/lib/cal-bookings.js";
+import { FROM_CRM, bookingWrite, readBooking } from "../src/lib/cal-bookings.js";
 import { pack, shapeCRM } from "../src/components/crm-v2/data.js";
 
 const NOW = new Date("2026-12-11T10:00:00+05:30");
@@ -18,7 +18,7 @@ const hook = (triggerEvent, over = {}) => ({
   },
 });
 const write = (event, over, c = crm()) => bookingWrite(c, readBooking(hook(event, over)), NOW);
-const booked = (over = {}) => ({ id: "cal-u1", leadId: "L1", calUid: "u1", status: "scheduled", start: new Date(START), duration: 30, mode: "Video", bookedAt: NOW, ...over });
+const booked = (over = {}) => ({ id: "cal-u1", leadId: "L1", calUid: "u1", status: "scheduled", start: new Date(START), duration: 30, mode: "Video", meetUrl: "https://meet.google.com/abc", bookedAt: NOW, ...over });
 
 test("a test ping, a request and a broken payload change nothing", () => {
   for (const b of [hook("PING"), hook("BOOKING_REQUESTED"), hook("BOOKING_CREATED", { startTime: "soon" }), hook("BOOKING_CREATED", { uid: "" }), {}, null]) assert.equal(readBooking(b), null);
@@ -44,6 +44,17 @@ test("a booking lands on the lead with that number and moves it to Consult booke
 test("the same booking delivered twice is saved once", () => {
   assert.equal(write("BOOKING_CREATED", {}, crm([lead()], [booked()])), null);
   assert.equal(write("BOOKING_CREATED", {}, crm([lead()], [booked({ status: "cancelled" })])), null);
+});
+
+test("a booking made in the CRM is marked, and only a missing video link is added to it", () => {
+  const metadata = { from: FROM_CRM, videoCallUrl: "https://meet.google.com/abc" };
+  assert.equal(readBooking(hook("BOOKING_CREATED", { metadata })).fromCrm, true);
+  assert.equal(readBooking(hook("BOOKING_CANCELLED", { metadata })).fromCrm, false); // cancelled in Cal.com: the CRM has to follow at once
+  assert.equal(readBooking(hook("BOOKING_CREATED")).fromCrm, false);
+  const w = write("BOOKING_CREATED", { metadata }, crm([lead()], [booked({ meetUrl: null })]));
+  assert.deepEqual(Object.keys(w), ["lead", "consult"]);
+  assert.equal(w.consult.meetUrl, "https://meet.google.com/abc");
+  assert.equal(write("BOOKING_CREATED", { metadata }, crm([lead()], [booked({ meetUrl: "https://meet.google.com/x" })])), null);
 });
 
 test("later stages and paying customers aren't moved; a Lost or Deferred lead comes back", () => {

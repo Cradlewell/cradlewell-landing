@@ -8,6 +8,7 @@ import { tomorrowAt } from "../components/crm-v2/myday.js";
 
 const KINDS = { BOOKING_CREATED: "created", BOOKING_RESCHEDULED: "moved", BOOKING_CANCELLED: "cancelled" };
 const BOOKED = "Consult booked";
+export const FROM_CRM = "cradlewell-crm"; // marks a booking made with the CRM's own button (src/app/api/crm/cal)
 const IST = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
 const str = (v, max) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const value = (r) => (r && typeof r === "object" ? r.value : r); // answers come as { label, value }
@@ -25,6 +26,7 @@ export function readBooking(body) {
   const meetUrl = [p.metadata?.videoCallUrl, p.videoCallData?.url, p.location].find((u) => /^https:\/\//i.test(u || "")) || null;
   return {
     kind, uid, start, phone, meetUrl,
+    fromCrm: kind === "created" && p.metadata?.from === FROM_CRM,
     oldUid: str(p.rescheduleUid, 100),
     name: str(who.name, 80),
     duration: Math.round((new Date(p.endTime) - start) / 60000) || 30,
@@ -63,7 +65,8 @@ export function bookingWrite(crm, b, now) {
     return write;
   }
 
-  if (at(b.uid)) return null; // delivered twice
+  const saved = at(b.uid); // delivered twice, or booked in the CRM: at most the video link is still missing
+  if (saved) return b.meetUrl && !saved.meetUrl && live(saved) ? { lead: { id: saved.leadId }, consult: { ...saved, meetUrl: b.meetUrl } } : null;
   const old = b.kind === "moved" ? live(at(b.oldUid)) : null;
   const known = (old && crm.leads.find((x) => x.id === old.leadId)) || crm.leads.find((x) => waKey(x.phone) === b.phone);
   if (!known && b.phone.length < 10) throw new Error(`booking ${b.uid} has no usable phone number`);
