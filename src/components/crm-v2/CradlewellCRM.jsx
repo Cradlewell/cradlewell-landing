@@ -16,7 +16,7 @@ import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, c
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
-import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, HOSPITALS, ZONES, SERVICES } from "./data";
+import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, HOSPITALS, ZONES, SERVICES, SOURCES, NEXT_ACTION_BY_STAGE } from "./data";
 import { MYDAY_RULES, TASK_KINDS, applyOutcome, buildMyDay, dueText, followUpDatesToTasks, istAt, istDayDiff, istParts, reconcileTasks, taskVisible } from "./myday";
 import MyDay from "./MyDayPage";
 
@@ -527,7 +527,6 @@ function PlaceholderPage({ item }) {
 
 // Single-user CRM: every action is done by "you"
 const ME = "You";
-const SOURCES = ["WhatsApp", "Website", "Aria Chat", "Walk-in", "Meta ad", "Instagram", "Hospital referral", "Referral"];
 // Postnatal program a "Baby born" family is interested in (Leads → Baby born, lead record → Care requirements)
 const POSTNATAL_PROGRAMS = ["Nursing care", "Lactation", "Yoga", "Nutrition", "Mental therapy"];
 // Prenatal program a pregnancy lead is interested in (Leads → Pregnancy, lead record → Care requirements)
@@ -1840,17 +1839,6 @@ function HeaderIconButton({ title, active, onClick, children }) {
    LEAD RECORD PAGE
    ========================================================================== */
 
-const NEXT_ACTION_BY_STAGE = {
-  New: "First message to understand needs",
-  Qualified: "Book a consult",
-  "Consult booked": "Consultation",
-  "Consult done": "Share plan and payment link",
-  "Payment pending": "Check on the payment link",
-  Won: "Onboarding message before care starts",
-  Deferred: "Reconnect as promised",
-  Lost: "",
-};
-
 // Quick replies: type "/" in a WhatsApp reply box. Editable in Settings → Quick
 // replies (saved for the whole team); these are the starting set. Placeholders in
 // curly braces are filled from the lead, with a sensible wording when it's unknown.
@@ -2235,7 +2223,7 @@ export function describeEvent(ev) {
     case "stage": return [/Consult/.test(ev.to) ? "consult" : "stage", ev.to === "Consult booked" ? "Consult booked" : ev.to === "Consult done" ? "Consult done" : "Stage changed", ev.to === "Consult booked" && ev.when ? `for ${shortWhen(ev.when)}` : `${ev.from} → ${ev.to}${ev.extra ? ` · ${ev.extra}` : ""}`];
     case "created": return ["created", "Lead created", ev.source ? `from ${ev.source}` : ""];
     case "note": return ["note", ev.by === "Claude" ? "Note by Claude" : "Note added", ev.text];
-    case "followup": return ["followup", ev.done ? "Follow-up done" : ev.snoozed ? "Follow-up moved" : ev.by === "Claude" ? "Follow-up set by Claude" : "Follow-up set", ev.done ? [ev.outcome, ev.action, ev.kind && ev.notes].filter(Boolean).join(" · ") : ev.when ? `${fmtDay(ev.when)}, ${fmtTime(ev.when)}${ev.action ? ` · ${ev.action}` : ""}` : ""];
+    case "followup": return ["followup", ev.done ? (ev.by === "Claude" ? "Follow-up done by Claude" : "Follow-up done") : ev.snoozed ? "Follow-up moved" : ev.by === "Claude" ? "Follow-up set by Claude" : "Follow-up set", ev.done ? [ev.outcome, ev.action, ev.kind && ev.notes].filter(Boolean).join(" · ") : ev.when ? `${fmtDay(ev.when)}, ${fmtTime(ev.when)}${ev.action ? ` · ${ev.action}` : ""}` : ""];
     case "file": return ["file", "File added", ev.name];
     case "service": return ["service", "Service sold", `${EXPERT[ev.expert]?.name || ""}${ev.pack > 1 ? ` · pack of ${ev.pack}` : ""}`];
     case "edit": return ["stage", "Details updated", ev.text || ev.field || ""];

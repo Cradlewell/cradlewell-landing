@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { TOOLS, ToolError, toolNamed } from "../src/lib/claude-tools.js";
 import { answer, keyMatches } from "../src/lib/mcp-core.ts";
 import { buildChats, draftFor, EMPTY_WA, mergeWa } from "../src/components/crm-v2/whatsapp-inbox.js";
-import { shapeCRM } from "../src/components/crm-v2/data.js";
+import { pack, shapeCRM } from "../src/components/crm-v2/data.js";
 
 const NOW = new Date("2026-12-11T10:00:00+05:30");
 const ago = (h) => new Date(NOW.getTime() - h * 3600000).toISOString();
@@ -20,8 +20,8 @@ function crm({ leads = [lead(1), lead(2), lead(3, { stage: "Lost" }), lead(4), l
 const run = (name, args = {}, c = crm()) => toolNamed(name).run(c, args, NOW);
 const refuses = (name, args, pattern, c) => assert.throws(() => run(name, args, c), (e) => e instanceof ToolError && pattern.test(e.message));
 
-test("Claude can only read, add notes and follow-ups, move a follow-up, fill in missing details, and save or send a reply", () => {
-  assert.deepEqual(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ["add_note", "add_follow_up", "reschedule_follow_up", "fill_lead_details", "save_draft_reply", "send_reply"]);
+test("Claude can only read, and do the changes listed here", () => {
+  assert.deepEqual(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ["add_note", "add_follow_up", "reschedule_follow_up", "fill_lead_details", "create_lead", "change_stage", "change_owner", "complete_follow_up", "mark_chat_resolved", "save_draft_reply", "send_reply"]);
   // Marked destructive so Claude asks before it sends
   assert.deepEqual(TOOLS.filter((t) => t.annotations.destructiveHint).map((t) => t.name), ["send_reply"]);
   for (const t of TOOLS.filter((x) => x.annotations.readOnlyHint)) assert.equal(run(t.name, { customer_id: "CW-C-0001" }).write, undefined);
@@ -130,6 +130,76 @@ test("only missing details are filled in; what is already there is never replace
   no({ due_date: "2027-02-10", baby_born_on: "2026-12-01" }, {}, /not both/);
   no({ services: ["Cooking"] }, {}, /must be one or more/);
   no({}, {}, /at least one/);
+});
+
+test("a new lead needs a real, new number, and is saved like one added in the CRM", () => {
+  const ok = { name: "Asha", phone: "+91 98450 12345", source: "Referral", due_date: "2027-02-10", area: "hebbal" };
+  const { write, ...shown } = run("create_lead", ok);
+  const { meta, ...row } = write.create;
+  assert.deepEqual([row.name, row.phone, row.stage, row.source, row.owner, row.zone, row.baby_status], ["Asha", "9845012345", "New", "Referral", "Unassigned", "Hebbal", "Expecting"]);
+  assert.doesNotMatch(JSON.stringify([shown, write.event]), /9845012345/);
+  // What is saved loads back as a new lead nobody has contacted yet
+  const [l] = shapeCRM({ leads: [{ ...row, customer_no: 9, meta: pack(meta) }] }).leads;
+  assert.deepEqual([l.customerId, l.careKind, l.careUnknown, +l.dueDate, l.lastActivity.none], ["CW-C-0009", "P", false, Date.parse("2027-02-10T00:00:00+05:30"), true]);
+  refuses("create_lead", { ...ok, phone: "098000 00001" }, /already a lead: Parent 1/);
+  for (const phone of ["98450", "1234567890", "+971 50 123 4567", "+1 984 501 2345"]) refuses("create_lead", { ...ok, phone }, /10-digit Indian/);
+  refuses("create_lead", { ...ok, source: "Friend" }, /source must be/);
+  refuses("create_lead", { ...ok, name: " " }, /name is required/);
+});
+
+test("a stage changes only between open stages", () => {
+  const { write, was } = run("change_stage", { customer_id: "CW-C-0001", stage: "qualified" });
+  assert.equal(was, "New");
+  assert.deepEqual([write.row, write.meta.nextAction, write.event.from, write.event.to], [{ stage: "Qualified" }, "Book a consult", "New", "Qualified"]);
+  for (const stage of ["Won", "lost", "Deferred", "Consult booked", "Nope"]) refuses("change_stage", { customer_id: "CW-C-0001", stage }, /can't move a lead to/);
+  refuses("change_stage", { customer_id: "CW-C-0003", stage: "Qualified" }, /is Lost. Only the team/);
+  refuses("change_stage", { customer_id: "CW-C-0001", stage: "New" }, /already in New/);
+});
+
+test("an owner is set, spelled as the CRM has it, or removed", () => {
+  const c = crm({ leads: [lead(1), lead(2, { owner: "Jyoti" })] });
+  const { write } = run("change_owner", { customer_id: "CW-C-0001", owner: "jyoti" }, c);
+  assert.deepEqual([write.row, write.event.text], [{ owner: "Jyoti" }, "Owner changed by Claude · Unassigned to Jyoti"]);
+  assert.deepEqual(run("change_owner", { customer_id: "CW-C-0002", owner: "unassigned" }, c).write.row, { owner: "Unassigned" });
+  refuses("change_owner", { customer_id: "CW-C-0002", owner: "Jyoti" }, /already the owner/, c);
+});
+
+test("a follow-up is completed with what happened and the next step, as the CRM's own form does", () => {
+  const fu = (id, lead_id, over = {}) => ({ id, lead_id, type: "WhatsApp", due_at: ago(1), note: "Call back", completed: false, created_at: ago(9), ...over });
+  const c = crm({ leads: [lead(1), lead(2, { stage: "Won" }), lead(3, { stage: "Lost" })], followups: [fu("f1", "L1"), fu("f2", "L2"), fu("f3", "L3"), fu("f4", "L1", { completed: true })] });
+  const ok = { customer_id: "CW-C-0001", follow_up_id: "f1", outcome: "Interested", what_happened: "Wants night care", next_due: "2026-12-14T11:00", channel: "Call" };
+  const { write, stage } = run("complete_follow_up", ok, c);
+  assert.equal(stage, "Qualified");
+  assert.deepEqual([write.done.id, write.done.status, write.done.outcome, write.done.completedBy], ["f1", "done", "Interested", "Claude"]);
+  assert.deepEqual([write.followup.status, write.followup.due], ["open", new Date("2026-12-14T05:30:00Z")]);
+  assert.deepEqual([write.row, "stage" in write.meta, write.meta.lastContact.how], [{ stage: "Qualified" }, false, "Call"]);
+  assert.deepEqual(write.event.map((e) => [e.type, e.by]), [["stage", "Claude"], ["followup", "Claude"], ["followup", "Claude"]]);
+
+  const wait = run("complete_follow_up", { ...ok, outcome: "Not now", next_action: "Back from hometown" }, c).write;
+  assert.deepEqual([wait.followup, wait.row, wait.meta.waiting.reason], [undefined, undefined, "Back from hometown"]);
+  const happy = run("complete_follow_up", { customer_id: "CW-C-0002", follow_up_id: "f2", outcome: "Customer satisfied", what_happened: "All good" }, c).write;
+  assert.equal(happy.followup, undefined);
+
+  // A next step moves an open follow-up the lead already has instead of adding a twin
+  const two = crm({ followups: [fu("f1", "L1"), fu("f5", "L1")] });
+  assert.equal(run("complete_follow_up", ok, two).write.followup.id, "f5");
+
+  const no = (over, pattern) => refuses("complete_follow_up", { ...ok, ...over }, pattern, c);
+  no({ next_due: undefined }, /next_due is required/);
+  no({ next_due: "2026-12-10T11:00" }, /next_due must be in the future/);
+  no({ what_happened: "" }, /what_happened is required/);
+  for (const outcome of ["Not interested", "Service purchased", "Payment received", "Consultation booked", "Nope"]) no({ outcome }, /outcome must be one of/);
+  no({ follow_up_id: "f4" }, /no open follow-up/);
+  no({ customer_id: "CW-C-0003", follow_up_id: "f3" }, /is Lost/);
+});
+
+test("a chat marked resolved leaves the unanswered list until the customer writes again", () => {
+  const { write } = run("mark_chat_resolved", { customer_id: "CW-C-0001", last_message_id: "m3" });
+  const after = (messages) => run("list_unanswered_chats", {}, crm({ leads: [lead(1, { meta: pack(write.meta) })], messages })).total;
+  assert.equal(after([msg("m3", 1, "inbound", 3)]), 0);
+  assert.equal(after([msg("m3", 1, "inbound", 3), msg("m9", 1, "inbound", 2.99)]), 1);
+  refuses("mark_chat_resolved", { customer_id: "CW-C-0001", last_message_id: "m1" }, /newer message/);
+  refuses("mark_chat_resolved", { customer_id: "CW-C-0005", last_message_id: "m7" }, /team wrote last/);
 });
 
 test("only the exact key gets in, and a missing or short key lets nobody in", () => {
