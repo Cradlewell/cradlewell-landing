@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
-import { FROM_CRM } from "@/lib/cal-bookings";
+import { FROM_CRM, bookingWrite, goneBooking, toCheck } from "@/lib/cal-bookings";
+import { markChanged } from "@/lib/crm-changes";
+import { loadCrmRows } from "@/lib/crm-rows";
+import { save, type Write } from "@/lib/crm-save";
+import { supabase } from "@/lib/supabase-server";
+import { shapeCRM } from "@/components/crm-v2/data";
 import { isWaUser, toWaNumber } from "@/lib/whatsapp-core";
 
 /* ==========================================================================
@@ -8,6 +13,7 @@ import { isWaUser, toWaNumber } from "@/lib/whatsapp-core";
    GET  ?start=ISO  → Cal.com's free times in the 24 hours from `start`.
                       { connected: false } until CAL_API_KEY is set in Vercel.
    POST { name, phone, start } → books it and returns what the consultation stores.
+   PUT  → cancels here the upcoming consultations deleted or cancelled in Cal.com.
    The CRM tab saves the consultation; src/app/api/cal adds it if the tab didn't.
    ========================================================================== */
 
@@ -79,4 +85,28 @@ export async function POST(req: NextRequest) {
   }
   // No clear answer: it may exist. The webhook adds it to the CRM if so.
   return fail("Cal.com didn't confirm this booking. Wait a minute and check Consultations before trying again.", 502);
+}
+
+export async function PUT(req: NextRequest) {
+  const authErr = await requireAuth(req);
+  if (authErr) return authErr;
+  if (!key()) return NextResponse.json({ cancelled: 0 });
+  try {
+    const uids = toCheck(shapeCRM(await loadCrmRows()), new Date()).map((c: { calUid: string }) => c.calUid);
+    const gone = (await Promise.all(uids.map(async (uid: string) => goneBooking(uid, await cal(`/bookings/${encodeURIComponent(uid)}`, "2026-02-25"))))).filter((b) => b !== null);
+    let cancelled = 0;
+    // One at a time from fresh data: two can be for the same lead, or another tab may have just done it
+    for (const b of gone) {
+      const write = bookingWrite(shapeCRM(await loadCrmRows()), b, new Date()) as Write | null;
+      if (!write) continue;
+      await save(write);
+      cancelled++;
+      console.log(`[crm/cal] ${b.uid} is gone from Cal.com: cancelled on ${write.lead.id}`);
+    }
+    if (cancelled) await markChanged(supabase); // open CRM tabs load it within seconds
+    return NextResponse.json({ cancelled });
+  } catch (err) {
+    console.error("[crm/cal PUT]", err);
+    return fail("Couldn't check Cal.com.", 502);
+  }
 }

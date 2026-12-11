@@ -36,6 +36,18 @@ export function readBooking(body) {
   };
 }
 
+// Cal.com sends nothing when a booking is deleted there, so the CRM asks about each upcoming one.
+// Not those booked in the last 2 minutes, which Cal.com may still be saving.
+export const toCheck = (crm, now) => crm.consults.filter((c) => c.calUid && c.status === "scheduled" && c.start > now && !(now - c.bookedAt < 120000));
+
+// The cancellation to save from Cal.com's answer about a booking, or null while it stands.
+// Only a clear "not found" counts: an error or a refused key changes nothing.
+export function goneBooking(uid, { status, data }) {
+  if (status === 404) return { kind: "cancelled", uid, reason: "Deleted in Cal.com" };
+  // One that moved has its own webhook
+  return data?.status === "cancelled" && !data.rescheduledToUid ? { kind: "cancelled", uid, reason: str(data.cancellationReason, 200) } : null;
+}
+
 // What to save (see crm-save.ts), or null when the CRM already has it
 export function bookingWrite(crm, b, now) {
   const at = (uid) => uid && crm.consults.find((c) => c.calUid === uid);

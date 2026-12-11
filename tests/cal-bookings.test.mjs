@@ -2,7 +2,7 @@
 // Run with: npm test. Fixtures only: nothing here calls the database.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FROM_CRM, bookingWrite, readBooking } from "../src/lib/cal-bookings.js";
+import { FROM_CRM, bookingWrite, goneBooking, readBooking, toCheck } from "../src/lib/cal-bookings.js";
 import { pack, shapeCRM } from "../src/components/crm-v2/data.js";
 
 const NOW = new Date("2026-12-11T10:00:00+05:30");
@@ -55,6 +55,22 @@ test("a booking made in the CRM is marked, and only a missing video link is adde
   assert.deepEqual(Object.keys(w), ["lead", "consult"]);
   assert.equal(w.consult.meetUrl, "https://meet.google.com/abc");
   assert.equal(write("BOOKING_CREATED", { metadata }, crm([lead()], [booked({ meetUrl: "https://meet.google.com/x" })])), null);
+});
+
+test("a booking deleted in Cal.com is cancelled; an error, a refused key or a moved one changes nothing", () => {
+  const gone = goneBooking("u1", { status: 404 });
+  const w = bookingWrite(crm([lead({ stage: "Consult booked" })], [booked()]), gone, NOW);
+  assert.equal(w.consult.status, "cancelled");
+  assert.equal(w.consult.cancelReason, "Deleted in Cal.com");
+  assert.equal(w.row.stage, "Qualified");
+  assert.equal(goneBooking("u1", { status: 200, data: { status: "cancelled", cancellationReason: "Busy" } }).reason, "Busy");
+  for (const r of [{ status: 200, data: { status: "accepted" } }, { status: 401 }, { status: 429 }, { status: 500 }, { status: 200, data: { status: "cancelled", rescheduledToUid: "u2" } }]) assert.equal(goneBooking("u1", r), null);
+});
+
+test("only upcoming Cal.com bookings are checked, not one made a moment ago", () => {
+  const old = new Date(+NOW - 600000);
+  const list = [booked({ bookedAt: old }), booked({ id: "b", bookedAt: NOW }), booked({ id: "c", bookedAt: old, calUid: undefined }), booked({ id: "d", bookedAt: old, status: "cancelled" }), booked({ id: "e", bookedAt: old, start: old })];
+  assert.deepEqual(toCheck(crm([lead()], list), NOW).map((c) => c.id), ["cal-u1"]);
 });
 
 test("later stages and paying customers aren't moved; a Lost or Deferred lead comes back", () => {
