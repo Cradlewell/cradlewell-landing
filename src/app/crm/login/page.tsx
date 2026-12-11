@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { crmPath } from "@/lib/crm-host";
+import MorphButton from "@/components/MorphButton";
 
 export default function CRMLoginPage() {
   const router = useRouter();
@@ -27,16 +28,16 @@ export default function CRMLoginPage() {
         body: JSON.stringify({ email, password }),
       });
       if (res.ok) {
+        // Stay loading until the CRM opens, so the button doesn't expand back first
         router.push(crmPath("/crm"));
         router.refresh();
-      } else {
-        setError("Invalid email or password.");
+        return;
       }
+      setError("Invalid email or password.");
     } catch {
       setError("Something went wrong. Try again.");
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }
 
   const inputStyle: React.CSSProperties = {
@@ -167,23 +168,9 @@ export default function CRMLoginPage() {
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={loading}
-              style={{
-                width: "100%", height: 36,
-                background: "#6E60D4", color: "#fff",
-                border: "none", borderRadius: 6,
-                fontSize: 13, fontWeight: 500, fontFamily: "inherit",
-                cursor: loading ? "not-allowed" : "pointer",
-                opacity: loading ? 0.5 : 1,
-                transition: "background-color .15s, opacity .15s",
-              }}
-              onMouseEnter={(e) => { if (!loading) e.currentTarget.style.background = "#5142B0"; }}
-              onMouseLeave={(e) => { e.currentTarget.style.background = "#6E60D4"; }}
-            >
-              {loading ? "Signing in…" : "Continue"}
-            </button>
+            <div style={{ fontSize: 14, "--mb-h": "40px" } as React.CSSProperties}>
+              <MorphButton type="submit" label="Log in" loading={loading} />
+            </div>
           </form>
         </div>
       </div>
