@@ -68,7 +68,7 @@ function dateOf(args, key, from, to, message) {
 // The CRM's own spelling when it has one ("rainbow" is Rainbow), else as given
 const oneOf = (list, v) => list.find((x) => x.toLowerCase() === v.toLowerCase()) || v;
 // What the CRM puts there when nobody gave a name
-const NO_NAME = ["Unnamed", "WhatsApp User", "New lead"];
+export const NO_NAME = ["Unnamed", "WhatsApp User", "New lead"];
 
 const CLOSED = ["Won", "Lost", "Deferred"];
 // Consult booked needs the booking itself (time, mode), which only the CRM's own form takes
@@ -85,7 +85,7 @@ function lostReasons(crm) {
 }
 
 // What closing or reopening a lead saves: the same lead changes and follow-up clean-up as in the CRM
-function stageWrite(crm, l, to, extra, now) {
+export function stageWrite(crm, l, to, extra, now) {
   const { stage, ...meta } = stagePatch(l, to, extra);
   const before = new Set(crm.followups);
   const followups = settleTasks(crm.followups, [{ ...l, ...meta, stage }], new Map([[l.id, l.stage]]), now);
@@ -519,7 +519,7 @@ const DEFS = [
   },
   {
     name: "change_stage", title: "Change a lead's stage",
-    description: "Moves an open lead to another open stage. The old stage is kept in the lead's history. For Lost or Deferred use close_lead, and to reopen one use reopen_lead. Won and Consult booked are done by the team in the CRM.",
+    description: "Moves an open lead to another open stage. The old stage is kept in the lead's history. For Lost or Deferred use close_lead, and to reopen one use reopen_lead. Won is done by the team in the CRM. Consult booked is set by itself when a consult is booked in Cal.com, or by the team in the CRM.",
     props: { customer_id: customerId, stage: { type: "string", description: "The new stage's exact name, e.g. Qualified, Consult done, Payment pending" } },
     required: ["customer_id", "stage"],
     run(crm, args, now) {

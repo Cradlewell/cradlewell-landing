@@ -2708,7 +2708,9 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
         Send reminder
       </button>
       {consult.mode === "Video" && (
-        <button onClick={openChat} className="h-8 rounded-md border border-line-control bg-white px-3 text-small font-medium text-ink hover:bg-surface-subtle">Join</button>
+        consult.meetUrl
+          ? <a href={consult.meetUrl} target="_blank" rel="noopener noreferrer" className="inline-flex h-8 items-center rounded-md border border-line-control bg-white px-3 text-small font-medium text-ink hover:bg-surface-subtle">Join</a>
+          : <button onClick={openChat} className="h-8 rounded-md border border-line-control bg-white px-3 text-small font-medium text-ink hover:bg-surface-subtle">Join</button>
       )}
     </div>
   ) : (
@@ -6566,6 +6568,8 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
   const reschedule = (id, start) => {
     const c = consults.find((x) => x.id === id);
     if (!c || c.status !== "scheduled") return;
+    // The customer's invite and video link are in Cal.com, which the CRM can't change
+    if (c.calUid) return showToast("This was booked in Cal.com. Reschedule it there and it updates here.");
     const snapshot = consults;
     patchConsult(id, { start, rescheduledFrom: c.rescheduledFrom || c.start });
     logEvents(c.leadId, [{ id: uid(), type: "followup", by: ME, at: new Date(), when: start, action: `Consult rescheduled from ${fmtDay(c.start)}, ${fmtTime(c.start)}` }]);
@@ -6707,6 +6711,13 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
           </div>
         )}
 
+        {sel.status === "scheduled" && (sel.meetUrl || sel.calUid) && (
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-small">
+            {sel.meetUrl && <a href={sel.meetUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-ink-2 underline underline-offset-2 hover:text-ink"><Video className="h-3.5 w-3.5" /> Open the video call</a>}
+            {sel.calUid && <a href={`https://cal.com/booking/${sel.calUid}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-ink-2 underline underline-offset-2 hover:text-ink"><ExternalLink className="h-3.5 w-3.5" /> Reschedule or cancel in Cal.com</a>}
+          </div>
+        )}
+
         {panel === "notes" && (
           <>
             {sel.status === "done" ? (
@@ -6756,7 +6767,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
                 ) : (
                   <PrimaryButton onClick={() => { setCall({ startedAt: Date.now(), notes: "" }); setPanel("call"); }} className="flex-1 flex items-center justify-center gap-1.5"><CalendarCheck className="h-3.5 w-3.5" /> Start consult</PrimaryButton>
                 )}
-                <button onClick={(e) => setResAnchor(resAnchor ? null : e.currentTarget)} title="Reschedule" aria-label="Reschedule" className="h-8 w-8 rounded-md border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle hover:text-ink"><CalendarClock className="h-4 w-4" /></button>
+                {!sel.calUid && <button onClick={(e) => setResAnchor(resAnchor ? null : e.currentTarget)} title="Reschedule" aria-label="Reschedule" className="h-8 w-8 rounded-md border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle hover:text-ink"><CalendarClock className="h-4 w-4" /></button>}
                 <button
                   onClick={() => setConfirmNoShow(true)}
                   disabled={sel.start > now}
@@ -6766,7 +6777,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
                 >
                   <UserX className="h-4 w-4" />
                 </button>
-                <button onClick={() => setConfirmCancel(true)} title="Cancel consult" aria-label="Cancel consult" className="h-8 w-8 rounded-md border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle hover:text-ink"><CircleX className="h-4 w-4" /></button>
+                {!sel.calUid && <button onClick={() => setConfirmCancel(true)} title="Cancel consult" aria-label="Cancel consult" className="h-8 w-8 rounded-md border border-line-control flex items-center justify-center text-ink-3 hover:bg-surface-subtle hover:text-ink"><CircleX className="h-4 w-4" /></button>}
               </div>
             )}
           </>
