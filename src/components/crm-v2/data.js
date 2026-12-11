@@ -151,6 +151,28 @@ export const NEXT_ACTION_BY_STAGE = {
   Lost: "",
 };
 
+// The starting list; the team's own (Settings → Lost reasons) replaces it in place
+export const LOST_REASONS = ["Price", "Not responding", "Chose competitor", "Family will manage", "Not needed", "Invalid lead", "Other"];
+
+// Everything a Won lead needs so revenue reports get real numbers
+export function wonFields(extra) {
+  return { package: extra.package, dealValue: extra.dealValue, amountPaid: extra.amountPaid, paymentMethod: extra.paymentMethod || null, customerSince: null, lastWin: { at: new Date(), paid: extra.amountPaid || 0 } };
+}
+
+// What a stage change does to a lead, wherever it's made from
+export const stagePatch = (l, stage, extra = {}) => ({
+  prevStage: stage === "Lost" || stage === "Deferred" ? (STAGE_IDS.slice(0, -2).includes(l.stage) ? l.stage : l.prevStage) : null,
+  nextAction: NEXT_ACTION_BY_STAGE[stage] || null,
+  stage,
+  lostReason: stage === "Lost" ? extra.lostReason : null,
+  deferredUntil: stage === "Deferred" ? extra.deferredUntil : null,
+  deferNote: stage === "Deferred" ? extra.deferNote || "" : "",
+  ...(stage === "Deferred" ? { nextFollowUp: extra.deferredUntil, needsReply: false } : {}),
+  ...(stage === "Lost" || stage === "Won" ? { nextFollowUp: null, needsReply: false } : {}),
+  ...(stage === "Lost" || stage === "Won" || stage === "Deferred" ? { waiting: null } : {}),
+  ...(stage === "Won" && extra.dealValue ? wonFields(extra) : {}),
+  ...(extra.consult ? { nextFollowUp: extra.consult.start, nextAction: NEXT_ACTION_BY_STAGE["Consult booked"], needsReply: false, waiting: null } : {}),
+});
 // Fields the UI derives or that live in real columns; not duplicated into meta.
 const LEAD_COLUMN_FIELDS = ["id", "name", "phone", "stage", "source", "hospital", "zone", "address", "owner", "createdAt"];
 

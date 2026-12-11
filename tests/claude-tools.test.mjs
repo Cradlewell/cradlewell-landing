@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { TOOLS, ToolError, toolNamed } from "../src/lib/claude-tools.js";
 import { answer, keyMatches } from "../src/lib/mcp-core.ts";
 import { buildChats, draftFor, EMPTY_WA, mergeWa } from "../src/components/crm-v2/whatsapp-inbox.js";
-import { pack, shapeCRM } from "../src/components/crm-v2/data.js";
+import { pack, shapeCRM, uiFollowupToDb } from "../src/components/crm-v2/data.js";
 
 const NOW = new Date("2026-12-11T10:00:00+05:30");
 const ago = (h) => new Date(NOW.getTime() - h * 3600000).toISOString();
@@ -21,9 +21,10 @@ const run = (name, args = {}, c = crm()) => toolNamed(name).run(c, args, NOW);
 const refuses = (name, args, pattern, c) => assert.throws(() => run(name, args, c), (e) => e instanceof ToolError && pattern.test(e.message));
 
 test("Claude can only read, and do the changes listed here", () => {
-  assert.deepEqual(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ["add_note", "add_follow_up", "reschedule_follow_up", "fill_lead_details", "create_lead", "change_stage", "change_owner", "complete_follow_up", "mark_chat_resolved", "save_draft_reply", "send_reply"]);
-  // Marked destructive so Claude asks before it sends
-  assert.deepEqual(TOOLS.filter((t) => t.annotations.destructiveHint).map((t) => t.name), ["send_reply"]);
+  assert.deepEqual(TOOLS.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name), ["add_note", "add_follow_up", "reschedule_follow_up", "fill_lead_details", "correct_lead_details", "create_lead", "change_stage", "close_lead", "reopen_lead", "change_owner", "complete_follow_up", "mark_chat_resolved", "save_draft_reply", "send_reply"]);
+  // Marked destructive so Claude asks first; only a sent message leaves the CRM
+  assert.deepEqual(TOOLS.filter((t) => t.annotations.destructiveHint).map((t) => t.name), ["correct_lead_details", "close_lead", "send_reply"]);
+  assert.deepEqual(TOOLS.filter((t) => t.annotations.openWorldHint).map((t) => t.name), ["send_reply"]);
   for (const t of TOOLS.filter((x) => x.annotations.readOnlyHint)) assert.equal(run(t.name, { customer_id: "CW-C-0001" }).write, undefined);
 });
 
@@ -152,8 +153,81 @@ test("a stage changes only between open stages", () => {
   assert.equal(was, "New");
   assert.deepEqual([write.row, write.meta.nextAction, write.event.from, write.event.to], [{ stage: "Qualified" }, "Book a consult", "New", "Qualified"]);
   for (const stage of ["Won", "lost", "Deferred", "Consult booked", "Nope"]) refuses("change_stage", { customer_id: "CW-C-0001", stage }, /can't move a lead to/);
-  refuses("change_stage", { customer_id: "CW-C-0003", stage: "Qualified" }, /is Lost. Only the team/);
+  refuses("change_stage", { customer_id: "CW-C-0003", stage: "Qualified" }, /is Lost. Use reopen_lead/);
   refuses("change_stage", { customer_id: "CW-C-0001", stage: "New" }, /already in New/);
+});
+
+const task = (id, lead_id, over = {}) => ({ id, lead_id, type: "WhatsApp", due_at: ago(1), note: "Call back", completed: false, created_at: ago(9), ...over });
+// The lead as it loads back after a save
+const saved = (n, { row, meta }) => lead(n, { ...row, meta: pack(meta) });
+
+test("a lead is marked Lost with a reason from the team's list, and its follow-ups are cancelled", () => {
+  const c = crm({ leads: [lead(1, { stage: "Qualified" }), lead(2), lead(3, { stage: "Lost" }), lead(4, { stage: "Won" })], followups: [task("f1", "L1"), task("f2", "L2"), task("f3", "L1", { meta: { type: "Payment" } })] });
+  const lose = (n, over = {}) => ["close_lead", { customer_id: `CW-C-000${n}`, stage: "Lost", reason: "price", note: "Found it costly", ...over }, c];
+  const { write, follow_ups_cancelled } = run(...lose(1));
+  assert.deepEqual([write.row, write.meta.lostReason, write.meta.prevStage, write.meta.nextFollowUp], [{ stage: "Lost" }, "Price", "Qualified", null]);
+  assert.deepEqual(write.tasks.map((f) => [f.id, f.status]), [["f1", "cancelled"]]); // not the payment one, or another lead's
+  assert.deepEqual([follow_ups_cancelled, write.event.extra], [["Call back"], "Price · Found it costly · by Claude"]);
+  const no = (n, over, pattern) => { const [name, args] = lose(n, over); refuses(name, args, pattern, c); };
+  no(1, { reason: "Rude" }, /reason must be one of: Price/);
+  no(1, { reason: undefined }, /reason is required/);
+  no(1, { stage: "Won" }, /must be Lost or Deferred/);
+  no(3, {}, /already Lost/);
+  no(4, {}, /paid customer/);
+  const own = { ...c, settings: { lostReasons: [{ name: "Moved city" }] } };
+  assert.equal(run("close_lead", { ...lose(1)[1], reason: "moved city" }, own).reason, "Moved city");
+  refuses(...lose(1).slice(0, 2), /one of: Moved city/, own);
+});
+
+test("a deferred lead gets one reconnect follow-up, its date can change, and reopening undoes it", () => {
+  const defer = { customer_id: "CW-C-0001", stage: "Deferred", until: "2027-01-05", note: "In hometown" };
+  const first = run("close_lead", defer, crm({ leads: [lead(1, { stage: "Qualified" })], followups: [task("f1", "L1")] })).write;
+  const at = new Date("2027-01-05T10:00:00+05:30");
+  assert.deepEqual([first.meta.deferredUntil, first.meta.nextFollowUp, first.meta.deferNote], [at, at, "In hometown"]);
+  assert.deepEqual(first.tasks.map((f) => [f.status, f.action]).sort(), [["cancelled", "Call back"], ["open", "Reconnect after deferral · In hometown"]]);
+  for (const until of ["2026-12-11", "2028-01-05"]) refuses("close_lead", { ...defer, until }, /after today/);
+  refuses("close_lead", { ...defer, until: undefined }, /until is required/);
+
+  const rows = first.tasks.filter((f) => f.status === "open").map((f) => ({ ...uiFollowupToDb(f) }));
+  const c = crm({ leads: [saved(1, first)], followups: rows });
+  refuses("close_lead", defer, /already deferred until/, c);
+  const later = run("close_lead", { ...defer, until: "2027-02-01" }, c).write;
+  assert.deepEqual([later.tasks.map((f) => f.status).sort(), later.meta.prevStage, later.event.type], [["cancelled", "open"], "Qualified", "edit"]);
+
+  const { write, stage } = run("reopen_lead", { customer_id: "CW-C-0001" }, c);
+  assert.equal(stage, "Qualified");
+  assert.deepEqual(write.tasks.map((f) => f.status), ["cancelled"]);
+  const [l] = crm({ leads: [saved(1, write)] }).leads;
+  assert.deepEqual([l.stage, l.deferredUntil, l.deferNote, l.prevStage, l.nextFollowUp], ["Qualified", null, "", null, null]);
+});
+
+test("only a Lost or Deferred lead is reopened, into an open stage", () => {
+  refuses("reopen_lead", { customer_id: "CW-C-0001" }, /nothing to reopen/);
+  refuses("reopen_lead", { customer_id: "CW-C-0003" }, /Ask the person which to use: New/); // the old CRM kept no earlier stage
+  refuses("reopen_lead", { customer_id: "CW-C-0003", stage: "Won" }, /can't reopen a lead in Won/);
+  const { write } = run("reopen_lead", { customer_id: "CW-C-0003", stage: "new" });
+  assert.deepEqual([write.row, write.meta.lostReason, write.event.from], [{ stage: "New" }, null, "Lost"]);
+});
+
+test("a wrong detail is replaced and the old one kept in history; a baby's birth can be added", () => {
+  const c = crm({ leads: [lead(1, { hospital_name: "Cloudnine", zone: "Hebbal", baby_status: "Expecting" }), lead(2, { baby_status: "Born" })] });
+  const fix = (args) => run("correct_lead_details", { customer_id: "CW-C-0001", ...args }, c).write;
+  const w = fix({ hospital: "rainbow", area: "Hebbal" });
+  assert.deepEqual([w.row, w.event.text], [{ hospital_name: "Rainbow" }, "Corrected by Claude · hospital: Rainbow (was Cloudnine)"]);
+  const born = fix({ baby_born_on: "2026-12-10" });
+  assert.deepEqual([born.row, born.meta.careKind], [{ baby_status: "Born" }, "B"]);
+  refuses("correct_lead_details", { customer_id: "CW-C-0001", area: "hebbal" }, /Nothing was saved/, c);
+  refuses("correct_lead_details", { customer_id: "CW-C-0002", due_date: "2027-02-10" }, /marked Baby born/, c);
+});
+
+test("follow-ups are listed further ahead and by owner", () => {
+  const on = (d) => `2026-12-${d}T06:30:00Z`;
+  const c = crm({ leads: [lead(1, { owner: "Jyoti" }), lead(2), lead(3, { owner: "jyoti" })], followups: [task("f1", "L1"), task("f2", "L2", { due_at: on(30) }), task("f3", "L3", { due_at: on(28) }), task("f4", "L1", { due_at: "2027-03-01T06:30:00Z" })] });
+  const ids = (args) => run("list_follow_ups", args, c).follow_ups.map((f) => f.follow_up_id);
+  assert.deepEqual(ids({ when: "next_30_days" }), ["f3", "f2"]);
+  assert.deepEqual(ids({ when: "all", owner: "Jyoti" }), ["f1", "f3", "f4"]);
+  assert.deepEqual(ids({ when: "all", owner: "unassigned" }), ["f2"]);
+  refuses("list_follow_ups", { owner: "Nobody" }, /No lead has the owner/, c);
 });
 
 test("an owner is set, spelled as the CRM has it, or removed", () => {

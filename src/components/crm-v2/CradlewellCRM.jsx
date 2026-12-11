@@ -16,7 +16,7 @@ import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, c
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
-import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, HOSPITALS, ZONES, SERVICES, SOURCES, NEXT_ACTION_BY_STAGE } from "./data";
+import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, HOSPITALS, ZONES, SERVICES, SOURCES, NEXT_ACTION_BY_STAGE, LOST_REASONS, stagePatch, wonFields } from "./data";
 import { MYDAY_RULES, TASK_KINDS, applyOutcome, buildMyDay, dueText, followUpDatesToTasks, istAt, istDayDiff, istParts, reconcileTasks, taskVisible } from "./myday";
 import MyDay from "./MyDayPage";
 
@@ -538,7 +538,6 @@ const PAYMENT_DOT = { "Not sent": "bg-stone-300", "Link sent": "bg-amber-500", P
 const BOOKING_DOT = { "Not booked": "bg-stone-300", Tentative: "bg-amber-500", Confirmed: "bg-emerald-500", Cancelled: "bg-red-400" };
 
 const PACKAGE_OPTIONS = REAL_PACKAGES;
-export const LOST_REASONS = ["Price", "Not responding", "Chose competitor", "Family will manage", "Not needed", "Invalid lead", "Other"];
 const OUTCOME_TAGS = ["Interested", "Price concern", "Not responding", "Deferred", "Converted", "Lost"];
 const WA_TEMPLATES = ["Welcome & brochure", "Consult reminder", "Payment link reminder", "Gentle check-in"];
 
@@ -1078,25 +1077,6 @@ const PACKAGE_SUGGESTIONS = REAL_PACKAGES;
 export const PAYMENT_METHODS = ["UPI", "Bank transfer", "Cash", "Card", "Razorpay link"];
 const inr = (n) => `₹${Math.round(n || 0).toLocaleString("en-IN")}`;
 
-// Everything a Won lead needs so revenue reports get real numbers
-function wonFields(extra) {
-  return { package: extra.package, dealValue: extra.dealValue, amountPaid: extra.amountPaid, paymentMethod: extra.paymentMethod || null, customerSince: null, lastWin: { at: new Date(), paid: extra.amountPaid || 0 } };
-}
-
-// What a stage change does to a lead, wherever it's made from
-const stagePatch = (l, stage, extra = {}) => ({
-  prevStage: stage === "Lost" || stage === "Deferred" ? (PIPELINE.includes(l.stage) ? l.stage : l.prevStage) : null,
-  nextAction: NEXT_ACTION_BY_STAGE[stage] || null,
-  stage,
-  lostReason: stage === "Lost" ? extra.lostReason : null,
-  deferredUntil: stage === "Deferred" ? extra.deferredUntil : null,
-  deferNote: stage === "Deferred" ? extra.deferNote || "" : "",
-  ...(stage === "Deferred" ? { nextFollowUp: extra.deferredUntil, needsReply: false } : {}),
-  ...(stage === "Lost" || stage === "Won" ? { nextFollowUp: null, needsReply: false } : {}),
-  ...(stage === "Lost" || stage === "Won" || stage === "Deferred" ? { waiting: null } : {}),
-  ...(stage === "Won" && extra.dealValue ? wonFields(extra) : {}),
-  ...(extra.consult ? { nextFollowUp: extra.consult.start, nextAction: NEXT_ACTION_BY_STAGE["Consult booked"], needsReply: false, waiting: null } : {}),
-});
 const stageEventExtra = (stage, extra = {}) =>
   stage === "Lost" ? extra.lostReason : stage === "Deferred" ? [extra.deferredUntil && `Until ${fmtShortDate(extra.deferredUntil)}`, extra.deferNote].filter(Boolean).join(" · ") : extra.consult ? `${extra.consult.mode} consult · ${fmtDay(extra.consult.start)}, ${fmtTime(extra.consult.start)}` : null;
 
