@@ -184,6 +184,8 @@ async function touchLead(m: InboundMessage) {
     if ((!lead.name || lead.name === "WhatsApp User") && m.profileName) patch.name = m.profileName;
     const { error: upErr } = await supabase.from("leads").update(patch).eq("id", lead.id);
     if (upErr) throw new Error(`lead update: ${upErr.message}`);
+    // Only for a new care stage: the message itself already shows in open tabs, so most need no reload
+    if (patch.baby_status) after(() => markChanged(supabase));
     return;
   }
   if (m.type === "system") return; // a notice about an account isn't an enquiry
