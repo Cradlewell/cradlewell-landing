@@ -91,6 +91,12 @@ export default function PrivacyPolicy() {
           </section>
 
           <section className="mb-4">
+            <h2>Use of Artificial Intelligence (AI) Tools</h2>
+            <p>We use AI tools, including Claude by Anthropic, to help Our team organize enquiries, keep notes, plan follow-ups, and draft replies. To do this, these tools may process the information You share with Us, such as Your name, enquiry details, WhatsApp messages, and any health-related information contained in them. This information may be processed on servers outside India.</p>
+            <p>AI tools do not send messages to You on their own. A member of Our team checks every AI-drafted reply before it is sent. If You have questions about Our use of AI or wish to object to it, email us at: <a href="mailto:care@cradlewell.com">care@cradlewell.com</a></p>
+          </section>
+
+          <section className="mb-4">
             <h2>How Information is Collected</h2>
             <p>We collect and use personal information solely for explicitly stated purposes and within the User’s informed consent or legal obligations. All data is collected lawfully and transparently, with relevance, accuracy, and limited retention.</p>
           </section>
