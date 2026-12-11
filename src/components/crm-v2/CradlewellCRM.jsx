@@ -9640,7 +9640,7 @@ function CRMApp({ initial }) {
   // Deleting a booking in Cal.com tells nobody, so ask when the CRM opens and around each visit to Consultations.
   // Anything found is saved on the server and loads like a teammate's change.
   const onConsultations = activeNav === "consultations";
-  useEffect(() => { fetch("/api/crm/cal", { method: "PUT" }).catch(() => {}); }, [onConsultations]);
+  useEffect(() => { fetch("/api/crm/cal", { method: "PUT", headers: { "Content-Type": "application/json" } }).catch(() => {}); }, [onConsultations]);
   // Booking from a stage change (Leads, Pipeline, lead record) — same shape as the Consultations page
   const bookConsult = (b) => setConsults((cs) => [...cs, { id: uid(), duration: 30, status: "scheduled", bookedAt: new Date(), ...b }]);
 
