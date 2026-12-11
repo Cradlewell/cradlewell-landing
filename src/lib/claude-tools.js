@@ -155,6 +155,12 @@ function isNamed(l, args, done = "sent") {
 // India time as the tools take it: 2026-12-15T11:00
 const stamp = (d) => new Date(+d + 5.5 * 3600000).toISOString().slice(0, 16);
 const upcoming = (crm, l, now) => crm.consults.filter((c) => c.leadId === l.id && c.status === "scheduled" && c.start > now).sort((a, b) => a.start - b.start);
+const consultShown = (c) => ({ start: stamp(c.start), minutes: c.duration, mode: c.mode, video_link: c.meetUrl || null, in_cal_com: !!c.calUid });
+// The same statuses as the Consultations page
+const CONSULT_STATUSES = ["upcoming", "in_progress", "outcome_needed", "done", "no_show", "cancelled"];
+const consultStatus = (c, now) =>
+  c.status === "noshow" ? "no_show" : c.status !== "scheduled" ? c.status
+  : c.start > now ? "upcoming" : +c.start + c.duration * 60000 < now ? "outcome_needed" : "in_progress";
 // The booking the person approved changing, by its time
 function consultOf(crm, l, args, key, now) {
   const all = upcoming(crm, l, now);
@@ -291,7 +297,7 @@ const DEFS = [
         lost_reason: l.lostReason, deferred_until: day(l.deferredUntil),
         key_notes: (l.keyNotes || []).map((n) => n.text),
         open_follow_ups: crm.followups.filter((f) => f.leadId === l.id && f.status === "open").map((f) => ({ follow_up_id: f.id, action: f.action, due: when(f.due) })),
-        upcoming_consultations: upcoming(crm, l, now).map((c) => ({ start: stamp(c.start), minutes: c.duration, mode: c.mode, video_link: c.meetUrl || null, in_cal_com: !!c.calUid })),
+        upcoming_consultations: upcoming(crm, l, now).map(consultShown),
         history: historyOf(crm, l).filter((e) => HISTORY_TYPES.includes(e.type)).slice(0, 20).map((e) => ({
           at: when(e.at), type: e.type, by: e.by === "Claude" ? "Claude" : "Team",
           text: cut([e.type === "stage" && `${e.from || "?"} to ${e.to}`, e.outcome, e.action, e.notes, e.text].filter(Boolean).join(" · "), 500),
@@ -361,6 +367,36 @@ const DEFS = [
         follow_ups: due.slice(0, limitOf(args, 100, 50)).map((f) => {
           const l = byId.get(f.leadId);
           return { follow_up_id: f.id, customer_id: l.customerId, name: l.name, stage: l.stage, owner: ownerOf(l), action: f.action, due: when(f.due) };
+        }),
+      };
+    },
+  },
+  {
+    name: "list_consultations", title: "List consultations", read: true,
+    description: "Everyone's consultations, as in the CRM's Consultations page: those not over yet first, soonest first, then past ones, latest first. Dates are the day of the consultation, not the day it was booked or cancelled. outcome_needed = the time has passed and the team hasn't recorded what happened, so don't say it took place or was missed.",
+    props: {
+      from: { type: "string", description: "YYYY-MM-DD, included. For one day, give the same from and to. Leave both out for every date" }, to: { type: "string", description: "YYYY-MM-DD, included" },
+      status: { type: "string", enum: CONSULT_STATUSES, description: "Leave out for all. no_show = the customer missed it" }, limit: limit(100, 50),
+    },
+    run(crm, args, now) {
+      const dayOf = (key) => (args[key] ? day(dateOf(args, key, new Date(0), +now + 366 * DAY, `${key} must be within a year from today.`)) : null);
+      const from = dayOf("from"), to = dayOf("to");
+      if (from && to && to < from) fail("from must be before to.");
+      if (args.status && !CONSULT_STATUSES.includes(args.status)) fail(`status must be one of: ${CONSULT_STATUSES.join(", ")}.`);
+      const byId = new Map(crm.leads.map((l) => [l.id, l]));
+      const past = (c) => +c.start + c.duration * 60000 < now;
+      const found = crm.consults
+        .filter((c) => (!from || day(c.start) >= from) && (!to || day(c.start) <= to) && (!args.status || consultStatus(c, now) === args.status))
+        .sort((a, b) => past(a) - past(b) || (past(a) ? b.start - a.start : a.start - b.start));
+      return {
+        now: stamp(now), total: found.length,
+        consultations: found.slice(0, limitOf(args, 100, 50)).map((c) => {
+          const l = byId.get(c.leadId), status = consultStatus(c, now);
+          return {
+            customer_id: l.customerId, name: l.name, stage: l.stage, owner: l.owner || "Unassigned", status, ...consultShown(c),
+            ...(status === "done" ? { outcome: c.outcome || null } : {}),
+            ...(status === "cancelled" ? { cancel_reason: cut(c.cancelReason, 300) || null } : {}),
+          };
         }),
       };
     },
@@ -809,7 +845,7 @@ const DEFS = [
     description: "MOVES a customer's consultation to a new time in Cal.com and the CRM immediately. Pick the new time from list_free_times, show the person the customer's name with the old and the new time, and call this only once they say yes.",
     props: {
       customer_name: { type: "string", description: "The lead's name exactly as in the CRM, so the person approving sees who it is for" },
-      current_start: { type: "string", description: "From upcoming_consultations in get_lead" },
+      current_start: { type: "string", description: "From get_lead or list_consultations" },
       new_start: { type: "string", description: "From list_free_times: India time, as YYYY-MM-DDTHH:MM" },
       customer_id: customerId,
     },
@@ -829,7 +865,7 @@ const DEFS = [
     description: "CANCELS a customer's consultation in Cal.com and the CRM immediately. It cannot be undone, only booked again. If it was their only one, the lead leaves Consult booked and gets a follow-up to rebook. To change the time use reschedule_consultation. Show the person the customer's name and the time, and call this only once they say yes.",
     props: {
       customer_name: { type: "string", description: "The lead's name exactly as in the CRM, so the person approving sees who it is for" },
-      start: { type: "string", description: "From upcoming_consultations in get_lead" },
+      start: { type: "string", description: "From get_lead or list_consultations" },
       reason: { type: "string", maxLength: 200, description: "For the CRM only, if the person gave one" },
       customer_id: customerId,
     },

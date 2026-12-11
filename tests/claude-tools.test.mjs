@@ -367,6 +367,32 @@ test("a consultation is booked only for the named customer, at a free time, and 
   assert.ok(run("book_consultation", ok, crm({ times: TIMES, consults: [consult({ status: "cancelled" }), consult({ id: "b", start: new Date(ago(9)) })] })).booked);
 });
 
+test("consultations are listed by day and status, the next one first, without phone numbers", () => {
+  const at = (t) => new Date(`${t}:00+05:30`);
+  const c = crm({ consults: [
+    consult({ id: "old", start: at("2026-12-05T11:00"), status: "noshow" }),
+    consult({ id: "needs", leadId: "L2", start: at("2026-12-11T09:00") }),
+    consult({ id: "live", leadId: "L4", start: at("2026-12-11T09:45") }),
+    consult({ id: "late", leadId: "L5", start: at("2026-12-11T23:30") }),
+    consult({ id: "gone", start: at("2026-12-12T00:00"), status: "cancelled", cancelReason: "Baby unwell" }),
+    consult({ id: "done", start: at("2026-12-10T10:00"), status: "done", outcome: "Interested" }),
+    consult({ id: "orphan", leadId: "nobody" }),
+  ] });
+  const list = (args) => run("list_consultations", args, c).consultations.map((x) => [x.start, x.status]);
+  assert.deepEqual(list({}), [["2026-12-11T09:45", "in_progress"], ["2026-12-11T23:30", "upcoming"], ["2026-12-12T00:00", "cancelled"], ["2026-12-11T09:00", "outcome_needed"], ["2026-12-10T10:00", "done"], ["2026-12-05T11:00", "no_show"]]);
+  // A day runs midnight to midnight in India
+  assert.deepEqual(list({ from: "2026-12-11", to: "2026-12-11" }).map((x) => x[0].slice(11)), ["09:45", "23:30", "09:00"]);
+  assert.deepEqual(list({ to: "2026-12-05" }), [["2026-12-05T11:00", "no_show"]]);
+  const [gone] = run("list_consultations", { status: "cancelled" }, c).consultations;
+  assert.deepEqual([gone.name, gone.cancel_reason], ["Parent 1", "Baby unwell"]);
+  assert.equal(run("list_consultations", { status: "done" }, c).consultations[0].outcome, "Interested");
+  assert.deepEqual([run("list_consultations", { limit: 1 }, c).total, run("list_consultations", { limit: 1 }, c).consultations.length], [6, 1]);
+  assert.doesNotMatch(JSON.stringify(run("list_consultations", {}, c)), /980000000|Secret/);
+  refuses("list_consultations", { from: "2026-12-12", to: "2026-12-11" }, /before to/, c);
+  refuses("list_consultations", { from: "2026-02-31" }, /real date/, c);
+  refuses("list_consultations", { status: "missed" }, /status must be/, c);
+});
+
 test("a consultation is moved or cancelled by its time, and only if it is in Cal.com", () => {
   const c = crm({ times: TIMES, consults: [consult()] });
   assert.deepEqual(run("get_lead", { customer_id: "CW-C-0001" }, c).upcoming_consultations, [{ start: "2026-12-12T09:00", minutes: 30, mode: "Video", video_link: "https://meet.google.com/abc", in_cal_com: true }]);
