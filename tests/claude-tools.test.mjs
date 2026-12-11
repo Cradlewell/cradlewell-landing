@@ -66,6 +66,35 @@ test("chat search finds leads by words in their messages, newest first, without 
   refuses("search_chats", { words: "care", from: "nurse" }, /from must be/, c);
 });
 
+test("lead filters find who to contact first: open, no follow-up, quiet, care, area, service, due date, birth date", () => {
+  const days = (d) => new Date(NOW.getTime() + d * 86400000);
+  const c = crm({
+    leads: [
+      lead(1, { stage: "Qualified", zone: "Hebbal", last_activity_at: ago(24 * 20), meta: pack({ careKind: "P", dueDate: days(20), services: ["Night care"] }) }),
+      lead(2, { stage: "Qualified", zone: "HSR Layout", last_activity_at: ago(24 * 3), meta: pack({ careKind: "P", dueDate: days(5) }) }),
+      lead(3, { stage: "Lost", zone: "Hebbal" }),
+      lead(4, { baby_status: "Born", meta: pack({ careKind: "B", babyDob: days(-10) }) }),
+      lead(5, { meta: pack({ careKind: "P", dueDate: days(100) }) }),
+    ],
+    followups: [{ id: "f1", lead_id: "L2", type: "Call", due_at: days(1).toISOString(), note: "Call", completed: false, created_at: ago(1) }],
+  });
+  const ids = (a) => run("find_leads", a, c).leads.map((l) => l.customer_id);
+  assert.deepEqual(ids({ open_only: true, no_follow_up: true }), ["CW-C-0005", "CW-C-0004", "CW-C-0001"]);
+  assert.deepEqual(ids({ quiet_for_days: 14, open_only: true }), ["CW-C-0001"]);
+  assert.deepEqual(ids({ area: "hebbal" }), ["CW-C-0003", "CW-C-0001"]);
+  assert.deepEqual(ids({ service: "night care" }), ["CW-C-0001"]);
+  assert.deepEqual(ids({ due_in_days: 30 }), ["CW-C-0002", "CW-C-0001"]); // soonest first
+  assert.deepEqual(ids({ due_in_days: 30, no_follow_up: true }), ["CW-C-0001"]);
+  assert.deepEqual(ids({ baby_born_within_days: 14 }), ["CW-C-0004"]);
+  assert.deepEqual(ids({ care: "baby_born" }), ["CW-C-0004"]);
+  const shown = run("find_leads", { due_in_days: 30 }, c).leads[1];
+  assert.equal(shown.area, "Hebbal");
+  assert.ok(shown.due_date && shown.last_activity);
+  refuses("find_leads", { quiet_for_days: 0 }, /quiet_for_days must be/, c);
+  refuses("find_leads", { service: "Gardening" }, /service must be/, c);
+  refuses("find_leads", { care: "maybe" }, /care must be/, c);
+});
+
 test("unanswered chats leave out answered and opted-out ones; ones that can be answered come first", () => {
   const { chats } = run("list_unanswered_chats", {}, crm());
   assert.deepEqual(chats.map((c) => [c.customer_id, c.can_draft_reply]), [["CW-C-0001", true], ["CW-C-0004", true], ["CW-C-0002", false]]);

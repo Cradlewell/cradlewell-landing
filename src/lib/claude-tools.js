@@ -270,18 +270,52 @@ const listOf = (filled) => Object.entries(filled).map(([k, v]) => `${k.replace(/
 const DEFS = [
   {
     name: "find_leads", title: "Find leads", read: true,
-    description: "Leads, newest enquiry first. Search by name, ID or phone number, or filter by stage and how recently they enquired.",
-    props: { search: { type: "string" }, stage: { type: "string", description: "Exact pipeline stage, e.g. New, Qualified, Won, Lost" }, enquired_within_days: { type: "integer", minimum: 1, description: "1 = the last 24 hours" }, limit: limit(50, 20) },
+    description: "Leads, newest enquiry first. Search by name, ID or phone number, and filter by stage, how recently they enquired, open or not, no follow-up, how long nobody has been in touch, care, area, service, due date or baby's birth date. Filters combine. Due date and birth date are only saved on some leads: the others are left out of those filters.",
+    props: {
+      search: { type: "string" },
+      stage: { type: "string", description: "Exact pipeline stage, e.g. New, Qualified, Won, Lost" },
+      enquired_within_days: { type: "integer", minimum: 1, description: "1 = the last 24 hours" },
+      open_only: { type: "boolean", description: "Leave out Won, Lost and Deferred" },
+      no_follow_up: { type: "boolean", description: "Only leads with no open follow-up or upcoming consultation" },
+      quiet_for_days: { type: "integer", minimum: 1, description: "Only leads with no activity (customer or team) for at least this many days" },
+      care: { type: "string", enum: ["expecting", "baby_born"] },
+      area: { type: "string", maxLength: 60, description: "Part of the area name, e.g. Hebbal" },
+      service: { type: "string", enum: SERVICES },
+      due_in_days: { type: "integer", minimum: 1, maximum: 280, description: "Expecting, with a saved due date from today up to this many days ahead. Soonest due first" },
+      baby_born_within_days: { type: "integer", minimum: 1, maximum: 365, description: "Baby born, with a saved birth date within this many days. Youngest first" },
+      limit: limit(50, 20),
+    },
     run(crm, args, now) {
       const q = String(args.search ?? "").trim().toLowerCase();
       const digits = /^[+\d\s().-]{6,}$/.test(q) ? last10(q) : "";
       const stage = args.stage && (STAGE_IDS.find((s) => s.toLowerCase() === String(args.stage).trim().toLowerCase()) || fail(`No such stage. The stages are: ${STAGE_IDS.join(", ")}.`));
-      const days = Number(args.enquired_within_days) || 0;
+      const num = (k, max) => {
+        if (args[k] === undefined || args[k] === null) return 0;
+        const v = Math.trunc(Number(args[k]));
+        return v >= 1 && v <= max ? v : fail(`${k} must be a whole number from 1 to ${max}.`);
+      };
+      const days = num("enquired_within_days", 3650), quiet = num("quiet_for_days", 3650), due = num("due_in_days", 280), born = num("baby_born_within_days", 365);
+      if (args.care && !["expecting", "baby_born"].includes(args.care)) fail("care must be expecting or baby_born.");
+      const service = args.service && (SERVICES.find((s) => s.toLowerCase() === String(args.service).trim().toLowerCase()) || fail(`service must be one of: ${SERVICES.join(", ")}.`));
+      const area = String(args.area ?? "").trim().toLowerCase();
+      const today = dayStart(now);
       const found = crm.leads
         .filter((l) => !q || l.name.toLowerCase().includes(q) || l.customerId.toLowerCase().includes(q) || (digits && last10(l.phone).includes(digits)))
         .filter((l) => (!stage || l.stage === stage) && (!days || now - l.enquiredAt <= days * DAY))
-        .sort((a, b) => b.enquiredAt - a.enquiredAt);
-      return { total: found.length, leads: found.slice(0, limitOf(args, 50, 20)).map(summary) };
+        .filter((l) => (!args.open_only || !CLOSED.includes(l.stage)) && (!args.no_follow_up || !l.nextFollowUp))
+        .filter((l) => !quiet || now - (l.lastActivity?.at ?? l.enquiredAt) >= quiet * DAY)
+        .filter((l) => !args.care || (!l.careUnknown && l.careKind === (args.care === "expecting" ? "P" : "B")))
+        .filter((l) => (!area || String(l.zone ?? "").toLowerCase().includes(area)) && (!service || l.services.includes(service)))
+        .filter((l) => !due || (l.careKind === "P" && l.dueDate instanceof Date && l.dueDate >= today && l.dueDate - today <= due * DAY))
+        .filter((l) => !born || (l.careKind === "B" && l.babyDob instanceof Date && l.babyDob <= now && now - l.babyDob <= born * DAY))
+        .sort((a, b) => (due ? a.dueDate - b.dueDate : born ? b.babyDob - a.babyDob : b.enquiredAt - a.enquiredAt));
+      return {
+        total: found.length,
+        leads: found.slice(0, limitOf(args, 50, 20)).map((l) => ({
+          ...summary(l), area: l.zone, due_date: day(l.dueDate), baby_born_on: day(l.babyDob),
+          baby_age_when_enquired: l.legacy?.babyAge || null, last_activity: when(l.lastActivity?.at),
+        })),
+      };
     },
   },
   {
