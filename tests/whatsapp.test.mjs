@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
   parseWebhook, signatureValid, windowOpen, isOptOut, isOptIn, last10, toWaNumber, waKey,
-  summarizeTemplate, fillTemplate, templateComponents, linkValue, formAnswers, babyStageFromText, WINDOW_MS,
+  summarizeTemplate, templateMessage, fillTemplate, templateComponents, linkValue, formAnswers, babyStageFromText, WINDOW_MS,
 } from "../src/lib/whatsapp-core.ts";
 
 const hook = (value, field = "messages") => ({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field, value }] }] });
@@ -138,6 +138,26 @@ test("templates with a link button (Google Meet) can be sent: the link's end goe
   const nudge = summarizeTemplate({ name: "nudge", components: [{ type: "HEADER", format: "VIDEO" }, { type: "BODY", text: "Hi {{1}}" }, { type: "BUTTONS", buttons: [{ type: "URL", text: "Book", url: "https://cal.com/x/30min" }] }] });
   assert.deepEqual(nudge.links, []);
   assert.match(nudge.reason, /video header/);
+});
+
+test("a video template is sent with its approved sample, if WhatsApp can deliver that size", () => {
+  const link = "https://scontent.whatsapp.net/v/sample.mp4?oe=1";
+  const tpl = (bytes) => summarizeTemplate({ name: "day1_nudge", language: "en", headerBytes: bytes, components: [
+    { type: "HEADER", format: "VIDEO", example: { header_handle: [link] } },
+    { type: "BODY", text: "Hi {{1}}" },
+    { type: "BUTTONS", buttons: [{ type: "URL", text: "Book", url: "https://cal.com/x/30min" }] },
+  ] });
+  const ok = tpl(14.5e6);
+  assert.equal(ok.supported, true);
+  assert.deepEqual(ok.headerMedia, { type: "video", link });
+  const msg = templateMessage(ok, ["Asha"], []);
+  assert.deepEqual(msg.payload.template.components, [
+    { type: "header", parameters: [{ type: "video", video: { link } }] },
+    { type: "body", parameters: [{ type: "text", text: "Asha" }] },
+  ]);
+  assert.equal(msg.shown, "[Video]\nHi Asha");
+  assert.match(tpl(38e6).reason, /38 MB; WhatsApp sends up to 16 MB/);
+  assert.match(tpl(0).reason, /Couldn't check its sample video/);
 });
 
 test("form replies keep their answers, in plain words", () => {

@@ -144,7 +144,16 @@ export async function approvedTemplates(): Promise<TemplateInfo[]> {
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json?.error?.message || `HTTP ${res.status}`);
-  const list = ((json?.data ?? []) as Record<string, unknown>[]).filter((t) => t.status === "APPROVED").map(summarizeTemplate);
+  const approved = ((json?.data ?? []) as Record<string, unknown>[]).filter((t) => t.status === "APPROVED");
+  // Media headers are sent with the template's sample: measure it, since WhatsApp caps the size
+  await Promise.all(approved.map(async (t) => {
+    const header = (t.components as Record<string, any>[] | undefined)?.find((c) => c.type === "HEADER");
+    const link = header?.example?.header_handle?.[0];
+    if (!link || header?.format === "TEXT") return;
+    const head = await fetch(link, { method: "HEAD" }).catch(() => null);
+    t.headerBytes = Number(head?.ok ? head.headers.get("content-length") : 0) || 0;
+  }));
+  const list = approved.map((t) => summarizeTemplate(t));
   templateCache = { at: Date.now(), list };
   return list;
 }

@@ -268,7 +268,12 @@ export interface TemplateInfo {
   buttons: string[]; // every button's text, for the preview
   supported: boolean; // false when it needs a media header or a code the CRM can't fill
   reason: string | null;
+  // A video, image or document header: sent with the template's own approved sample
+  headerMedia: { type: "video" | "image" | "document"; link: string } | null;
 }
+
+// WhatsApp's size limits for media it delivers, in bytes
+const MEDIA_LIMIT: Record<string, number> = { video: 16e6, image: 5e6, document: 100e6 };
 
 export interface TemplateLink {
   index: number; // the button's position, as Meta needs it when sending
@@ -295,8 +300,17 @@ export function summarizeTemplate(t: Json): TemplateInfo {
     links.push({ index, text: String(b.text ?? "Link"), prefix: url.replace(/\{\{\s*\d+\s*\}\}.*$/, ""), example: String(b.example?.[0] ?? "") });
   });
   let reason: string | null = null;
-  if (header && header.format && header.format !== "TEXT") reason = `Needs a ${String(header.format).toLowerCase()} header`;
-  else if (header && countParams(header.text) > 0) reason = "Needs a header value";
+  let headerMedia: TemplateInfo["headerMedia"] = null;
+  const kind = String(header?.format ?? "").toLowerCase();
+  if (header && kind && kind !== "text") {
+    // t.headerBytes: the sample's size, measured by whoever fetched the template list
+    const link = String(header.example?.header_handle?.[0] ?? "");
+    const bytes = Number(t?.headerBytes);
+    if (!MEDIA_LIMIT[kind] || !/^https:\/\//.test(link)) reason = `Needs a ${kind} header`;
+    else if (!(bytes > 0)) reason = `Couldn't check its sample ${kind}`;
+    else if (bytes > MEDIA_LIMIT[kind]) reason = `Its sample ${kind} is ${Math.round(bytes / 1e6)} MB; WhatsApp sends up to ${MEDIA_LIMIT[kind] / 1e6} MB`;
+    else headerMedia = { type: kind as "video" | "image" | "document", link };
+  } else if (header && countParams(header.text) > 0) reason = "Needs a header value";
   else if (buttons.some((b) => b.type === "COPY_CODE" || b.type === "OTP")) reason = "Needs a code value";
   const params = countParams(body);
   const sample: unknown[] = bodyComp?.example?.body_text?.[0] ?? [];
@@ -311,6 +325,7 @@ export function summarizeTemplate(t: Json): TemplateInfo {
     buttons: buttons.map((b) => String(b.text ?? "")).filter(Boolean),
     supported: !reason,
     reason,
+    headerMedia,
   };
 }
 
@@ -326,7 +341,8 @@ export function linkValue(link: TemplateLink, input: string): string {
   return (prefix && bare.toLowerCase().startsWith(prefix) ? bare.slice(prefix.length) : v).replace(/^\/+/, "");
 }
 
-export const templateComponents = (vars: string[], links: { index: number; value: string }[] = []) => [
+export const templateComponents = (vars: string[], links: { index: number; value: string }[] = [], headerMedia: TemplateInfo["headerMedia"] = null) => [
+  ...(headerMedia ? [{ type: "header", parameters: [{ type: headerMedia.type, [headerMedia.type]: { link: headerMedia.link } }] }] : []),
   ...(vars.length ? [{ type: "body", parameters: vars.map((text) => ({ type: "text", text: String(text) })) }] : []),
   ...links.map((l) => ({ type: "button", sub_type: "url", index: String(l.index), parameters: [{ type: "text", text: l.value }] })),
 ];
@@ -340,11 +356,11 @@ export function templateMessage(tpl: TemplateInfo, rawVars: unknown[], rawLinks:
   const links = tpl.links.map((l, i) => ({ index: l.index, text: l.text, prefix: l.prefix, value: linkValue(l, String(rawLinks[i] ?? "")) }));
   const missing = links.find((l) => !l.value);
   if (missing) return { error: `Add the link for the "${missing.text}" button.` };
-  const components = templateComponents(vars, links);
+  const components = templateComponents(vars, links, tpl.headerMedia);
   const text = fillTemplate(tpl.body, vars);
   return {
     text,
-    shown: (text || `[Template] ${tpl.name}`) + links.map((l) => `\n[${l.text}] ${l.prefix}${l.value}`).join(""),
+    shown: (tpl.headerMedia ? `[${tpl.headerMedia.type[0].toUpperCase()}${tpl.headerMedia.type.slice(1)}]\n` : "") + (text || `[Template] ${tpl.name}`) + links.map((l) => `\n[${l.text}] ${l.prefix}${l.value}`).join(""),
     payload: { type: "template", template: { name: tpl.name, language: { code: tpl.language }, ...(components.length ? { components } : {}) } },
   };
 }
