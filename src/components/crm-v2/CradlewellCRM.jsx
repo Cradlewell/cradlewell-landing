@@ -5524,7 +5524,7 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
   );
 
   return (
-    <div className="flex h-[calc(100dvh-48px)] md:h-[100dvh] bg-white">
+    <div className="flex h-[calc(100dvh-48px)] md:h-[100dvh] overflow-hidden bg-white">
       {/* ---------- Pane 1: conversations ---------- */}
       <div className={`w-full md:w-[23%] md:min-w-[272px] md:max-w-[360px] shrink-0 flex-col border-r border-line bg-white ${mobileShowChat ? "hidden md:flex" : "flex"}`}>
         <div className="shrink-0 px-3 pt-3 pb-2">
@@ -5563,7 +5563,7 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-y-auto pb-2 border-t border-line-subtle">
+        <div className="relative flex-1 min-h-0 overflow-y-auto pb-2 border-t border-line-subtle">
           {!wa.loaded && !wa.error && Array.from({ length: 7 }, (_, i) => <ChatRowSkeleton key={i} />)}
           {list.slice(0, listLimit).map((c) => row(c, false))}
           {list.length > listLimit && (
