@@ -10,9 +10,10 @@ import {
   HandHeart, Wallet, IdCard, CalendarRange, StickyNote, FileText, MoreHorizontal, Copy, ChevronLeft, Send, Paperclip, PhoneCall, Slash, ArrowRightLeft, Pencil, CheckCheck, PhoneMissed, Image as ImageIcon,
   ArrowLeft, CircleCheck, Video, UserX, Sprout, List,
   LogOut, Flag, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
+  SquarePen, PanelRightClose, PanelRightOpen, MoreVertical, ChevronUp, RotateCw, Mic, Smile, Square,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
-import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser } from "./whatsapp-inbox";
+import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser, WINDOW_MS } from "./whatsapp-inbox";
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
@@ -4387,170 +4388,445 @@ function ChatLocation({ address, lat, lng }) {
   );
 }
 
-// WhatsApp's look for the inbox chat: beige wallpaper with faint line drawings
-// (small clouds and hearts), white date chips
-const WA_HEART = (x, y, s = 1) => `<path transform="translate(${x} ${y}) scale(${s})" d="M0 3c-2-3-7-1.5-5.5 2.5 1 2.5 5.5 5.5 5.5 5.5s4.5-3 5.5-5.5C7 1.5 2 0 0 3z"/>`;
-const WA_CLOUD = (x, y, s = 1) => `<path transform="translate(${x} ${y}) scale(${s})" d="M2 10a6 6 0 0 1 3-9 7 7 0 0 1 12 1 5 5 0 0 1 3 9H4a3 3 0 0 1-2-1z"/>`;
-const WA_DOODLES = `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" fill="none" stroke="#cfc6b8" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.6">${[
-  WA_CLOUD(30, 40, 1.3), WA_HEART(60, 86), WA_CLOUD(146, 140, 1.1), WA_HEART(170, 176, 0.8),
-  WA_CLOUD(130, 30), WA_CLOUD(40, 150, 0.8), WA_CLOUD(186, 92, 0.6), WA_CLOUD(92, 196, 0.55),
-  WA_HEART(100, 40), WA_HEART(176, 64, 0.7), WA_HEART(22, 108, 0.8), WA_HEART(104, 120), WA_HEART(200, 196, 0.7), WA_HEART(64, 196, 0.6),
-].join("")}</svg>`;
-const WA_WALLPAPER = { backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(WA_DOODLES)}")`, backgroundSize: "220px 220px" };
+// The care stage in a few words, for the chat header and the list: "Pregnancy · 32 weeks", "Postpartum · baby 3 wks"
+const careStatus = (lead, now) => {
+  if (!lead || lead.careUnknown) return null;
+  if (lead.careKind === "B") {
+    const age = babyAge(lead, now);
+    return age ? `Postpartum · baby ${age}` : "Postpartum";
+  }
+  const w = pregnancyWeek(lead, now);
+  return w ? `Pregnancy · ${w} weeks` : "Pregnancy";
+};
+// "5h 12m", "38m"
+const fmtLeft = (ms) => {
+  const m = Math.max(0, Math.floor(ms / 60000));
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
+};
+
 function WaDay({ label }) {
   return (
-    <div className="my-3 flex justify-center">
-      <span className="rounded-md bg-white px-3 py-1 text-caption text-[#54656f] shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">{label}</span>
+    <div className="my-4 flex justify-center">
+      <span className="rounded-full border border-line bg-white px-2.5 py-0.5 text-caption text-ink-4">{label}</span>
     </div>
   );
 }
 
-function ChatThread({ chat, lead, name, now, scrollKey }) {
+// Plain message text with the conversation search's matches marked
+function Highlight({ text, q }) {
+  if (!q) return text;
+  const parts = String(text).split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi"));
+  return parts.map((p, i) => (i % 2 ? <mark key={i} className="rounded-sm bg-amber-200/70 text-inherit">{p}</mark> : p));
+}
+
+// A message that matches the conversation search
+const msgMatches = (m, q) => m.from !== "event" && !!q && String(m.text || "").toLowerCase().includes(q);
+
+function ChatThread({ chat, name, now, scrollKey, query, hitId, canRetry, onRetry }) {
   const ref = useRef(null);
+  const [away, setAway] = useState(false); // scrolled up from the latest message
+  const toBottom = (smooth) => ref.current?.scrollTo({ top: ref.current.scrollHeight, behavior: smooth ? "smooth" : "auto" });
   useEffect(() => {
-    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+    toBottom(false);
+    setAway(false);
   }, [chat.id, scrollKey]);
+  useEffect(() => {
+    if (hitId) ref.current?.querySelector(`[data-mid="${CSS.escape(hitId)}"]`)?.scrollIntoView({ block: "center" });
+  }, [hitId]);
   let lastDay = null;
-  let lastSender = null;
+  let lastFrom = null;
   return (
-    <div ref={ref} className="flex-1 min-h-0 overflow-y-auto bg-[#efeae2]" style={WA_WALLPAPER}>
-      <div className="mx-auto max-w-[760px] px-5 md:px-8 py-5">
-        {chat.messages.map((m) => {
-          const day = dayLabel(m.at, now);
-          const showDay = day !== lastDay;
-          lastDay = day;
-          if (m.from === "event") {
-            lastSender = null;
-            const Icon = { missed: PhoneMissed, call: PhoneCall, stage: ArrowRightLeft, resolved: CircleCheck }[m.icon] || Clock;
+    <div className="relative flex-1 min-h-0">
+      <div ref={ref} onScroll={(e) => { const el = e.currentTarget; setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 240); }} className="h-full overflow-y-auto bg-surface-subtle">
+        <div className="mx-auto max-w-[760px] px-4 md:px-8 py-4">
+          {chat.messages.length === 0 && (
+            <div className="py-16 text-center text-body text-ink-4">No messages yet. {chat.windowOpen ? "Write the first one below." : "Start with an approved template below."}</div>
+          )}
+          {chat.messages.map((m) => {
+            const day = dayLabel(m.at, now);
+            const showDay = day !== lastDay;
+            lastDay = day;
+            if (m.from === "event") {
+              lastFrom = null;
+              return (
+                <React.Fragment key={m.id}>
+                  {showDay && <WaDay label={day} />}
+                  <div className="flex justify-center py-1.5">
+                    <span className="text-caption text-ink-4 tabular-nums">{m.text} · {fmtTime(m.at)}</span>
+                  </div>
+                </React.Fragment>
+              );
+            }
+            const mine = m.from !== "lead";
+            const grouped = m.from === lastFrom && !showDay;
+            lastFrom = m.from;
+            const failed = m.ticks === "failed";
+            const hit = msgMatches(m, query);
+            const tone = mine
+              ? `bg-[#E3F4DC] ${grouped ? "" : "rounded-tr-[4px]"}`
+              : `bg-white ring-1 ring-inset ring-line ${grouped ? "" : "rounded-tl-[4px]"}`;
             return (
               <React.Fragment key={m.id}>
                 {showDay && <WaDay label={day} />}
-                <div className="flex justify-center py-1.5">
-                  <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption tabular-nums ${m.icon === "missed" ? "border-red-100 bg-red-50/60 text-red-700" : "border-transparent bg-white text-[#54656f] shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]"}`}>
-                    <Icon className="h-3 w-3" />
-                    {m.text}
-                    <span className="opacity-60">· {fmtTime(m.at)}</span>
-                  </span>
+                <div data-mid={m.id} className={`flex ${mine ? "justify-end" : "justify-start"} ${grouped ? "mt-1" : "mt-3"}`}>
+                  <div className="max-w-[78%] md:max-w-[72%]">
+                    <div className={`rounded-[10px] px-3 py-1.5 text-body leading-relaxed text-ink whitespace-pre-line break-words ${tone} ${failed ? "ring-1 ring-inset ring-red-300" : ""} ${hit && m.id === hitId ? "outline outline-2 outline-amber-400" : ""}`}>
+                      {!m.mediaId && !m.kind && hit ? <span className="whitespace-pre-line"><Highlight text={m.text} q={query} /></span> : <MessageBody m={m} />}
+                      <div className="mt-0.5 flex items-center justify-end gap-1 text-micro text-ink-4 tabular-nums">
+                        {fmtTime(m.at)}
+                        {mine && <Ticks state={m.ticks} />}
+                      </div>
+                    </div>
+                    {failed && (
+                      <div role="alert" className="mt-1 flex items-center justify-end gap-2 text-caption text-red-700">
+                        <span>Not delivered{m.error && m.error !== "Not delivered" ? `: ${m.error}` : ""}</span>
+                        {canRetry && !m.mediaId && m.text && (
+                          <button onClick={() => onRetry(m.text)} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-300">
+                            <RotateCw className="h-3 w-3" /> Send again
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </React.Fragment>
             );
-          }
-          const mine = m.from !== "lead";
-          const sender = m.from === "lead" ? firstName({ name }) : "You";
-          const showSender = sender !== lastSender || showDay;
-          lastSender = sender;
-          const tone = !mine ? "bg-white text-[#111b21] rounded-tl-sm" : "bg-[#d9fdd3] text-[#111b21] rounded-tr-sm";
-          return (
-            <React.Fragment key={m.id}>
-              {showDay && <WaDay label={day} />}
-              <div className={`flex ${mine ? "justify-end" : "justify-start"} ${showSender ? "mt-3" : "mt-1"}`}>
-                <div className="max-w-[76%]">
-                  {showSender && mine && (
-                    <div className="mb-1 text-right text-caption text-ink-4">{sender}</div>
-                  )}
-                  <div className={`rounded-lg px-3 py-1.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)] text-body leading-relaxed whitespace-pre-line break-words ${tone}`}>
-                    <MessageBody m={m} />
-                    <div className="mt-0.5 flex items-center justify-end gap-1 text-micro text-[#667781] tabular-nums">
-                      {fmtTime(m.at)}
-                      {mine && <Ticks state={m.ticks} />}
-                    </div>
-                  </div>
-                  {m.error && <div className="mt-1 text-right text-caption text-red-700">Not delivered: {m.error}</div>}
-                </div>
-              </div>
-            </React.Fragment>
-          );
-        })}
+          })}
+        </div>
       </div>
+      {away && (
+        <button onClick={() => toBottom(true)} aria-label="Scroll to the latest message" title="Latest message" className="absolute bottom-3 right-4 md:right-6 h-9 w-9 rounded-full border border-line-control bg-white text-ink-3 shadow-pop flex items-center justify-center hover:text-ink">
+          <ArrowDown className="h-4 w-4" />
+        </button>
+      )}
     </div>
   );
 }
 
 /* ---------- Details pane ---------- */
 
-function InboxDetails({ chat, lead, now, actions, onOpenRecord, onCreateLead }) {
+// A label and its value, one compact row
+function InfoRow({ label, auto, children }) {
+  return (
+    <div className="flex items-center gap-2 min-h-[30px]">
+      <div className="w-[104px] shrink-0 text-small text-ink-4">{label}{auto && <span className="text-ink-faint"> · auto</span>}</div>
+      <div className="min-w-0 flex-1 text-body">{children}</div>
+    </div>
+  );
+}
+
+function InboxSection({ title, action, children }) {
+  return (
+    <section className="px-4 py-4 border-b border-line-subtle last:border-b-0">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-small font-medium text-ink-3">{title}</h3>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// Several choices, saved as soon as one is ticked
+function EditMulti({ value = [], options, onSave, emptyLabel }) {
+  const [anchor, setAnchor] = useState(null);
+  const close = useCallback(() => setAnchor(null), []);
+  return (
+    <>
+      <button onClick={(e) => setAnchor(anchor ? null : e.currentTarget)} className={`${valueBtn} ${anchor ? "bg-surface-active" : ""}`}>
+        {value.length ? <span className="truncate">{value.join(", ")}</span> : <Empty label={emptyLabel} />}
+      </button>
+      {anchor && (
+        <FixedMenu anchor={anchor} onClose={close} width={230}>
+          {options.map((o) => {
+            const on = value.includes(o);
+            return (
+              <MenuItem key={o} onClick={() => onSave(on ? value.filter((x) => x !== o) : [...value, o])}>
+                <span className={`h-4 w-4 shrink-0 rounded border flex items-center justify-center ${on ? "border-brand bg-brand text-white" : "border-line-heavy"}`}>{on && <Check className="h-3 w-3" strokeWidth={3} />}</span>
+                <span className="flex-1">{o}</span>
+              </MenuItem>
+            );
+          })}
+        </FixedMenu>
+      )}
+    </>
+  );
+}
+
+// "Month 8 · week 32", from the due date
+const pregnancyMonth = (l, now) => {
+  const w = pregnancyWeek(l, now);
+  return w ? `Month ${Math.min(9, Math.max(1, Math.ceil(w / 4.35)))} · week ${w}` : null;
+};
+
+// Schedule a follow-up: it becomes the lead's task in Follow-ups and My day
+function ScheduleFollowUpModal({ leadName, onSave, onClose }) {
+  const start = atTen(1);
+  const [date, setDate] = useState(toLocalInput(start).slice(0, 10));
+  const [time, setTime] = useState("10:00");
+  const [purpose, setPurpose] = useState("");
+  const [notes, setNotes] = useState("");
+  const [error, setError] = useState(null);
+  const lbl = "block text-small text-ink-3 mb-1";
+  const save = (e) => {
+    e.preventDefault();
+    const due = new Date(`${date}T${time}`);
+    if (!date || !time || Number.isNaN(due.getTime())) return setError("Pick a date and time.");
+    if (due <= new Date()) return setError("Pick a time in the future.");
+    if (!purpose.trim()) return setError("Say what the follow-up is for.");
+    onSave({ due, action: purpose.trim(), notes: notes.trim() || null });
+  };
+  return (
+    <Modal title={`Schedule follow-up · ${leadName}`} onClose={onClose} width={420}>
+      <form onSubmit={save} className="p-5 space-y-3">
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block"><span className={lbl}>Date</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={`${editInput} tabular-nums`} /></label>
+          <label className="block"><span className={lbl}>Time</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} className={`${editInput} tabular-nums`} /></label>
+        </div>
+        <label className="block"><span className={lbl}>Purpose</span><input autoFocus value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="e.g. Share package details" className={editInput} /></label>
+        <label className="block"><span className={lbl}>Notes <span className="text-ink-4">(optional)</span></span><textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className={`${editInput} h-auto py-1.5 resize-none`} /></label>
+        {error && <div role="alert" className="text-small text-red-700">{error}</div>}
+        <div className="flex justify-end gap-2 pt-1">
+          <SecondaryButton type="button" onClick={onClose}>Cancel</SecondaryButton>
+          <PrimaryButton type="submit">Schedule</PrimaryButton>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function InboxDetails({ chat, lead, now, actions, timeline, followups, setFollowups, onEvent, onOpenRecord, onCreateLead, showToast, dismissToast }) {
+  const [moveAnchor, setMoveAnchor] = useState(null);
+  const [moveTo, setMoveTo] = useState("");
   const [doneAnchor, setDoneAnchor] = useState(null);
-  const [force, setForce] = useState(null);
+  const [scheduling, setScheduling] = useState(false);
+  const [allNotes, setAllNotes] = useState(false);
+  const [noteDraft, setNoteDraft] = useState(null); // { id | "new", text }
+  const closeMove = useCallback(() => setMoveAnchor(null), []);
   const closeDone = useCallback(() => setDoneAnchor(null), []);
   if (!lead)
     return (
-      <div className="p-5">
+      <div className="p-4">
         <div className="text-body font-medium">{chat.contact?.name}</div>
         <div className="text-small text-ink-4 tabular-nums">{chat.contact?.phone}</div>
-        <div className="mt-5 rounded-lg border border-dashed border-line-control p-4 text-center">
+        <div className="mt-5 border-t border-line-subtle pt-4">
           <div className="text-body">Not a lead yet</div>
-          <div className="mt-1 text-small text-ink-4">Add this contact to track the conversation.</div>
+          <div className="mt-1 text-small text-ink-4">Add this contact to track the conversation in the CRM.</div>
           <PrimaryButton onClick={onCreateLead} className="mt-3 inline-flex items-center gap-1.5"><Plus className="h-3.5 w-3.5" /> Create lead</PrimaryButton>
         </div>
       </div>
     );
   const { set } = actions;
   const born = lead.careKind === "B";
-  const hasUpcoming = lead.stage !== "Lost" && (lead.nextFollowUp || lead.needsReply);
-  const overdue = hasUpcoming && (lead.needsReply || lead.nextFollowUp < now);
-  const today = hasUpcoming && !overdue && dayDiff(lead.nextFollowUp, now) === 0;
-  return (
-    <div className="p-4">
-      <div className="text-small font-medium text-ink-4 mb-1">Stage</div>
-      <EditSelect value={lead.stage} options={STAGES.map((s) => s.id)} render={(v) => <DotLabel dot={STAGE_DOT[v]}>{v}</DotLabel>} onSave={actions.changeStage} />
+  const edit = (patch, text) => set(patch, { id: uid(), type: "edit", by: ME, at: new Date(), text });
 
-      <div className="mt-4 text-small font-medium text-ink-4 mb-1">Key facts</div>
-      <div className="space-y-0.5">
-        {born ? (
-          <DetailRow icon={Baby} label="Baby age" auto>
-            <ReadOnly><span className="tabular-nums text-ink">{babyAge(lead, now)}{lead.babies > 1 ? " · twins" : ""}</span></ReadOnly>
-          </DetailRow>
-        ) : (
-          <DetailRow icon={Calendar} label="Due date">
-            <EditDate value={lead.dueDate} emptyLabel="Set due date" onSave={(d) => d && set({ dueDate: d })} display={(d) => fmtShortDate(d)} />
-          </DetailRow>
+  // Follow-ups: the same tasks Follow-ups and My day show
+  const open = followups.filter((f) => f.leadId === lead.id && f.status === "open").sort((a, b) => a.due - b.due);
+  const next = open[0];
+  const nextDue = (list) => list.filter((f) => f.status === "open" && f.leadId === lead.id).sort((a, b) => a.due - b.due)[0] || null;
+  const status = next ? (next.due < now ? "overdue" : dayDiff(next.due, now) === 0 ? "today" : "pending") : null;
+  const reschedule = () => {
+    const due = new Date(moveTo);
+    if (!moveTo || Number.isNaN(due.getTime()) || due <= new Date()) return showToast("Pick a time in the future");
+    const list = followups.map((f) => (f.id === next.id ? { ...f, due, snoozes: [...(f.snoozes || []), { from: f.due, to: due, at: new Date(), by: ME }] } : f));
+    setFollowups(list);
+    const first = nextDue(list);
+    set({ nextFollowUp: first?.due || null, nextAction: first?.action || null, needsReply: false }, { id: uid(), type: "followup", by: ME, at: new Date(), when: due, action: next.action, snoozed: true });
+    showToast(`Follow-up moved to ${fmtDay(due)}, ${fmtTime(due)}`);
+    closeMove();
+  };
+  const complete = (outcome) => {
+    const list = followups.map((f) => (f.id === next.id ? { ...f, status: "done", completedAt: new Date(), completedBy: ME, outcome } : f));
+    setFollowups(list);
+    const first = nextDue(list);
+    set({ tag: outcome, nextFollowUp: first?.due || null, nextAction: first?.action || null, lastActivity: { type: "Follow-up", at: new Date(), by: ME, none: false } }, { id: uid(), type: "followup", done: true, by: ME, at: new Date(), outcome, action: next.action });
+    showToast(`Follow-up marked as ${outcome}`);
+  };
+  const schedule = ({ due, action, notes }) => {
+    setFollowups((fs) => [...fs, { id: uid(), leadId: lead.id, type: "WhatsApp", action, notes, due, owner: ME, status: "open", createdAt: new Date() }]);
+    set({ nextFollowUp: due, nextAction: action, needsReply: false }, { id: uid(), type: "followup", by: ME, at: new Date(), when: due, action });
+    showToast(`Follow-up set for ${fmtDay(due)}, ${fmtTime(due)}`);
+    setScheduling(false);
+  };
+
+  // Internal notes: the lead's history notes (also what the full record's Notes tab shows)
+  const notes = timeline.filter((e) => e.type === "note").sort((a, b) => b.at - a.at);
+  const shownNotes = allNotes ? notes : notes.slice(0, 1);
+  const saveNote = () => {
+    const text = noteDraft?.text.trim();
+    if (!text) return setNoteDraft(null);
+    if (noteDraft.id === "new") onEvent(lead.id, { id: uid(), type: "note", by: ME, at: new Date(), text });
+    else onEvent(lead.id, null, (evs) => evs.map((e) => (e.id === noteDraft.id ? { ...e, text, editedAt: new Date() } : e)));
+    setNoteDraft(null);
+  };
+  const deleteNote = (n) => {
+    onEvent(lead.id, null, (evs) => evs.filter((e) => e.id !== n.id));
+    showToast("Note deleted", () => { onEvent(lead.id, null, (evs) => [...evs, n]); dismissToast(); });
+  };
+  const noteBox = (
+    <div className="mt-1">
+      <textarea
+        autoFocus
+        rows={3}
+        value={noteDraft?.text || ""}
+        onChange={(e) => setNoteDraft((d) => ({ ...d, text: e.target.value }))}
+        onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setNoteDraft(null); } if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) saveNote(); }}
+        aria-label="Note"
+        placeholder="What did you learn about this customer?"
+        className={`${editInput} h-auto py-1.5 resize-none`}
+      />
+      <div className="mt-1.5 flex justify-end gap-1.5">
+        <button onClick={() => setNoteDraft(null)} className="h-7 rounded-md px-2 text-small text-ink-3 hover:bg-surface-hover">Cancel</button>
+        <button onClick={saveNote} disabled={!noteDraft?.text.trim()} className={btn("primary", "sm")}>Save note</button>
+      </div>
+    </div>
+  );
+
+  const shiftHoursFor = (type) => (type === "24 hrs" ? ["24"] : type === "Night" ? ["10", "12"] : ["8", "10", "12"]);
+  const careRows = born ? (
+    <>
+      <InfoRow label="Baby age" auto={!!lead.babyDob}>
+        <EditDate value={lead.babyDob} emptyLabel="Add birth date" display={(d) => `${babyAge(lead, now)} · born ${fmtShortDate(d)}`} onSave={(d) => edit({ babyDob: d }, "Baby's birth date")} />
+      </InfoRow>
+      {lead.babies > 1 && <InfoRow label="Babies"><ReadOnly><span className="text-ink">{lead.babies} (twins)</span></ReadOnly></InfoRow>}
+      <InfoRow label="Service">
+        <EditMulti value={lead.services || []} options={SERVICES} emptyLabel="Add service" onSave={(v) => edit({ services: v }, "Required services")} />
+      </InfoRow>
+      <InfoRow label="Shift type">
+        <EditSelect value={lead.shiftType} options={SHIFT_TYPES} width={160} emptyLabel="Add shift" onSave={(v) => edit({ shiftType: v, shiftHours: shiftHoursFor(v).includes(String(lead.shiftHours)) ? lead.shiftHours : +shiftHoursFor(v).at(-1) }, "Shift")} />
+      </InfoRow>
+      {lead.shiftType && (
+        <InfoRow label="Shift hours">
+          <EditSelect value={lead.shiftHours ? String(lead.shiftHours) : null} options={shiftHoursFor(lead.shiftType)} width={120} render={(v) => `${v} hrs`} emptyLabel="Add hours" onSave={(v) => edit({ shiftHours: +v }, "Shift hours")} />
+        </InfoRow>
+      )}
+      <InfoRow label="Care start">
+        <EditDate value={lead.careStart} emptyLabel="Add start date" display={(d) => fmtShortDateY(d)} onSave={(d) => edit({ careStart: d }, "Care start")} />
+      </InfoRow>
+      {(lead.careEnd || lead.careStart) && (
+        <InfoRow label="Care end">
+          <EditDate value={lead.careEnd} emptyLabel="Add end date" display={(d) => fmtShortDateY(d)} onSave={(d) => (d && lead.careStart && d <= lead.careStart ? showToast("Care end must be after care start") : edit({ careEnd: d }, "Care end"))} />
+        </InfoRow>
+      )}
+    </>
+  ) : (
+    <>
+      {lead.dueDate && <InfoRow label="Pregnancy" auto><ReadOnly><span className="text-ink tabular-nums">{pregnancyMonth(lead, now)}</span></ReadOnly></InfoRow>}
+      <InfoRow label="Due date">
+        <EditDate value={lead.dueDate} emptyLabel="Add due date" display={(d) => fmtShortDateY(d)} onSave={(d) => d && edit({ dueDate: d }, "Due date")} />
+      </InfoRow>
+      <InfoRow label="Interested in">
+        <EditMulti value={lead.prenatalPrograms || []} options={PRENATAL_PROGRAMS} emptyLabel="Add services" onSave={(v) => edit({ prenatalPrograms: v }, "Prenatal program")} />
+      </InfoRow>
+    </>
+  );
+
+  return (
+    <div>
+      <InboxSection title="Sales stage">
+        <EditSelect value={lead.stage} options={STAGES.map((s) => s.id)} render={(v) => <DotLabel dot={STAGE_DOT[v]}>{v}</DotLabel>} onSave={actions.changeStage} />
+      </InboxSection>
+
+      <InboxSection title={lead.careUnknown ? "Care requirements" : born ? "Care requirements · postpartum" : "Care requirements · pregnancy"}>
+        {lead.careUnknown ? (
+          <InfoRow label="Care stage">
+            <EditSelect value={null} options={["Pregnancy", "Postpartum"]} width={160} emptyLabel="Pregnancy or postpartum?" onSave={(v) => edit({ careKind: v === "Postpartum" ? "B" : "P", careUnknown: false }, "Care stage")} />
+          </InfoRow>
+        ) : careRows}
+        {!lead.careUnknown && (
+          <>
+            <InfoRow label="Location">
+              <EditSelect value={lead.zone} options={ZONES} searchable emptyLabel="Add area" onSave={(v) => edit({ zone: v }, "Area")} />
+            </InfoRow>
+            {lead.address && <div className="pl-[112px] -mt-0.5 mb-1 text-small text-ink-4 line-clamp-2">{lead.address}</div>}
+            <InfoRow label="Hospital">
+              <EditSelect value={lead.hospital} options={HOSPITALS} searchable emptyLabel="Add hospital" onSave={(v) => edit({ hospital: v }, "Hospital")} />
+            </InfoRow>
+          </>
         )}
-        <DetailRow icon={Building2} label="Hospital">
-          <EditSelect value={lead.hospital} options={HOSPITALS} searchable emptyLabel="Set hospital" onSave={(v) => set({ hospital: v })} />
-        </DetailRow>
-        <DetailRow icon={MapPin} label="Zone">
-          <EditSelect value={lead.zone} options={ZONES} searchable emptyLabel="Set zone" onSave={(v) => set({ zone: v })} />
-        </DetailRow>
-        <DetailRow icon={Package} label="Package">
-          <EditSelect value={lead.package} options={PACKAGE_OPTIONS} width={180} emptyLabel="Set interest" onSave={(v) => set({ package: v })} />
-        </DetailRow>
-        <DetailRow icon={Megaphone} label="Source">
+      </InboxSection>
+
+      <InboxSection title="Lead">
+        <InfoRow label="Source">
           <EditSelect value={lead.source} options={SOURCES} render={(v) => <span className="inline-flex items-center gap-1.5"><span className="text-ink-4"><SourceIcon source={v} /></span>{waText(v)}</span>} onSave={(v) => set({ source: v })} />
-        </DetailRow>
-        <DetailRow icon={Flag} label="Priority">
+        </InfoRow>
+        <InfoRow label="Priority">
           <EditSelect value={leadPriority(lead)} options={PRIORITIES} width={160} render={(v) => <DotLabel dot={PRIORITY_DOT[v]}>{v}</DotLabel>} onSave={(v) => set({ priority: v })} />
-        </DetailRow>
+        </InfoRow>
+      </InboxSection>
+
+      <InboxSection title="Next follow-up">
+        {next ? (
+          <div>
+            <div className="text-body text-ink leading-snug">{waText(next.action)}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-small tabular-nums">
+              <span className={status === "overdue" ? "text-red-700" : "text-ink-3"}>{dayLabel(next.due, now)}, {fmtTime(next.due)}</span>
+              <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-caption font-medium ${status === "overdue" ? "bg-red-50 text-red-700" : status === "today" ? "bg-amber-50 text-amber-800" : "bg-surface-hover text-ink-3"}`}>
+                {status === "overdue" ? "Overdue" : status === "today" ? "Due today" : "Pending"}
+              </span>
+            </div>
+            {next.notes && <div className="mt-1 text-small text-ink-4 whitespace-pre-line">{next.notes}</div>}
+            <div className="mt-2.5 flex items-center gap-1.5">
+              <button onClick={(e) => { setMoveTo(toLocalInput(next.due > now ? next.due : atTen(1))); setMoveAnchor(moveAnchor ? null : e.currentTarget); }} className="h-7 rounded-md border border-line-control bg-white px-2 text-small inline-flex items-center gap-1 hover:bg-surface-subtle"><CalendarClock className="h-3 w-3" /> Reschedule</button>
+              <button onClick={(e) => setDoneAnchor(e.currentTarget)} className="h-7 rounded-md border border-line-control bg-white px-2 text-small inline-flex items-center gap-1 hover:bg-surface-subtle"><Check className="h-3 w-3" /> Mark done</button>
+            </div>
+            {open.length > 1 && <div className="mt-2 text-small text-ink-4">{open.length - 1} more open in Follow-ups</div>}
+          </div>
+        ) : (
+          <div>
+            <div className="text-body text-ink-4">No follow-up scheduled</div>
+            {lead.stage !== "Won" && lead.stage !== "Lost" && (
+              <button onClick={() => setScheduling(true)} className="mt-1.5 text-small font-medium text-brand-strong hover:underline underline-offset-2">+ Schedule follow-up</button>
+            )}
+          </div>
+        )}
+      </InboxSection>
+
+      <InboxSection
+        title="Internal notes"
+        action={noteDraft?.id !== "new" && <button onClick={() => setNoteDraft({ id: "new", text: "" })} className="text-small font-medium text-brand-strong hover:underline underline-offset-2">+ Add</button>}
+      >
+        {noteDraft?.id === "new" && noteBox}
+        {notes.length === 0 && noteDraft?.id !== "new" && <div className="text-body text-ink-4">No notes yet</div>}
+        <ul className="space-y-2.5">
+          {shownNotes.map((n) => (
+            <li key={n.id} className="group">
+              {noteDraft?.id === n.id ? noteBox : (
+                <>
+                  <p className="text-body text-ink whitespace-pre-line break-words">{n.text}</p>
+                  <div className="mt-0.5 flex items-center gap-1 text-caption text-ink-4 tabular-nums">
+                    <span className="flex-1">{n.by === "Claude" ? "Claude" : n.by || ME} · {fmtDay(n.at)}, {fmtTime(n.at)}{n.editedAt ? " · edited" : ""}</span>
+                    <button onClick={() => setNoteDraft({ id: n.id, text: n.text })} aria-label="Edit note" className="h-6 w-6 rounded flex items-center justify-center hover:bg-surface-active hover:text-ink opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"><Pencil className="h-3 w-3" /></button>
+                    <button onClick={() => deleteNote(n)} aria-label="Delete note" className="h-6 w-6 rounded flex items-center justify-center hover:bg-red-50 hover:text-red-700 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"><Trash2 className="h-3 w-3" /></button>
+                  </div>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        {notes.length > 1 && <button onClick={() => setAllNotes((v) => !v)} className="mt-2 text-small text-ink-3 hover:text-ink hover:underline underline-offset-2">{allNotes ? "Show latest only" : `View all ${notes.length} notes`}</button>}
+        <div className="mt-2 text-caption text-ink-4">Only your team sees notes. They are never sent on WhatsApp.</div>
+      </InboxSection>
+
+      <div className="px-4 py-4">
+        <button onClick={() => onOpenRecord(lead.id)} className="inline-flex items-center gap-1 text-body font-medium text-ink hover:underline underline-offset-2 decoration-line-heavy">
+          Open full customer record <ArrowRight className="h-3.5 w-3.5" />
+        </button>
       </div>
 
-      <div className="mt-4 text-small font-medium text-ink-4 mb-1.5">Next step</div>
-      {hasUpcoming ? (
-        <div className={`rounded-xl border px-3 py-2.5 ${overdue ? "border-red-200 bg-red-50/50" : today ? "border-amber-200 bg-amber-50/50" : "border-line"}`}>
-          <div className="text-body leading-snug">{waText(lead.needsReply ? "Reply on WhatsApp" : lead.nextAction || NEXT_ACTION_BY_STAGE[lead.stage])}</div>
-          <div className="mt-0.5 flex items-center justify-between">
-            <FollowUp lead={lead} now={now} />
-            <button onClick={(e) => setDoneAnchor(e.currentTarget)} className="h-6 rounded-md border border-line-control bg-white px-2 text-small inline-flex items-center gap-1 hover:bg-surface-subtle"><Check className="h-3 w-3" /> Done</button>
+      {moveAnchor && next && (
+        <FixedMenu anchor={moveAnchor} onClose={closeMove} width={240}>
+          <div className="p-1.5 space-y-2">
+            <input type="datetime-local" value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label="New date and time" className={`${editInput} tabular-nums`} />
+            <div className="flex justify-end gap-1.5">
+              <button onClick={closeMove} className="h-7 rounded-md px-2 text-small text-ink-3 hover:bg-surface-hover">Cancel</button>
+              <button onClick={reschedule} className={btn("primary", "sm")}>Move</button>
+            </div>
           </div>
-        </div>
-      ) : (
-        <div className="text-body text-ink-4">Nothing scheduled</div>
+        </FixedMenu>
       )}
-
-      <button onClick={() => onOpenRecord(lead.id)} className="mt-5 inline-flex items-center gap-1 text-body text-ink hover:underline underline-offset-2 decoration-line-heavy">
-        Open full record <ArrowRight className="h-3.5 w-3.5" />
-      </button>
-
-      {doneAnchor && <DoneOutcomeMenu anchor={doneAnchor} onClose={closeDone} onPick={(o) => { if (actions.done(o)) setForce(o); }} />}
-      {force && (
-        <NextFollowUpModal
-          lead={lead}
-          outcome={force}
-          onSave={(when, action) => {
-            set({ nextFollowUp: when, nextAction: action, needsReply: false }, { id: uid(), type: "followup", by: ME, at: new Date(), when, action });
-            setForce(null);
-          }}
-          onCancel={() => setForce(null)}
-        />
-      )}
+      {doneAnchor && next && <DoneOutcomeMenu anchor={doneAnchor} onClose={closeDone} onPick={complete} />}
+      {scheduling && <ScheduleFollowUpModal leadName={lead.name} onSave={schedule} onClose={() => setScheduling(false)} />}
     </div>
   );
 }
@@ -4713,29 +4989,122 @@ function TemplateDialog({ chat, lead, name, onClose, onSent }) {
   );
 }
 
-// Reply box for a real WhatsApp conversation: free text inside the 24-hour
+// Reply box for a real WhatsApp conversation: free text, files and voice notes inside the 24-hour
 // window (with the "/" quick replies), an approved template outside it.
-function InboxComposer({ chat, lead, name, draft, suggestion, onDiscardSuggestion, canSend, blockedReason, sending, error, onSend, onTemplate }) {
+const COMPOSER_EMOJI = "😊 🙏 👍 ❤️ 🙂 😀 😂 🥰 🤗 👏 🙌 🎉 ✨ 💐 🌸 👶 🍼 🤱 🤰 💪 ✅ 📅 ⏰ 📞 🏠 💬 👋 😅 🤔 😢 😇 🌙".split(" ");
+// Files WhatsApp takes, for the file picker (photos are sent as photos, the rest through action "file")
+const ATTACH_ACCEPT = "image/jpeg,image/png,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,video/mp4,video/3gpp,audio/ogg,audio/mpeg,audio/mp4,audio/aac,audio/amr,.m4a,.mp3,.ogg";
+const MAX_FILE = 3 * 1024 * 1024;
+// Voice notes WhatsApp plays: Opus in OGG (Firefox) or AAC in MP4 (Safari). Chrome records neither.
+const VOICE_TYPE = typeof window !== "undefined" && typeof MediaRecorder !== "undefined" ? ["audio/ogg;codecs=opus", "audio/mp4;codecs=mp4a.40.2"].find((t) => MediaRecorder.isTypeSupported(t)) || null : null;
+const fmtSecs = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const readAsDataUrl = (blob) => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => fail(new Error("Couldn't read that file.")); r.readAsDataURL(blob); });
+let bookingLinkCache = null;
+
+function ComposerIcon({ label, onClick, disabled, active, children }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} title={label} aria-label={label} className={`h-8 w-8 shrink-0 rounded-md flex items-center justify-center transition-colors duration-150 disabled:opacity-35 disabled:cursor-not-allowed ${active ? "bg-surface-active text-ink" : "text-ink-4 hover:bg-surface-hover hover:text-ink"}`}>
+      {children}
+    </button>
+  );
+}
+
+function InboxComposer({ chat, lead, name, now, draft, suggestion, onDiscardSuggestion, canSend, blockedReason, sending, error, onSend, onTemplate }) {
   const [text, setText] = useState(draft || "");
   const [tplIdx, setTplIdx] = useState(0);
   const ref = useRef(null);
   const fileRef = useRef(null);
-  const [photo, setPhoto] = useState(null); // { dataUrl, name }: sent as a WhatsApp photo with the text as caption
-  const [photoError, setPhotoError] = useState(null);
+  const [file, setFile] = useState(null); // { kind: "photo" | "file", dataUrl, name, type, label }
+  const [fileError, setFileError] = useState(null);
+  const [emojiAnchor, setEmojiAnchor] = useState(null);
+  const closeEmoji = useCallback(() => setEmojiAnchor(null), []);
+  const [rec, setRec] = useState(null); // { recorder, started, secs }
+  const recRef = useRef(null);
+  const [linkBusy, setLinkBusy] = useState(false);
   useEffect(() => {
     if (error?.text) setText(error.text); // a failed message comes back to the box
-    if (error?.photo) setPhoto(error.photo);
+    if (error?.file) setFile(error.file);
   }, [error]);
-  const pickPhoto = (file) => {
-    setPhotoError(null);
-    if (!file) return;
-    if (!["image/jpeg", "image/png"].includes(file.type)) return setPhotoError("WhatsApp takes JPEG or PNG photos.");
-    if (file.size > 3 * 1024 * 1024) return setPhotoError("The photo must be under 3 MB.");
-    const reader = new FileReader();
-    reader.onload = () => { setPhoto({ dataUrl: reader.result, name: file.name }); ref.current?.focus(); };
-    reader.onerror = () => setPhotoError("Couldn't read that photo.");
-    reader.readAsDataURL(file);
+  // Stop the microphone if the chat changes mid-recording
+  useEffect(() => () => { recRef.current?.cancel(); }, []);
+  useEffect(() => {
+    if (!rec) return;
+    const t = setInterval(() => setRec((r) => (r ? { ...r, secs: (Date.now() - r.started) / 1000 } : r)), 250);
+    return () => clearInterval(t);
+  }, [rec?.started]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const insert = (s) => {
+    const el = ref.current;
+    const at = el ? el.selectionStart : text.length;
+    const end = el ? el.selectionEnd : text.length;
+    const next = text.slice(0, at) + s + text.slice(end);
+    setText(next);
+    setTimeout(() => { if (!el) return; el.focus(); el.setSelectionRange(at + s.length, at + s.length); }, 0);
   };
+  const pickFile = async (f) => {
+    setFileError(null);
+    if (!f) return;
+    if (f.size > MAX_FILE) return setFileError("WhatsApp files sent from the CRM must be under 3 MB.");
+    const photo = ["image/jpeg", "image/png"].includes(f.type);
+    if (f.type.startsWith("image/") && !photo) return setFileError("WhatsApp takes JPEG or PNG photos.");
+    try {
+      const dataUrl = await readAsDataUrl(f);
+      // Some browsers leave the type out for .m4a / .docx: name it from the extension
+      const ext = (/\.(\w+)$/.exec(f.name)?.[1] || "").toLowerCase();
+      const type = f.type || { m4a: "audio/mp4", mp3: "audio/mpeg", ogg: "audio/ogg", pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", txt: "text/plain" }[ext] || "";
+      setFile({ kind: photo ? "photo" : "file", dataUrl: f.type ? dataUrl : dataUrl.replace(/^data:[^;,]*/, `data:${type}`), name: f.name, type, label: photo ? "Photo" : type.startsWith("audio/") ? "Audio" : type.startsWith("video/") ? "Video" : "Document" });
+      ref.current?.focus();
+    } catch (e) {
+      setFileError(e.message);
+    }
+  };
+  const startVoice = async () => {
+    setFileError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream, { mimeType: VOICE_TYPE });
+      const chunks = [];
+      let keep = true;
+      recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        recRef.current = null;
+        setRec(null);
+        if (!keep || !chunks.length) return;
+        const blob = new Blob(chunks, { type: VOICE_TYPE });
+        if (blob.size > MAX_FILE) return setFileError("That voice note is over 3 MB. Record a shorter one.");
+        const dataUrl = await readAsDataUrl(blob).catch(() => null);
+        if (!dataUrl) return setFileError("Couldn't read the recording. Try again.");
+        const base = VOICE_TYPE.split(";")[0];
+        setFile({ kind: "file", dataUrl, name: base === "audio/ogg" ? "voice-note.ogg" : "voice-note.m4a", type: base, label: "Voice note", preview: URL.createObjectURL(blob) });
+      };
+      recRef.current = { stop: () => recorder.stop(), cancel: () => { keep = false; if (recorder.state !== "inactive") recorder.stop(); else stream.getTracks().forEach((t) => t.stop()); } };
+      recorder.start();
+      setRec({ started: Date.now(), secs: 0 });
+    } catch {
+      setFileError("The microphone isn't available. Allow it in the browser's site settings and try again.");
+    }
+  };
+  const shareBookingLink = async () => {
+    if (linkBusy) return;
+    setFileError(null);
+    if (bookingLinkCache) return insert(`${text && !/\s$/.test(text) ? " " : ""}${bookingLinkCache}`);
+    setLinkBusy(true);
+    try {
+      const res = await fetch("/api/crm/cal?link=1", { cache: "no-store" });
+      if (res.status === 401) return void (window.location.href = crmPath("/crm/login"));
+      const j = await res.json().catch(() => ({}));
+      if (j.connected === false) throw new Error("Cal.com isn't connected, so there's no booking link to share.");
+      if (!res.ok || !j.link) throw new Error(j.error || "Couldn't get the booking link from Cal.com. Try again.");
+      bookingLinkCache = j.link;
+      insert(`${text && !/\s$/.test(text) ? " " : ""}${j.link}`);
+    } catch (e) {
+      setFileError(e.message);
+    } finally {
+      setLinkBusy(false);
+    }
+  };
+
   // The box grows with the message (up to about 12 lines), so a picked quick reply shows in full
   useLayoutEffect(() => {
     const el = ref.current;
@@ -4749,36 +5118,40 @@ function InboxComposer({ chat, lead, name, draft, suggestion, onDiscardSuggestio
   const quick = quickRepliesFor(q);
   const pickQuick = (t) => {
     setText(fillQuickReply(t.text, composerLead));
-    if (t.image) setPhoto({ dataUrl: t.image, name: `${t.name} image` });
+    if (t.image) setFile({ kind: "photo", dataUrl: t.image, name: `${t.name} image`, type: "image/jpeg", label: "Photo" });
     setTplIdx(0);
     setTimeout(() => ref.current?.focus(), 0);
   };
   const submit = () => {
     const v = text.trim();
-    if ((!v && !photo) || slash || sending) return;
-    if (photo && v.length > 1024) return setPhotoError("With a photo, the message can be at most 1024 characters.");
-    onSend(v, photo);
+    if ((!v && !file) || slash || sending || rec) return;
+    if (file && v.length > 1024) return setFileError("With a file, the message can be at most 1024 characters.");
+    if (file?.label === "Voice note" && v) return setFileError("A voice note can't carry text on WhatsApp. Send the text on its own.");
+    onSend(v, file);
     setText("");
-    setPhoto(null);
-    setPhotoError(null);
+    setFile(null);
+    setFileError(null);
   };
   let notice = null;
   if (chat.optedOut) notice = `${firstName({ name })} replied STOP, so WhatsApp messages to this number are blocked. They can reply START to receive messages again.`;
   else if (!canSend) notice = blockedReason || "Sending isn't available right now.";
   const closed = !chat.optedOut && canSend && !chat.windowOpen;
+  const left = chat.lastInboundAt ? WINDOW_MS - (now - chat.lastInboundAt) : 0;
+  const who = lead ? firstName({ name }) : "this customer";
   return (
-    <div className="bg-[#f0f2f5] px-4 md:px-8 py-3">
+    <div className="border-t border-line bg-white px-3 md:px-6 py-3">
       {notice ? (
-        <div role="status" className="rounded-lg border border-line bg-surface-subtle px-3 py-2.5 text-body text-ink-3">{notice}</div>
+        <div role="status" className="rounded-lg bg-surface-subtle px-3 py-2.5 text-body text-ink-3">{notice}</div>
       ) : closed ? (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2.5 flex items-center gap-3 flex-wrap">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-amber-50/70 px-3 py-2.5">
           <span className="flex-1 min-w-[220px] text-body text-ink-2">
-            {chat.lastInboundAt ? `More than 24 hours since ${lead ? firstName({ name }) : "this customer"}'s last message.` : `${lead ? firstName({ name }) : "This customer"} hasn't messaged you yet.`} WhatsApp only allows an approved template until they reply.
+            <span className="font-medium">The 24-hour reply window is closed.</span>{" "}
+            {chat.lastInboundAt ? `${lead ? firstName({ name }) : "This customer"} last wrote ${fmtRel(now - chat.lastInboundAt)}.` : `${lead ? firstName({ name }) : "This customer"} hasn't messaged you yet.`} WhatsApp only allows an approved template until {who} replies.
           </span>
-          <PrimaryButton onClick={onTemplate} className="inline-flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" /> Send a template</PrimaryButton>
+          <PrimaryButton onClick={onTemplate} className="inline-flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" /> Send template</PrimaryButton>
         </div>
       ) : (
-        <div className="relative rounded-xl border border-transparent bg-white focus-within:border-brand transition-colors duration-150">
+        <div className="relative rounded-xl border border-line-control bg-white focus-within:border-brand transition-colors duration-150">
           {slash && quick.length > 0 && (
             <div className="absolute left-2 bottom-full mb-2 w-96 max-w-[calc(100vw-3rem)] max-h-80 overflow-y-auto overscroll-contain rounded-lg border border-line-control bg-white p-1 shadow-pop z-20">
               <MenuHeading>Quick replies</MenuHeading>
@@ -4803,49 +5176,86 @@ function InboxComposer({ chat, lead, name, draft, suggestion, onDiscardSuggestio
               </div>
             </div>
           )}
-          {photo && (
-            <div className="flex items-center gap-2 px-3 pt-2.5">
-              {/* eslint-disable-next-line @next/next/no-img-element -- local data: preview */}
-              <img src={photo.dataUrl} alt="" className="h-14 w-14 rounded-md object-cover border border-line" />
-              <span className="flex-1 min-w-0 truncate text-small text-ink-3">{photo.name} · the message below goes as its caption</span>
-              <button onClick={() => setPhoto(null)} aria-label="Remove photo" className="h-7 w-7 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink">
+          {file && (
+            <div className="flex items-center gap-2.5 px-3 pt-2.5">
+              {file.kind === "photo" ? (
+                // eslint-disable-next-line @next/next/no-img-element -- local data: preview
+                <img src={file.dataUrl} alt="" className="h-12 w-12 rounded-md object-cover border border-line" />
+              ) : file.preview ? (
+                <audio src={file.preview} controls className="h-9 w-56 max-w-full" aria-label="Voice note preview" />
+              ) : (
+                <span className="h-10 w-10 shrink-0 rounded-md bg-surface-hover flex items-center justify-center text-ink-3">
+                  {file.label === "Video" ? <Video className="h-4 w-4" /> : file.label === "Audio" ? <Mic className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+                </span>
+              )}
+              <span className="flex-1 min-w-0 truncate text-small text-ink-3">{file.label === "Voice note" ? "Voice note" : file.name}{file.label !== "Voice note" && file.label !== "Audio" ? " · the message below goes as its caption" : ""}</span>
+              <button onClick={() => setFile(null)} aria-label="Remove attachment" className="h-7 w-7 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink">
                 <X className="h-4 w-4" />
               </button>
             </div>
           )}
-          <div className="flex items-end gap-2 px-3 pb-2.5 pt-2">
-            <textarea
-              ref={ref}
-              rows={2}
-              value={text}
-              aria-label={`Reply to ${name} on WhatsApp`}
-              onChange={(e) => { setText(e.target.value); setTplIdx(0); }}
-              onKeyDown={(e) => {
-                if (slash && quick.length) {
-                  if (e.key === "ArrowDown") { e.preventDefault(); setTplIdx((i) => Math.min(i + 1, quick.length - 1)); return; }
-                  if (e.key === "ArrowUp") { e.preventDefault(); setTplIdx((i) => Math.max(i - 1, 0)); return; }
-                  if (e.key === "Enter") { e.preventDefault(); pickQuick(quick[tplIdx]); return; }
-                  if (e.key === "Escape") { e.stopPropagation(); setText(""); return; }
-                }
-                if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
-              }}
-              placeholder="Reply on WhatsApp… type / for quick replies"
-              className="flex-1 resize-none overflow-y-auto bg-transparent text-body leading-relaxed outline-none focus-visible:outline-none placeholder:text-ink-placeholder"
-            />
-            <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => { pickPhoto(e.target.files?.[0]); e.target.value = ""; }} />
-            <button onClick={() => fileRef.current?.click()} title="Attach a photo (e.g. payment QR code)" aria-label="Attach a photo" className="h-8 w-8 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink">
-              <ImageIcon className="h-4 w-4" />
-            </button>
-            <button onClick={onTemplate} title="Send an approved template" aria-label="Send an approved template" className="h-8 w-8 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink">
-              <FileText className="h-4 w-4" />
-            </button>
-            <button onClick={submit} disabled={(!text.trim() && !photo) || slash || sending} className="h-8 shrink-0 rounded-md px-3 text-small font-medium flex items-center gap-1.5 bg-brand text-white hover:bg-brand-strong transition-colors duration-150 disabled:opacity-35">
-              <Send className="h-3.5 w-3.5" /> {sending ? "Sending…" : "Send"}
-            </button>
-          </div>
+          {rec ? (
+            <div className="flex items-center gap-3 px-3 py-2.5" role="status" aria-live="polite">
+              <span className="h-2.5 w-2.5 rounded-full bg-red-600 motion-safe:animate-pulse" aria-hidden="true" />
+              <span className="flex-1 text-body text-ink tabular-nums">Recording · {fmtSecs(rec.secs)}</span>
+              <button onClick={() => recRef.current?.cancel()} className="h-8 rounded-md px-2.5 text-small text-ink-3 hover:bg-surface-hover">Cancel</button>
+              <button onClick={() => recRef.current?.stop()} className={`${btn("primary", "sm")} inline-flex items-center gap-1.5`}><Square className="h-3 w-3" fill="currentColor" /> Stop</button>
+            </div>
+          ) : (
+            <>
+              <textarea
+                ref={ref}
+                rows={1}
+                value={text}
+                aria-label={`Reply to ${name} on WhatsApp`}
+                onChange={(e) => { setText(e.target.value); setTplIdx(0); }}
+                onKeyDown={(e) => {
+                  if (slash && quick.length) {
+                    if (e.key === "ArrowDown") { e.preventDefault(); setTplIdx((i) => Math.min(i + 1, quick.length - 1)); return; }
+                    if (e.key === "ArrowUp") { e.preventDefault(); setTplIdx((i) => Math.max(i - 1, 0)); return; }
+                    if (e.key === "Enter") { e.preventDefault(); pickQuick(quick[tplIdx]); return; }
+                    if (e.key === "Escape") { e.stopPropagation(); setText(""); return; }
+                  }
+                  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
+                }}
+                placeholder="Write a message… type / for quick replies"
+                className="block w-full resize-none overflow-y-auto bg-transparent px-3 pt-2.5 pb-1 text-body leading-relaxed outline-none focus-visible:outline-none placeholder:text-ink-placeholder"
+              />
+              <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
+                <ComposerIcon label="Emoji" active={!!emojiAnchor} onClick={(e) => setEmojiAnchor(emojiAnchor ? null : e.currentTarget)}><Smile className="h-4 w-4" /></ComposerIcon>
+                <ComposerIcon label="Attach a photo, document, video or audio file (up to 3 MB)" onClick={() => fileRef.current?.click()}><Paperclip className="h-4 w-4" /></ComposerIcon>
+                <ComposerIcon label="Quick replies" onClick={() => { setText("/"); setTplIdx(0); ref.current?.focus(); }}><Slash className="h-4 w-4" /></ComposerIcon>
+                <ComposerIcon label="Send an approved template" onClick={onTemplate}><FileText className="h-4 w-4" /></ComposerIcon>
+                <ComposerIcon label={linkBusy ? "Getting the booking link…" : "Insert the consultation booking link"} disabled={linkBusy} onClick={shareBookingLink}><CalendarPlus className="h-4 w-4" /></ComposerIcon>
+                <input ref={fileRef} type="file" accept={ATTACH_ACCEPT} className="hidden" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
+                <span className="flex-1" />
+                {!text.trim() && !file ? (
+                  <ComposerIcon label={VOICE_TYPE ? "Record a voice note" : "This browser can't record WhatsApp voice notes. Use Firefox or Safari, or attach an audio file."} disabled={!VOICE_TYPE || sending} onClick={startVoice}><Mic className="h-4 w-4" /></ComposerIcon>
+                ) : (
+                  <button onClick={submit} disabled={slash || sending} aria-label="Send" title="Send (Enter)" className="h-8 shrink-0 rounded-md px-3 text-small font-medium inline-flex items-center gap-1.5 bg-brand text-white hover:bg-brand-strong transition-colors duration-150 disabled:opacity-35">
+                    <Send className="h-3.5 w-3.5" /> {sending ? "Sending…" : "Send"}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          {emojiAnchor && (
+            <FixedMenu anchor={emojiAnchor} onClose={closeEmoji} width={264}>
+              <div className="grid grid-cols-8 gap-0.5 p-1">
+                {COMPOSER_EMOJI.map((em) => (
+                  <button key={em} onClick={() => insert(em)} aria-label={`Insert ${em}`} className="h-8 w-8 rounded-md text-[18px] leading-none flex items-center justify-center hover:bg-surface-hover">{em}</button>
+                ))}
+              </div>
+            </FixedMenu>
+          )}
         </div>
       )}
-      {photoError && <div role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small text-red-800">{photoError}</div>}
+      {!notice && !closed && chat.lastInboundAt && (
+        <div className={`mt-1.5 flex items-center gap-1.5 px-1 text-caption tabular-nums ${left < 2 * 3600000 ? "text-amber-700" : "text-ink-4"}`}>
+          <Clock className="h-3 w-3" /> Reply window closes in {fmtLeft(left)}
+        </div>
+      )}
+      {fileError && <div role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small text-red-800">{fileError}</div>}
       {error && <div role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-small text-red-800">Not sent. {error.message}</div>}
     </div>
   );
@@ -4853,17 +5263,37 @@ function InboxComposer({ chat, lead, name, draft, suggestion, onDiscardSuggestio
 
 // The chat with the newest message
 const latestChatId = (chats) => chats.reduce((best, c) => (!best || (lastMessage(c)?.at || 0) > (lastMessage(best)?.at || 0) ? c : best), null)?.id;
+const NO_FILTERS = { care: null, stages: [], priorities: [] };
+const inboxFilterCount = (f) => (f.care ? 1 : 0) + f.stages.length + f.priorities.length;
+// The details pane stays as it was last left (on wide screens; narrower ones open it over the chat)
+const DETAILS_KEY = "cw-inbox-details";
 
-function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, setLeads, setFollowups, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey, openRequest, onSent, onReload, onChatDeleted }) {
+function ChatRowSkeleton() {
+  return (
+    <div className="flex items-center gap-3 px-3 py-2.5" aria-hidden="true">
+      <span className="h-10 w-10 shrink-0 rounded-full bg-surface-active motion-safe:animate-pulse" />
+      <span className="flex-1 space-y-2">
+        <span className="block h-3 w-2/5 rounded bg-surface-active motion-safe:animate-pulse" />
+        <span className="block h-3 w-4/5 rounded bg-surface-hover motion-safe:animate-pulse" />
+      </span>
+    </div>
+  );
+}
+
+function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, setLeads, followups = [], setFollowups, now, showToast, dismissToast, onOpenRecord, setTimelines, timelines, resetKey, openRequest, onSent, onReload, onChatDeleted }) {
   const [filter, setFilter] = useState("all");
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [filterAnchor, setFilterAnchor] = useState(null);
+  const closeFilter = useCallback(() => setFilterAnchor(null), []);
+  const [query, setQuery] = useState("");
+  const searchRef = useRef(null);
+  const [selectedId, setSelectedId] = useState(() => latestChatId(chats));
   // Clicking Inbox in the sidebar always lands on All, with the latest chat open
   useEffect(() => {
     if (!resetKey) return;
     setFilter("all");
     setSelectedId((id) => (chats.some((c) => c.id === id) ? id : latestChatId(chats)));
   }, [resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState(() => latestChatId(chats));
   // Opened before the messages finished loading: open the newest chat once they arrive
   const autoPicked = useRef(chats.length > 0);
   useEffect(() => {
@@ -4878,31 +5308,49 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
   useEffect(() => {
     if (!openRequest) return;
     setFilter("all");
+    setFilters(NO_FILTERS);
     setQuery("");
     setSelectedId(openRequest.id);
     setDraft(openRequest.text ? openRequest : null);
     setMobileShowChat(true);
   }, [openRequest?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sending, setSending] = useState(null); // { chatId, text, at }
-  const [sendError, setSendError] = useState(null); // { chatId, text, message }
+  const [sendError, setSendError] = useState(null); // { chatId, text, file, message }
   const [tplOpen, setTplOpen] = useState(false);
   const [listLimit, setListLimit] = useState(60);
+  const [details, setDetails] = useState(() => typeof window !== "undefined" && localStorage.getItem(DETAILS_KEY) !== "0" && window.matchMedia("(min-width: 1280px)").matches);
+  const toggleDetails = () => setDetails((v) => { try { localStorage.setItem(DETAILS_KEY, v ? "0" : "1"); } catch {} return !v; });
+  const [menuAnchor, setMenuAnchor] = useState(null);
+  const closeMenu = useCallback(() => setMenuAnchor(null), []);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  // Search inside the open conversation
+  const [findOpen, setFindOpen] = useState(false);
+  const [find, setFind] = useState("");
+  const [findIdx, setFindIdx] = useState(0);
 
   const counts = Object.fromEntries(INBOX_FILTERS.map((f) => [f.id, chats.filter(f.fn).length]));
   const q = query.trim().toLowerCase();
   const leadOf = (c) => (c.leadId ? leads.find((l) => l.id === c.leadId) : null);
   const typed = typedPhone(query);
+  const nFilters = inboxFilterCount(filters);
+  const passesFilters = (c) => {
+    if (!nFilters) return true;
+    const l = leadOf(c);
+    if (!l) return false;
+    if (filters.care && (l.careUnknown || l.careKind !== filters.care)) return false;
+    if (filters.stages.length && !filters.stages.includes(l.stage)) return false;
+    if (filters.priorities.length && !filters.priorities.includes(leadPriority(l))) return false;
+    return true;
+  };
   const list = chats
     .filter(INBOX_FILTERS.find((f) => f.id === filter).fn)
+    .filter(passesFilters)
     .filter((c) => {
       if (!q || c.id === typed) return true;
       const l = leadOf(c);
       return l ? leadMatchesSearch(l, q) : c.phone.includes(q.replace(/\D/g, "") || "~");
     })
-    .sort((a, b) => {
-      if (filter === "unread") return (a.waitingSince || Infinity) - (b.waitingSince || Infinity) || (lastMessage(b)?.at || 0) - (lastMessage(a)?.at || 0);
-      return (lastMessage(b)?.at || 0) - (lastMessage(a)?.at || 0);
-    });
+    .sort((a, b) => (lastMessage(b)?.at || 0) - (lastMessage(a)?.at || 0));
 
   // Searching also finds leads with no chat yet, and any whole number typed in, to message first
   const started = new Set(q ? chats.flatMap((c) => [c.id, c.leadId]) : []);
@@ -4918,6 +5366,11 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
   const name = chat ? chatName(chat, leads) : "";
   const timeline = lead ? timelines[lead.id] || buildTimeline(lead) : [];
 
+  const fq = find.trim().toLowerCase();
+  const hits = chat && fq ? chat.messages.filter((m) => msgMatches(m, fq)) : [];
+  const hitId = hits.length ? hits[hits.length - 1 - Math.min(findIdx, hits.length - 1)].id : null;
+  const closeFind = () => { setFindOpen(false); setFind(""); setFindIdx(0); };
+
   const updateLead = (id, patch) => setLeads((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
   const logEvent = (id, ev, transform) =>
     setTimelines((t) => {
@@ -4932,6 +5385,7 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
     setSelectedId(id);
     setDraft(null);
     setSendError(null);
+    closeFind();
     setMobileShowChat(true);
     const c = chats.find((x) => x.id === id);
     const l = c && leadOf(c);
@@ -4959,17 +5413,18 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
     if (j.warning) showToast(j.warning);
   };
 
-  const send = async (text, photo) => {
+  const send = async (text, file) => {
     if (!chat || sending) return;
     const c = baseChat;
     setSendError(null);
-    setSending({ chatId: c.id, text: photo ? (text ? `📷 Photo
-${text}` : "📷 Photo") : text, at: new Date() });
+    const shown = !file ? text : file.kind === "photo" ? (text ? `📷 Photo\n${text}` : "📷 Photo") : file.label === "Voice note" ? "🎙 Voice note" : `📎 ${file.name}${text ? `\n${text}` : ""}`;
+    setSending({ chatId: c.id, text: shown, at: new Date() });
     try {
-      const j = await postWa(photo ? { action: "image", phone: c.phone, text, image: photo.dataUrl } : { action: "send", phone: c.phone, text });
+      const body = !file ? { action: "send", phone: c.phone, text } : file.kind === "photo" ? { action: "image", phone: c.phone, text, image: file.dataUrl } : { action: "file", phone: c.phone, text, file: file.dataUrl, name: file.name };
+      const j = await postWa(body);
       afterSent(c, j, j.message?.message || text);
     } catch (err) {
-      setSendError({ chatId: c.id, text, photo, message: err.message });
+      setSendError({ chatId: c.id, text, file, message: err.message });
       if (err.windowClosed) onReload();
     } finally {
       setSending(null);
@@ -4980,7 +5435,6 @@ ${text}` : "📷 Photo") : text, at: new Date() });
   const deleteChat = async () => {
     const c = baseChat;
     if (!c || deleting) return;
-    if (!window.confirm(`Delete the whole WhatsApp chat with ${name}? This removes the messages from the CRM for everyone and can't be undone. The customer still has them on their phone, and the lead stays.`)) return;
     setDeleting(true);
     try {
       const res = await fetch(`/api/crm/whatsapp?phone=${encodeURIComponent(c.phone)}`, { method: "DELETE" });
@@ -4990,6 +5444,7 @@ ${text}` : "📷 Photo") : text, at: new Date() });
       onChatDeleted(c.phone);
       setSelectedId(latestChatId(chats.filter((x) => x.id !== c.id)));
       setMobileShowChat(false);
+      setConfirmDelete(false);
       showToast(`Chat with ${name} deleted`);
     } catch (err) {
       showToast(err.message);
@@ -5017,91 +5472,115 @@ ${text}` : "📷 Photo") : text, at: new Date() });
     showToast(`Added as a lead (${nl.customerId}). Open the record to add their name and details.`);
   };
 
-  const careLine = lead ? [lead.careUnknown ? null : `${careLabel(lead, now)}${lead.babies > 1 ? " · twins" : ""}`, phoneText(lead)].filter(Boolean).join(" · ") : chat?.phone ? showPhone(chat.phone) : "";
+  const care = careStatus(lead, now);
+  const phoneLine = lead ? phoneText(lead) : chat?.phone ? showPhone(chat.phone) : "";
   const quiet = wa.loaded ? quietFor(wa, now) : null;
+  const toggle = (key, v) => setFilters((f) => ({ ...f, [key]: f[key].includes(v) ? f[key].filter((x) => x !== v) : [...f[key], v] }));
+  const chip = (on) => `h-7 rounded-full px-2.5 text-small inline-flex items-center gap-1.5 border transition-colors duration-150 ${on ? "border-brand bg-brand-tint text-brand-strong" : "border-line-control text-ink-3 hover:bg-surface-hover"}`;
+  const iconBtn = "h-8 w-8 shrink-0 rounded-md flex items-center justify-center text-ink-4 hover:bg-surface-hover hover:text-ink transition-colors duration-150";
+
+  const row = (c, isNew) => {
+    const l = leadOf(c);
+    const nm = chatName(c, leads);
+    const last = lastMessage(c);
+    const sel = c.id === selectedId;
+    return (
+      <button key={c.id} onClick={() => select(c.id)} aria-current={sel ? "true" : undefined} className={`w-full text-left px-3 py-2.5 flex items-center gap-3 transition-colors duration-150 focus-visible:outline-none focus-visible:bg-surface-hover ${sel ? "bg-brand-tint" : "hover:bg-surface-subtle"}`}>
+        <span className={`h-10 w-10 shrink-0 rounded-full flex items-center justify-center text-small font-medium ${sel ? "bg-white text-brand-strong" : "bg-surface-active text-ink-3"}`}>{initials(nm)}</span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <span className={`truncate text-body ${c.unread ? "font-semibold text-ink" : "font-medium text-ink"}`}>{nm}</span>
+            {l && <span title={l.stage} className={`h-1.5 w-1.5 shrink-0 rounded-full ${STAGE_DOT[l.stage] || "bg-line-heavy"}`}><span className="sr-only">{l.stage}</span></span>}
+            <span className={`ml-auto shrink-0 text-caption tabular-nums ${c.unread ? "text-wa-strong font-medium" : "text-ink-4"}`}>{last ? shortAgo(now - last.at) : ""}</span>
+          </span>
+          <span className="mt-0.5 flex items-center gap-2">
+            <span className={`flex-1 truncate text-small ${c.unread ? "text-ink-2" : "text-ink-4"}`}>
+              {isNew ? (l ? waText([showPhone(c.phone), l.source].filter(Boolean).join(" · ")) : "Not a lead yet") : (
+                <>
+                  {draftFor(c, l) && <span className="font-medium text-brand-strong">Draft ready · </span>}
+                  {last?.from === "agent" ? "You: " : ""}
+                  {last?.text}
+                </>
+              )}
+            </span>
+            {!isNew && c.unreadCount > 0 && <span className="h-5 min-w-[20px] shrink-0 rounded-full bg-wa-strong px-1.5 text-micro font-semibold text-white flex items-center justify-center tabular-nums" aria-label={`${c.unreadCount} unread`}>{c.unreadCount > 99 ? "99+" : c.unreadCount}</span>}
+          </span>
+        </span>
+      </button>
+    );
+  };
+
+  const detailsPane = chat && details && (
+    <>
+      <div onClick={toggleDetails} className="xl:hidden fixed inset-0 z-30 bg-black/20" aria-hidden="true" />
+      <aside aria-label="Customer details" className="fixed xl:static inset-y-0 right-0 z-40 w-[min(360px,92vw)] xl:w-[25%] xl:min-w-[288px] xl:max-w-[380px] shrink-0 border-l border-line bg-white overflow-y-auto shadow-modal xl:shadow-none">
+        <div className="xl:hidden sticky top-0 z-10 flex h-12 items-center justify-between border-b border-line bg-white px-4">
+          <span className="text-body font-medium">Customer details</span>
+          <button onClick={toggleDetails} className={iconBtn} aria-label="Close details"><X className="h-4 w-4" /></button>
+        </div>
+        <InboxDetails chat={chat} lead={lead} now={now} actions={actions} timeline={timeline} followups={followups} setFollowups={setFollowups} onEvent={logEvent} onOpenRecord={onOpenRecord} onCreateLead={createLead} showToast={showToast} dismissToast={dismissToast} />
+      </aside>
+    </>
+  );
 
   return (
-    <div className="flex h-[calc(100dvh-48px)] md:h-[100dvh]">
-      {/* ---------- Pane 1: list ---------- */}
-      <div className={`w-full md:w-[340px] shrink-0 flex-col border-r border-line bg-white ${mobileShowChat ? "hidden md:flex" : "flex"}`}>
+    <div className="flex h-[calc(100dvh-48px)] md:h-[100dvh] bg-white">
+      {/* ---------- Pane 1: conversations ---------- */}
+      <div className={`w-full md:w-[23%] md:min-w-[272px] md:max-w-[360px] shrink-0 flex-col border-r border-line bg-white ${mobileShowChat ? "hidden md:flex" : "flex"}`}>
         <div className="shrink-0 px-3 pt-3 pb-2">
-          <h1 className="px-1 text-title-sm font-semibold tracking-[-0.01em] text-[#111b21]">Inbox</h1>
-          <label className="mt-2.5 h-9 flex items-center gap-2.5 rounded-lg bg-[#f0f2f5] px-3 text-body">
-            <Search className="h-4 w-4 shrink-0 text-[#54656f]" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); } }} placeholder="Search or type a number to chat" aria-label="Search chats by name, phone or ID, or type a number to start a chat" className="flex-1 min-w-0 bg-transparent text-[#111b21] outline-none focus-visible:outline-none placeholder:text-[#667781]" />
-            {query && <button onClick={() => setQuery("")} className="text-[#54656f] hover:text-[#111b21]" aria-label="Clear search"><X className="h-3.5 w-3.5" /></button>}
+          <div className="flex items-center gap-1 pl-1">
+            <h1 className="flex-1 text-title-sm font-semibold tracking-[-0.01em] text-ink">Inbox</h1>
+            <button onClick={() => { setQuery(""); searchRef.current?.focus(); }} className={iconBtn} title="New conversation: type a phone number or a lead's name" aria-label="New conversation"><SquarePen className="h-4 w-4" /></button>
+            <button onClick={(e) => setFilterAnchor(filterAnchor ? null : e.currentTarget)} className={`${iconBtn} relative ${nFilters ? "text-brand-strong" : ""}`} title="Filter conversations" aria-label={`Filter conversations${nFilters ? ` (${nFilters} on)` : ""}`}>
+              <ListFilter className="h-4 w-4" />
+              {nFilters > 0 && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-brand" />}
+            </button>
+          </div>
+          <label className="mt-2 h-9 flex items-center gap-2 rounded-lg bg-surface-hover px-3 text-body focus-within:ring-1 focus-within:ring-line-heavy">
+            <Search className="h-4 w-4 shrink-0 text-ink-4" />
+            <input ref={searchRef} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setQuery(""); } }} placeholder="Search name or phone" aria-label="Search chats by name or phone, or type a number to start a chat" className="flex-1 min-w-0 bg-transparent text-ink outline-none focus-visible:outline-none placeholder:text-ink-placeholder" />
+            {query && <button onClick={() => setQuery("")} className="text-ink-4 hover:text-ink" aria-label="Clear search"><X className="h-3.5 w-3.5" /></button>}
           </label>
+          <div className="mt-2 flex items-center gap-1" role="tablist" aria-label="Conversations">
+            {INBOX_FILTERS.map((f) => (
+              <button key={f.id} role="tab" aria-selected={filter === f.id} onClick={() => { setFilter(f.id); setListLimit(60); }} className={`h-7 rounded-md px-2.5 text-small inline-flex items-center gap-1.5 transition-colors duration-150 ${filter === f.id ? "bg-surface-active text-ink font-medium" : "text-ink-3 hover:bg-surface-hover"}`}>
+                {f.label}
+                {f.id === "unread" && counts.unread > 0 && <span className="tabular-nums text-ink-4">{counts.unread}</span>}
+              </button>
+            ))}
+            {nFilters > 0 && <button onClick={() => setFilters(NO_FILTERS)} className="ml-auto h-7 rounded-md px-2 text-small text-ink-3 hover:bg-surface-hover">Clear filters</button>}
+          </div>
         </div>
         {wa.error && (
-          <div role="alert" className="mx-2.5 mb-2 rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-small text-red-800">
+          <div role="alert" className="mx-3 mb-2 rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-small text-red-800">
             {wa.loaded ? "Couldn't refresh messages. Showing what was loaded earlier." : "Couldn't load WhatsApp messages."}{" "}
             <button onClick={onReload} className="underline underline-offset-2">Retry</button>
           </div>
         )}
         {!wa.error && quiet != null && quiet > 2 * DAY && (
-          <div role="status" className="mx-2.5 mb-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-small text-amber-900">
+          <div role="status" className="mx-3 mb-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-small text-amber-900">
             No customer message for {Math.floor(quiet / DAY)} days. If that&apos;s unexpected, check the webhook in Meta&apos;s WhatsApp settings.
           </div>
         )}
-        <div className="px-2.5 pb-2 flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
-          {INBOX_FILTERS.map((f) => (
-            <button key={f.id} onClick={() => { setFilter(f.id); setListLimit(60); }} className={`h-7 shrink-0 rounded-full px-2.5 text-small inline-flex items-center gap-1 transition-colors duration-150 ${filter === f.id ? "bg-brand-tint text-brand-strong font-medium" : "bg-[#f0f2f5] text-[#54656f] hover:bg-[#e9edef]"}`}>
-              {f.label}
-              {f.id === "unread" && <span className={`tabular-nums ${filter === f.id ? "text-brand-strong/70" : "text-[#667781]"}`}>{counts[f.id]}</span>}
-            </button>
-          ))}
-        </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto pb-2">
-          {!wa.loaded && !wa.error && <div className="px-3 py-10 text-center text-small text-ink-4">Loading conversations…</div>}
-          {list.slice(0, listLimit).map((c) => {
-            const nm = chatName(c, leads);
-            const last = lastMessage(c);
-            const sel = c.id === selectedId;
-            const waiting = c.waitingSince && needsHumanReply(c);
-            const right = waiting ? (
-              <span className={`tabular-nums ${waitTone(now - c.waitingSince)}`}>{shortAgo(now - c.waitingSince)}</span>
-            ) : (
-              <span className={`tabular-nums ${c.unread ? "text-[#1fa855] font-medium" : "text-[#667781]"}`}>{last ? shortAgo(now - last.at) : ""}</span>
-            );
-            return (
-              <button key={c.id} onClick={() => select(c.id)} className={`w-full text-left pl-3 flex items-center gap-3 transition-colors duration-150 ${sel ? "bg-[#f0f2f5]" : "hover:bg-[#f5f6f6]"}`}>
-                <span className="h-12 w-12 shrink-0 rounded-full bg-[#dfe5e7] text-[#54656f] flex items-center justify-center text-body font-medium tracking-wide">{initials(nm)}</span>
-                <span className="min-w-0 flex-1 py-3 pr-3 border-b border-[#e9edef]">
-                  <span className="flex items-baseline gap-2">
-                    <span className="flex-1 truncate text-body-lg text-[#111b21]">{nm}</span>
-                    <span className="text-caption">{right}</span>
-                  </span>
-                  <span className="mt-0.5 flex items-center gap-2">
-                    <span className={`flex-1 truncate text-body ${c.unread ? "text-[#111b21] font-medium" : "text-[#667781]"}`}>
-                      {draftFor(c, leadOf(c)) && <span className="font-medium text-brand-strong">Draft ready · </span>}
-                      {last?.from === "agent" ? "You: " : ""}
-                      {last?.text}
-                    </span>
-                    {c.unread && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#25d366]" aria-label="Unread" />}
-                  </span>
-                </span>
-              </button>
-            );
-          })}
+        <div className="flex-1 min-h-0 overflow-y-auto pb-2 border-t border-line-subtle">
+          {!wa.loaded && !wa.error && Array.from({ length: 7 }, (_, i) => <ChatRowSkeleton key={i} />)}
+          {list.slice(0, listLimit).map((c) => row(c, false))}
           {list.length > listLimit && (
-            <button onClick={() => setListLimit((n) => n + 100)} className="mt-1 w-full h-9 rounded-md text-small text-ink-3 hover:bg-surface-active">Show {Math.min(100, list.length - listLimit)} more of {list.length - listLimit}</button>
+            <button onClick={() => setListLimit((n) => n + 100)} className="mt-1 w-full h-9 text-small text-ink-3 hover:bg-surface-hover">Show {Math.min(100, list.length - listLimit)} more of {list.length - listLimit}</button>
           )}
-          {newChats.length > 0 && <div className="px-4 pt-4 pb-1 text-small font-medium text-[#008069]">Start a new chat</div>}
-          {newChats.map((c) => {
-            const l = leadOf(c);
-            const nm = chatName(c, leads);
-            return (
-              <button key={c.id} onClick={() => select(c.id)} className={`w-full text-left pl-3 flex items-center gap-3 transition-colors duration-150 ${c.id === selectedId ? "bg-[#f0f2f5]" : "hover:bg-[#f5f6f6]"}`}>
-                <span className="h-12 w-12 shrink-0 rounded-full bg-[#dfe5e7] text-[#54656f] flex items-center justify-center text-body font-medium tracking-wide">{initials(nm)}</span>
-                <span className="min-w-0 flex-1 py-3 pr-3 border-b border-[#e9edef]">
-                  <span className="block truncate text-body-lg text-[#111b21]">{nm}</span>
-                  <span className="mt-0.5 block truncate text-body text-[#667781] tabular-nums">{l ? waText([showPhone(c.phone), l.source].filter(Boolean).join(" · ")) : "Not a lead yet"}</span>
-                </span>
-              </button>
-            );
-          })}
-          {wa.loaded && list.length === 0 && newChats.length === 0 && <div className="px-3 py-10 text-center text-small text-ink-4">{q ? (/^[+\d\s().-]+$/.test(q) ? "No match. Type the full number to start a new chat (with + and the country code if it's outside India)." : "No chats or leads match") : filter === "unread" ? "All caught up" : "No chats here"}</div>}
+          {newChats.length > 0 && <div className="px-4 pt-4 pb-1 text-small font-medium text-ink-3">Start a new chat</div>}
+          {newChats.map((c) => row(c, true))}
+          {wa.loaded && list.length === 0 && newChats.length === 0 && (
+            <div className="px-6 py-12 text-center">
+              <div className="text-body font-medium text-ink">
+                {q ? "No matches" : nFilters ? "No conversations match these filters" : filter === "unread" ? "All caught up" : "No conversations yet"}
+              </div>
+              <div className="mt-1 text-small text-ink-4">
+                {q ? (/^[+\d\s().-]+$/.test(q) ? "Type the full number to start a new chat (with + and the country code if it's outside India)." : "No chat or lead has that name or number.") : nFilters ? <button onClick={() => setFilters(NO_FILTERS)} className="underline underline-offset-2">Clear filters</button> : filter === "unread" ? "Every customer message has been opened." : "WhatsApp messages from customers will show up here."}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -5109,23 +5588,47 @@ ${text}` : "📷 Photo") : text, at: new Date() });
       <div className={`flex-1 min-w-0 flex-col ${mobileShowChat ? "flex" : "hidden md:flex"}`}>
         {chat ? (
           <>
-            <div className="h-[60px] shrink-0 px-4 flex items-center gap-3 bg-[#f0f2f5]">
-              <button onClick={() => setMobileShowChat(false)} className="md:hidden h-8 w-8 -ml-1 rounded-full flex items-center justify-center text-[#54656f] hover:bg-black/5" aria-label="Back"><ArrowLeft className="h-5 w-5" /></button>
-              <span className="h-10 w-10 shrink-0 rounded-full bg-[#dfe5e7] text-[#54656f] flex items-center justify-center text-small font-medium tracking-wide">{initials(name)}</span>
+            <div className="h-14 shrink-0 px-3 md:px-4 flex items-center gap-3 border-b border-line bg-white">
+              <button onClick={() => setMobileShowChat(false)} className={`md:hidden -ml-1 ${iconBtn}`} aria-label="Back to conversations"><ArrowLeft className="h-5 w-5" /></button>
+              <span className="h-9 w-9 shrink-0 rounded-full bg-surface-active text-ink-3 flex items-center justify-center text-small font-medium">{initials(name)}</span>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-body-lg text-[#111b21]">{name}</div>
-                <div className="text-small text-[#667781] tabular-nums truncate">{careLine}</div>
+                <div className="truncate text-body font-medium text-ink">{name}</div>
+                <div className="flex items-center gap-1.5 text-small text-ink-4 tabular-nums truncate">
+                  <span className="truncate">{phoneLine}</span>
+                  {care && <><span aria-hidden="true">·</span><span className="truncate">{care}</span></>}
+                </div>
               </div>
-              {chat.messages.length > 0 && (
-                <button onClick={deleteChat} disabled={deleting} title="Delete chat" aria-label={`Delete chat with ${name}`} className="h-9 w-9 shrink-0 rounded-full flex items-center justify-center text-[#54656f] hover:bg-black/5 hover:text-red-700 disabled:opacity-40">
-                  <Trash2 className="h-[18px] w-[18px]" />
-                </button>
-              )}
+              <button onClick={() => (findOpen ? closeFind() : setFindOpen(true))} className={`${iconBtn} ${findOpen ? "bg-surface-active text-ink" : ""}`} title="Search this conversation" aria-label="Search this conversation" aria-pressed={findOpen}><Search className="h-4 w-4" /></button>
+              <button onClick={toggleDetails} className={`${iconBtn} ${details ? "text-ink" : ""}`} title={details ? "Hide customer details" : "Show customer details"} aria-label={details ? "Hide customer details" : "Show customer details"} aria-pressed={details}>
+                {details ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+              </button>
+              <button onClick={(e) => setMenuAnchor(menuAnchor ? null : e.currentTarget)} className={iconBtn} title="More" aria-label="More actions" aria-haspopup="menu"><MoreVertical className="h-4 w-4" /></button>
             </div>
+            {findOpen && (
+              <div className="shrink-0 flex items-center gap-2 border-b border-line bg-white px-3 md:px-4 py-2">
+                <Search className="h-3.5 w-3.5 text-ink-4" />
+                <input
+                  autoFocus
+                  value={find}
+                  onChange={(e) => { setFind(e.target.value); setFindIdx(0); }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") { e.stopPropagation(); closeFind(); }
+                    if (e.key === "Enter" && hits.length) { e.preventDefault(); setFindIdx((i) => (e.shiftKey ? (i - 1 + hits.length) % hits.length : (i + 1) % hits.length)); }
+                  }}
+                  placeholder="Search messages"
+                  aria-label="Search messages in this conversation"
+                  className="flex-1 min-w-0 bg-transparent text-body outline-none placeholder:text-ink-placeholder"
+                />
+                <span className="text-small text-ink-4 tabular-nums" aria-live="polite">{fq ? (hits.length ? `${Math.min(findIdx, hits.length - 1) + 1} of ${hits.length}` : "No matches") : ""}</span>
+                <button onClick={() => setFindIdx((i) => (i + 1) % Math.max(1, hits.length))} disabled={hits.length < 2} className={`${iconBtn} h-7 w-7 disabled:opacity-35`} aria-label="Older match"><ChevronUp className="h-4 w-4" /></button>
+                <button onClick={() => setFindIdx((i) => (i - 1 + hits.length) % Math.max(1, hits.length))} disabled={hits.length < 2} className={`${iconBtn} h-7 w-7 disabled:opacity-35`} aria-label="Newer match"><ChevronDown className="h-4 w-4" /></button>
+                <button onClick={closeFind} className={`${iconBtn} h-7 w-7`} aria-label="Close search"><X className="h-4 w-4" /></button>
+              </div>
+            )}
 
-            <ChatThread chat={chat} lead={lead} name={name} now={now} scrollKey={chat.messages.length} />
+            <ChatThread chat={chat} name={name} now={now} scrollKey={chat.messages.length} query={fq} hitId={hitId} canRetry={wa.canSend && chat.windowOpen && !chat.optedOut && !sending} onRetry={(t) => send(t, null)} />
 
-            <div className="shrink-0 w-full bg-[#f0f2f5]">
+            <div className="shrink-0 w-full">
               <InboxComposer
                 key={`${chat.id}:${draft?.key || ""}`}
                 draft={draft?.text}
@@ -5134,6 +5637,7 @@ ${text}` : "📷 Photo") : text, at: new Date() });
                 chat={chat}
                 lead={lead}
                 name={name}
+                now={now}
                 canSend={wa.canSend}
                 blockedReason={wa.sendBlockedReason}
                 sending={!!sending}
@@ -5144,19 +5648,75 @@ ${text}` : "📷 Photo") : text, at: new Date() });
             </div>
           </>
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center text-center">
+          <div className="flex-1 flex flex-col items-center justify-center bg-surface-subtle px-6 text-center">
             <MessageSquare className="h-5 w-5 text-ink-4 mb-2" />
-            <div className="text-body font-medium">No chat selected</div>
-            <div className="text-small text-ink-4 mt-1">Pick a conversation from the list.</div>
+            <div className="text-body font-medium">{wa.loaded || wa.error ? "No conversation open" : "Loading conversations…"}</div>
+            {(wa.loaded || wa.error) && <div className="text-small text-ink-4 mt-1">Choose a customer on the left, or search for a name or number to start a chat.</div>}
           </div>
         )}
       </div>
 
-      {/* ---------- Pane 3: details ---------- */}
-      {chat && (
-        <aside aria-label="Contact details" className="hidden xl:block w-[260px] shrink-0 border-l border-line overflow-y-auto">
-          <InboxDetails chat={chat} lead={lead} now={now} actions={actions} onOpenRecord={onOpenRecord} onCreateLead={createLead} />
-        </aside>
+      {/* ---------- Pane 3: customer details ---------- */}
+      {detailsPane}
+
+      {menuAnchor && chat && (
+        <FixedMenu anchor={menuAnchor} onClose={closeMenu} width={220} align="right">
+          {lead && <MenuItem onClick={() => { closeMenu(); onOpenRecord(lead.id); }}><ArrowUpRight className="h-3.5 w-3.5 text-ink-4" /> Open full customer record</MenuItem>}
+          <MenuItem onClick={() => { closeMenu(); setFindOpen(true); }}><Search className="h-3.5 w-3.5 text-ink-4" /> Search messages</MenuItem>
+          {chat.messages.length > 0 && (
+            <>
+              <MenuSep />
+              <MenuItem onClick={() => { closeMenu(); setConfirmDelete(true); }}><span className="flex items-center gap-2 text-red-700"><Trash2 className="h-3.5 w-3.5" /> Delete chat</span></MenuItem>
+            </>
+          )}
+        </FixedMenu>
+      )}
+
+      {filterAnchor && (
+        <FixedMenu anchor={filterAnchor} onClose={closeFilter} width={280}>
+          <div className="p-2 space-y-3">
+            <div>
+              <div className="mb-1.5 text-small text-ink-4">Care stage</div>
+              <div className="flex flex-wrap gap-1.5">
+                {[["P", "Pregnancy"], ["B", "Postpartum"]].map(([k, label]) => (
+                  <button key={k} aria-pressed={filters.care === k} onClick={() => setFilters((f) => ({ ...f, care: f.care === k ? null : k }))} className={chip(filters.care === k)}>{label}</button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="mb-1.5 text-small text-ink-4">Sales stage</div>
+              <div className="flex flex-wrap gap-1.5">
+                {STAGES.map((s) => (
+                  <button key={s.id} aria-pressed={filters.stages.includes(s.id)} onClick={() => toggle("stages", s.id)} className={chip(filters.stages.includes(s.id))}><span className={`h-1.5 w-1.5 rounded-full ${STAGE_DOT[s.id]}`} />{s.id}</button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="mb-1.5 text-small text-ink-4">Priority</div>
+              <div className="flex flex-wrap gap-1.5">
+                {PRIORITIES.map((p) => (
+                  <button key={p} aria-pressed={filters.priorities.includes(p)} onClick={() => toggle("priorities", p)} className={chip(filters.priorities.includes(p))}>{p}</button>
+                ))}
+              </div>
+            </div>
+            <div className="flex items-center justify-between border-t border-line-subtle pt-2">
+              <span className="text-small text-ink-4 tabular-nums">{list.length} conversation{list.length === 1 ? "" : "s"}</span>
+              <button onClick={() => setFilters(NO_FILTERS)} disabled={!nFilters} className="h-7 rounded-md px-2 text-small text-ink-3 hover:bg-surface-hover disabled:opacity-35">Clear</button>
+            </div>
+          </div>
+        </FixedMenu>
+      )}
+
+      {confirmDelete && chat && (
+        <Modal title="Delete this chat?" onClose={deleting ? null : () => setConfirmDelete(false)} width={420}>
+          <div className="p-5">
+            <p className="text-body text-ink-2">This removes every WhatsApp message with {name} from the CRM, for everyone, and can&apos;t be undone. {name.split(" ")[0]} still has the messages on their phone. The lead, its notes and follow-ups stay.</p>
+            <div className="mt-5 flex justify-end gap-2">
+              <SecondaryButton onClick={() => setConfirmDelete(false)} disabled={deleting}>Cancel</SecondaryButton>
+              <button onClick={deleteChat} disabled={deleting} className="h-8 rounded-md bg-red-600 px-3 text-small font-medium text-white hover:bg-red-700 disabled:opacity-50">{deleting ? "Deleting…" : "Delete chat"}</button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {tplOpen && chat && (
@@ -10044,6 +10604,7 @@ function CRMApp({ initial }) {
               onChatDeleted={deleteWaChat}
               leads={leads}
               setLeads={setLeads}
+              followups={followups}
               setFollowups={setFollowups}
               now={now}
               showToast={showToast}

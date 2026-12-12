@@ -50,6 +50,18 @@ function booked(r: Reply): Booked {
   throw new CalError(UNSURE, 502);
 }
 
+// The consultation's public booking page, to share with a customer. Cal.com gives it on the event
+// type; older replies have no bookingUrl, so it is built from the owner's username and the slug.
+export async function bookingLink(): Promise<string> {
+  const r = await cal(`/event-types/${EVENT_TYPE_ID}`, "2024-06-14");
+  if (!r.ok) throw new CalError(refused(r.status) ? BAD_KEY : "Couldn't get the booking link from Cal.com. Try again.", 502);
+  const d = r.data ?? {};
+  const user = d.users?.[0]?.username ?? d.ownerUsername;
+  const url = typeof d.bookingUrl === "string" && /^https:\/\//.test(d.bookingUrl) ? d.bookingUrl : user && d.slug ? `https://cal.com/${user}/${d.slug}` : null;
+  if (!url) throw new CalError("Cal.com didn't return a booking link for the consultation.", 502);
+  return url;
+}
+
 // The free times in the 24 hours from `start`
 export async function freeTimes(start: number): Promise<string[]> {
   const q = new URLSearchParams({ eventTypeId: String(EVENT_TYPE_ID), start: new Date(start).toISOString(), end: new Date(start + 86_400_000 - 1000).toISOString() });

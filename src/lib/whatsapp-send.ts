@@ -75,6 +75,57 @@ export async function sendImage(phone: string, image: string, rawCaption: string
   return deliver(toWaNumber(phone), { type: "image", image: { id: upJson.id, ...(caption ? { caption } : {}) } }, caption ? `📷 Photo\n${caption}` : "📷 Photo", String(upJson.id));
 }
 
+// What WhatsApp takes, by file type: how it's sent and the label the inbox stores (the same labels
+// incoming files get, so the inbox shows a player or a document card for them)
+const FILE_KINDS: Record<string, "document" | "audio" | "video"> = {
+  "application/pdf": "document",
+  "application/msword": "document",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "document",
+  "application/vnd.ms-excel": "document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "document",
+  "application/vnd.ms-powerpoint": "document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "document",
+  "text/plain": "document",
+  "audio/ogg": "audio",
+  "audio/mpeg": "audio",
+  "audio/mp4": "audio",
+  "audio/aac": "audio",
+  "audio/amr": "audio",
+  "video/mp4": "video",
+  "video/3gpp": "video",
+};
+
+// A document, voice note or video (data: URL) in the 24-hour window. Photos go through sendImage.
+export async function sendFile(phone: string, file: string, rawName: string, rawCaption: string) {
+  const caption = rawCaption.trim();
+  if (caption.length > 1024) return NextResponse.json({ error: "A file's caption can be at most 1024 characters." }, { status: 400 });
+  const m = /^data:([\w.+-]+\/[\w.+-]+)(?:;[^,;]*)*;base64,([A-Za-z0-9+/=]+)$/.exec(file);
+  const type = m?.[1].toLowerCase() ?? "";
+  const kind = FILE_KINDS[type];
+  if (!m || !kind) return NextResponse.json({ error: "WhatsApp takes PDF, Word, Excel, PowerPoint or text documents, MP4 videos and OGG, MP3, AAC or M4A audio." }, { status: 400 });
+  const bytes = Buffer.from(m[2], "base64");
+  if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return NextResponse.json({ error: "The file must be under 3 MB." }, { status: 400 });
+  // Keep the name a plain file name: it is shown to the customer
+  const name = rawName.replace(/[\\/:*?"<>|\r\n]+/g, " ").trim().slice(0, 120) || (kind === "audio" ? "voice-note.ogg" : kind === "video" ? "video.mp4" : "document");
+  const closed = await windowClosed(phone);
+  if (closed) return closed;
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", type);
+  form.append("file", new Blob([bytes], { type }), name);
+  const up = await fetch(`${GRAPH}/${PHONE_ID}/media`, { method: "POST", headers: { Authorization: `Bearer ${TOKEN}` }, body: form });
+  const upJson = await up.json().catch(() => ({}));
+  if (!up.ok || !upJson?.id) {
+    console.error("[crm/whatsapp media] Meta error", up.status, JSON.stringify(upJson?.error ?? upJson));
+    return NextResponse.json({ error: `WhatsApp didn't accept the file${upJson?.error?.message ? `: ${upJson.error.message}` : "."}` }, { status: 502 });
+  }
+  const id = String(upJson.id);
+  // Audio can't carry a caption on WhatsApp
+  if (kind === "audio") return deliver(toWaNumber(phone), { type: "audio", audio: { id } }, "🎙 Voice note", id);
+  if (kind === "video") return deliver(toWaNumber(phone), { type: "video", video: { id, ...(caption ? { caption } : {}) } }, caption ? `🎥 Video · ${caption}` : "🎥 Video", id);
+  return deliver(toWaNumber(phone), { type: "document", document: { id, filename: name, ...(caption ? { caption } : {}) } }, caption ? `📄 ${name} · ${caption}` : `📄 ${name}`, id);
+}
+
 // An approved template, at any time
 export async function sendTemplate(phone: string, name: string, language: string, vars: unknown[], links: unknown[]) {
   const tpl = (await approvedTemplates()).find((t) => t.name === name && t.language === language);

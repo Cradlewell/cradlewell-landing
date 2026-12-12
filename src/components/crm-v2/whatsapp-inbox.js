@@ -118,6 +118,8 @@ export function buildChats({ wa, leads, now = new Date(), contactReads = {}, sta
     for (let i = messages.length - 1; i >= 0 && messages[i].from === "lead"; i--) waitingSince = messages[i].at;
     const resolvedAt = toDate(lead?.inboxResolvedAt);
     const readAt = toDate(lead ? lead.inboxReadAt : contactReads[phone]);
+    // Older chats are from before the inbox existed: nobody "missed" them
+    const unread = !!lastIn && now - lastIn <= RECENT_MS && (!readAt || lastIn > readAt);
     chats.push({
       id: phone,
       phone,
@@ -127,8 +129,9 @@ export function buildChats({ wa, leads, now = new Date(), contactReads = {}, sta
       lastInboundAt: lastIn,
       windowOpen: !!lastIn && now - lastIn <= WINDOW_MS,
       optedOut: wa.optedOut.has(phone),
-      // Older chats are from before the inbox existed: nobody "missed" them
-      unread: !!lastIn && now - lastIn <= RECENT_MS && (!readAt || lastIn > readAt),
+      unread,
+      // How many customer messages came in since the chat was last opened
+      unreadCount: unread ? messages.filter((m) => m.from === "lead" && now - m.at <= RECENT_MS && (!readAt || m.at > readAt)).length : 0,
       status: lastIn && resolvedAt && resolvedAt >= lastIn ? "resolved" : "open",
       waitingSince,
       missedCallAt: null,

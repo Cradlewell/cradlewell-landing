@@ -57,6 +57,13 @@ test("read and resolved are remembered on the lead until the customer writes aga
   assert.equal(c.status, "open");
 });
 
+test("the unread count is the customer messages since the chat was last opened", () => {
+  const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 6, "Hi"), msg("2", "outbound", 5, "Hello"), msg("3", "inbound", 3, "Price?"), msg("4", "inbound", 1, "For nights")] }, NOW);
+  assert.equal(buildChats({ wa, leads: [lead], now: NOW })[0].unreadCount, 3);
+  assert.equal(buildChats({ wa, leads: [{ ...lead, inboxReadAt: new Date(ago(2)) }], now: NOW })[0].unreadCount, 1);
+  assert.equal(buildChats({ wa, leads: [{ ...lead, inboxReadAt: new Date(ago(0)) }], now: NOW })[0].unreadCount, 0);
+});
+
 test("chats older than 30 days are never counted as unread", () => {
   const wa = mergeWa(EMPTY_WA, { messages: [msg("1", "inbound", 24 * 40, "Hi from the bot days")] }, NOW);
   assert.equal(buildChats({ wa, leads: [lead], now: NOW })[0].unread, false);

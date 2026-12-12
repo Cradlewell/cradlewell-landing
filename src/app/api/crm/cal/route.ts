@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth-guard";
-import { UNSURE, CalError, bookCal, cal, calConnected, changeCal, freeTimes, getBooking } from "@/lib/cal-api";
+import { UNSURE, CalError, bookCal, bookingLink, cal, calConnected, changeCal, freeTimes, getBooking } from "@/lib/cal-api";
 import { bookingWrite, followBooking, toCheck } from "@/lib/cal-bookings";
 import { markChanged } from "@/lib/crm-changes";
 import { loadCrmRows } from "@/lib/crm-rows";
@@ -11,6 +11,7 @@ import { shapeCRM, unpack } from "@/components/crm-v2/data";
 /* ==========================================================================
    Booking a consultation in Cal.com from the CRM (signed-in team only).
    GET  ?start=ISO  → Cal.com's free times in the 24 hours from `start`.
+   GET  ?link=1     → the consultation's public booking page, to share on WhatsApp.
                       { connected: false } until CAL_API_KEY is set in Vercel.
    POST { name, phone, start } → books it and returns what the consultation stores.
    POST { action: "reschedule", id, start } → moves consultation `id`; returns the same.
@@ -30,6 +31,13 @@ export async function GET(req: NextRequest) {
   const authErr = await requireAuth(req);
   if (authErr) return authErr;
   if (!calConnected()) return NextResponse.json({ connected: false });
+  if (req.nextUrl.searchParams.get("link")) {
+    try {
+      return NextResponse.json({ connected: true, link: await bookingLink() });
+    } catch (err) {
+      return failed("link", err, "Couldn't reach Cal.com. Try again.");
+    }
+  }
   const start = Date.parse(req.nextUrl.searchParams.get("start") ?? "");
   if (Number.isNaN(start)) return fail("Bad request", 400);
   try {

@@ -3,7 +3,7 @@ import { supabase, fetchAllPages } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
 import { lastChange } from "@/lib/crm-changes";
 import { GRAPH, isWaUser, toWaNumber, waKey } from "@/lib/whatsapp-core";
-import { approvedTemplates, sendBlocked, sendBlockedReason, sendImage, sendingEnabled, sendTemplate, sendText, TOKEN, WABA_ID } from "@/lib/whatsapp-send";
+import { approvedTemplates, sendBlocked, sendBlockedReason, sendFile, sendImage, sendingEnabled, sendTemplate, sendText, TOKEN, WABA_ID } from "@/lib/whatsapp-send";
 
 /* ==========================================================================
    CRM WhatsApp inbox (signed-in team only).
@@ -15,6 +15,8 @@ import { approvedTemplates, sendBlocked, sendBlockedReason, sendImage, sendingEn
    POST { action: "send", phone, text }                       → reply in the 24-hour window
    POST { action: "image", phone, image, text }               → a JPEG/PNG photo (data: URL) with an
         optional caption, in the 24-hour window (e.g. the payment QR code)
+   POST { action: "file", phone, file, name, text }           → a document, video or voice note (data: URL,
+        under 3 MB) with an optional caption, in the 24-hour window
    POST { action: "template", phone, name, language, vars, links } → approved template (any time);
         links: one value per link button (a full link or just its end)
    phone is a number, or a WhatsApp user ID for someone who hides theirs.
@@ -91,6 +93,7 @@ export async function POST(req: NextRequest) {
 
   if (body.action === "send") return sendText(phone, String(body.text ?? ""));
   if (body.action === "image") return sendImage(phone, String(body.image ?? ""), String(body.text ?? ""));
+  if (body.action === "file") return sendFile(phone, String(body.file ?? ""), String(body.name ?? ""), String(body.text ?? ""));
   if (body.action === "template") {
     return sendTemplate(phone, String(body.name ?? ""), String(body.language ?? "en"), Array.isArray(body.vars) ? body.vars : [], Array.isArray(body.links) ? body.links : []);
   }
