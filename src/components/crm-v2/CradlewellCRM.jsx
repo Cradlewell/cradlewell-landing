@@ -5345,7 +5345,6 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
   const [menu, setMenu] = useState(null); // { type, anchor, id? }
   const [pendingNext, setPendingNext] = useState(null); // { ids, outcome, undo }
   const [newOpen, setNewOpen] = useState(false);
-  const [panelLeadId, setPanelLeadId] = useState(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const openMenu = (type, e, extra = {}) => {
     e.stopPropagation();
@@ -5356,8 +5355,7 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
   useEffect(() => {
     const k = (e) => {
       if (e.key === "Escape" && !menu && !pendingNext && !newOpen) {
-        if (panelLeadId) setPanelLeadId(null);
-        else setSelected(new Set());
+        setSelected(new Set());
       }
     };
     window.addEventListener("keydown", k);
@@ -5473,7 +5471,7 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
             <div className="min-w-0 flex items-center gap-1.5">
               <span className="truncate text-ink">{waText(f.action)}</span>
               <span className="text-ink-faint">·</span>
-              <button onClick={() => setPanelLeadId(f.leadId)} className="max-w-[45%] sm:max-w-[12rem] truncate font-medium hover:underline underline-offset-2 decoration-line-heavy">
+              <button onClick={() => onOpenRecord(f.leadId)} className="max-w-[45%] sm:max-w-[12rem] truncate font-medium hover:underline underline-offset-2 decoration-line-heavy">
                 {l ? l.name : "—"}
               </button>
               {f.auto && (
@@ -5512,7 +5510,6 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
 
   const menuFor = menu && followups.find((f) => f.id === menu.id);
   const overdueTotal = followups.filter((f) => f.status === "open" && fuGroup(f, now) === "overdue").length;
-  const panelLead = panelLeadId ? leadById(panelLeadId) : null;
 
   return (
     <div className="flex flex-col h-[calc(100dvh-48px)] md:h-[100dvh]">
@@ -5606,7 +5603,7 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
                         <div className="min-w-0 flex items-center gap-1.5">
                           <span className="truncate text-ink-3">{waText(f.action)}</span>
                           <span className="text-ink-faint">·</span>
-                          <button onClick={() => setPanelLeadId(f.leadId)} className="max-w-[45%] sm:max-w-[12rem] truncate font-medium hover:underline underline-offset-2 decoration-line-heavy">{l ? l.name : "—"}</button>
+                          <button onClick={() => onOpenRecord(f.leadId)} className="max-w-[45%] sm:max-w-[12rem] truncate font-medium hover:underline underline-offset-2 decoration-line-heavy">{l ? l.name : "—"}</button>
                         </div>
                         <span className="hidden sm:inline truncate text-small text-ink-4 tabular-nums">{leadCareLine(l, now)}</span>
                         <span className="text-small text-ink-3 tabular-nums">
@@ -5732,15 +5729,6 @@ function FollowUpsPage({ followups, setFollowups, leads, setLeads, now, showToas
           }}
         />
       )}
-
-      <LeadPanel
-        lead={panelLead}
-        now={now}
-        onClose={() => setPanelLeadId(null)}
-        onSnooze={(l, d) => setLeads((prev) => prev.map((x) => (x.id === l.id ? { ...x, nextFollowUp: d } : x)))}
-        onToast={showToast}
-        onOpenRecord={(id) => { setPanelLeadId(null); onOpenRecord(id); }}
-      />
     </div>
   );
 }
@@ -10040,7 +10028,7 @@ function CRMApp({ initial }) {
               setTimelines={setTimelines}
               setToastRaised={setToastRaised}
               onOpenRecord={(id) => {
-                setRecordRequest({ id, key: Date.now() });
+                setRecordRequest({ id, key: Date.now(), back: { nav: "follow-ups", label: "Follow-ups" } });
                 setActiveNav("leads");
               }}
             />
