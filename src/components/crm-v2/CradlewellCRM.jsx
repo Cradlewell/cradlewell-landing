@@ -5275,7 +5275,7 @@ const DETAILS_KEY = "cw-inbox-details";
 
 function ChatRowSkeleton() {
   return (
-    <div className="flex items-center gap-3 px-3 py-2.5" aria-hidden="true">
+    <div className="flex items-center gap-3 px-2.5 py-2.5" aria-hidden="true">
       <span className="h-10 w-10 shrink-0 rounded-full bg-surface-active motion-safe:animate-pulse" />
       <span className="flex-1 space-y-2">
         <span className="block h-3 w-2/5 rounded bg-surface-active motion-safe:animate-pulse" />
@@ -5490,13 +5490,15 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
     const last = lastMessage(c);
     const sel = c.id === selectedId;
     return (
-      <button key={c.id} onClick={() => select(c.id)} aria-current={sel ? "true" : undefined} className={`w-full text-left px-3 py-2.5 flex items-center gap-3 transition-colors duration-150 focus-visible:outline-none focus-visible:bg-surface-hover ${sel ? "bg-brand-tint" : "hover:bg-surface-subtle"}`}>
+      <button key={c.id} onClick={() => select(c.id)} aria-current={sel ? "true" : undefined} className={`w-full text-left rounded-lg px-2.5 py-2.5 flex items-center gap-3 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${sel ? "bg-brand-tint" : "hover:bg-surface-hover"}`}>
         <span className={`h-10 w-10 shrink-0 rounded-full flex items-center justify-center text-small font-medium ${sel ? "bg-white text-brand-strong" : "bg-surface-active text-ink-3"}`}>{initials(nm)}</span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className={`truncate text-body ${c.unread ? "font-semibold text-ink" : "font-medium text-ink"}`}>{nm}</span>
-            {l && <span title={l.stage} className={`h-1.5 w-1.5 shrink-0 rounded-full ${STAGE_DOT[l.stage] || "bg-line-heavy"}`}><span className="sr-only">{l.stage}</span></span>}
-            <span className={`ml-auto shrink-0 text-caption tabular-nums ${c.unread ? "text-wa-strong font-medium" : "text-ink-4"}`}>{last ? shortAgo(now - last.at) : ""}</span>
+            <span className="ml-auto shrink-0 text-caption tabular-nums text-ink-4">
+              {l && !isNew && <span className={sel ? "text-brand-strong" : "text-ink-3"}>{l.stage}{last ? " · " : ""}</span>}
+              {last && <span className={c.unread ? "text-wa-strong font-medium" : ""}>{shortAgo(now - last.at)}</span>}
+            </span>
           </span>
           <span className="mt-0.5 flex items-center gap-2">
             <span className={`flex-1 truncate text-small ${c.unread ? "text-ink-2" : "text-ink-4"}`}>
@@ -5568,13 +5570,13 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
           </div>
         )}
 
-        <div className="relative flex-1 min-h-0 overflow-y-auto pb-2 border-t border-line-subtle">
+        <div className="relative flex-1 min-h-0 overflow-y-auto px-2 pt-1 pb-2 space-y-px">
           {!wa.loaded && !wa.error && Array.from({ length: 7 }, (_, i) => <ChatRowSkeleton key={i} />)}
           {list.slice(0, listLimit).map((c) => row(c, false))}
           {list.length > listLimit && (
-            <button onClick={() => setListLimit((n) => n + 100)} className="mt-1 w-full h-9 text-small text-ink-3 hover:bg-surface-hover">Show {Math.min(100, list.length - listLimit)} more of {list.length - listLimit}</button>
+            <button onClick={() => setListLimit((n) => n + 100)} className="mt-1 w-full h-9 rounded-lg text-small text-ink-3 hover:bg-surface-hover">Show {Math.min(100, list.length - listLimit)} more of {list.length - listLimit}</button>
           )}
-          {newChats.length > 0 && <div className="px-4 pt-4 pb-1 text-small font-medium text-ink-3">Start a new chat</div>}
+          {newChats.length > 0 && <div className="px-2.5 pt-4 pb-1 text-small font-medium text-ink-3">Start a new chat</div>}
           {newChats.map((c) => row(c, true))}
           {wa.loaded && list.length === 0 && newChats.length === 0 && (
             <div className="px-6 py-12 text-center">
