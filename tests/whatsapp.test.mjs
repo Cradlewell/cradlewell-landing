@@ -156,6 +156,9 @@ test("a video template is sent with its approved sample, if WhatsApp can deliver
     { type: "body", parameters: [{ type: "text", text: "Asha" }] },
   ]);
   assert.equal(msg.shown, "[Video]\nHi Asha");
+  // Once uploaded, the sample goes by its WhatsApp id (Meta won't fetch its own sample link)
+  const byId = templateMessage({ ...ok, headerMedia: { ...ok.headerMedia, id: "123" } }, ["Asha"], []);
+  assert.deepEqual(byId.payload.template.components[0], { type: "header", parameters: [{ type: "video", video: { id: "123" } }] });
   assert.match(tpl(38e6).reason, /38 MB; WhatsApp sends up to 16 MB/);
   assert.match(tpl(0).reason, /Couldn't check its sample video/);
 });

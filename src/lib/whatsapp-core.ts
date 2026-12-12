@@ -269,7 +269,7 @@ export interface TemplateInfo {
   supported: boolean; // false when it needs a media header or a code the CRM can't fill
   reason: string | null;
   // A video, image or document header: sent with the template's own approved sample
-  headerMedia: { type: "video" | "image" | "document"; link: string } | null;
+  headerMedia: { type: "video" | "image" | "document"; link: string; id?: string } | null;
 }
 
 // WhatsApp's size limits for media it delivers, in bytes
@@ -342,7 +342,7 @@ export function linkValue(link: TemplateLink, input: string): string {
 }
 
 export const templateComponents = (vars: string[], links: { index: number; value: string }[] = [], headerMedia: TemplateInfo["headerMedia"] = null) => [
-  ...(headerMedia ? [{ type: "header", parameters: [{ type: headerMedia.type, [headerMedia.type]: { link: headerMedia.link } }] }] : []),
+  ...(headerMedia ? [{ type: "header", parameters: [{ type: headerMedia.type, [headerMedia.type]: headerMedia.id ? { id: headerMedia.id } : { link: headerMedia.link } }] }] : []),
   ...(vars.length ? [{ type: "body", parameters: vars.map((text) => ({ type: "text", text: String(text) })) }] : []),
   ...links.map((l) => ({ type: "button", sub_type: "url", index: String(l.index), parameters: [{ type: "text", text: l.value }] })),
 ];

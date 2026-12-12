@@ -130,9 +130,39 @@ export async function sendFile(phone: string, file: string, rawName: string, raw
 export async function sendTemplate(phone: string, name: string, language: string, vars: unknown[], links: unknown[]) {
   const tpl = (await approvedTemplates()).find((t) => t.name === name && t.language === language);
   if (!tpl) return NextResponse.json({ error: "That template isn't approved in WhatsApp Manager." }, { status: 400 });
-  const msg = templateMessage(tpl, vars, links);
+  let withMedia = tpl;
+  if (tpl.headerMedia) {
+    try {
+      withMedia = { ...tpl, headerMedia: { ...tpl.headerMedia, id: await sampleMediaId(tpl.headerMedia.link) } };
+    } catch (err) {
+      console.error("[crm/whatsapp template media]", err);
+      return NextResponse.json({ error: `Couldn't attach the template's ${tpl.headerMedia.type}. Nothing was sent. Try again in a minute.` }, { status: 502 });
+    }
+  }
+  const msg = templateMessage(withMedia, vars, links);
   if ("error" in msg) return NextResponse.json({ error: msg.error }, { status: 400 });
   return deliver(toWaNumber(phone), msg.payload, msg.shown);
+}
+
+// WhatsApp can't fetch a template's sample from Meta's own link (403), so upload it once and send by id.
+// Uploaded media lasts 30 days; reuse it for a day.
+const sampleIds = new Map<string, { id: string; at: number }>();
+async function sampleMediaId(link: string): Promise<string> {
+  const key = link.split("?")[0];
+  const hit = sampleIds.get(key);
+  if (hit && Date.now() - hit.at < 24 * 3600e3) return hit.id;
+  const res = await fetch(link);
+  if (!res.ok) throw new Error(`sample download HTTP ${res.status}`);
+  const type = (res.headers.get("content-type") || "video/mp4").split(";")[0];
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", type);
+  form.append("file", new Blob([await res.arrayBuffer()], { type }), type.startsWith("video") ? "video.mp4" : "file");
+  const up = await fetch(`${GRAPH}/${PHONE_ID}/media`, { method: "POST", headers: { Authorization: `Bearer ${TOKEN}` }, body: form });
+  const json = await up.json().catch(() => ({}));
+  if (!up.ok || !json?.id) throw new Error(`media upload: ${JSON.stringify(json?.error ?? json)}`);
+  sampleIds.set(key, { id: String(json.id), at: Date.now() });
+  return String(json.id);
 }
 
 let templateCache: { at: number; list: TemplateInfo[] } | null = null;

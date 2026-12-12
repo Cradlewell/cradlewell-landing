@@ -5,6 +5,8 @@ import { lastChange } from "@/lib/crm-changes";
 import { GRAPH, isWaUser, toWaNumber, waKey } from "@/lib/whatsapp-core";
 import { approvedTemplates, sendBlocked, sendBlockedReason, sendFile, sendImage, sendingEnabled, sendTemplate, sendText, TOKEN, WABA_ID } from "@/lib/whatsapp-send";
 
+export const maxDuration = 60; // sending a video template uploads its sample first
+
 /* ==========================================================================
    CRM WhatsApp inbox (signed-in team only).
    GET  ?since=ISO      → messages and delivery receipts after `since` (all on
