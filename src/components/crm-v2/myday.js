@@ -10,6 +10,7 @@
    ========================================================================== */
 
 import { FOLLOWUP_CUTOFF, hasStage } from "./data.js";
+import { WINDOW_MS } from "./whatsapp-inbox.js";
 
 const DAY = 86400000;
 const IST_MS = 330 * 60000; // Asia/Kolkata is UTC+5:30 all year (no daylight saving)
@@ -120,6 +121,8 @@ export const MYDAY_RULES = {
   schedulingRecentDays: 30,
   // A customer reply waiting longer than this is late
   replyLimitMins: 30,
+  // WhatsApp's free reply window closing within this many hours puts the reply at the top
+  windowWarnHours: 4,
   // Unanswered chats older than this are history, not work (the Inbox uses the same 30 days)
   replyMaxAgeDays: 30,
   // A consultation this close is highlighted as starting soon
@@ -251,7 +254,10 @@ export function replyOf(lead, chat, now = new Date(), rules = MYDAY_RULES) {
   const said = msgs.slice(i).filter((m) => !isAck(m));
   const last = said[said.length - 1];
   if (!last || ms(now) - ms(last.at) > rules.replyMaxAgeDays * DAY) return null;
-  return { since: asDate(said[0].at), text: String(last.text || "").trim() || "Sent a photo or file", highIntent: said.some((m) => hasWord(m.text, rules.intentWords)) };
+  return {
+    since: asDate(said[0].at), text: String(last.text || "").trim() || "Sent a photo or file", highIntent: said.some((m) => hasWord(m.text, rules.intentWords)),
+    closesAt: new Date(ms(msgs[msgs.length - 1].at) + WINDOW_MS), // 24 hours after their last message, a "thanks" included
+  };
 }
 
 function reasonFor(kind, f, customer, lead) {
@@ -327,7 +333,9 @@ export function buildMyDay({ leads = [], followups = [], consults = [], timeline
     const w = replyOf(l, chatFor.get(l.id), now, r);
     if (!w) continue;
     hasAction.add(l.id);
-    const x = row(l, "reply", { id: `reply:${l.id}`, reason: w.text || "Sent a message on WhatsApp", quote: !!w.text, since: w.since, createdAt: w.since, highIntent: w.highIntent, late: !!w.since && t - ms(w.since) > r.replyLimitMins * 60000 });
+    const closing = w.closesAt && ms(w.closesAt) > t && ms(w.closesAt) - t <= r.windowWarnHours * 3600000;
+    const x = row(l, "reply", { id: `reply:${l.id}`, reason: w.text || "Sent a message on WhatsApp", quote: !!w.text, since: w.since, createdAt: w.since, highIntent: w.highIntent, late: !!w.since && t - ms(w.since) > r.replyLimitMins * 60000, closesAt: closing ? w.closesAt : null });
+    if (closing) x.level = Math.min(x.level, levelOf("intentReply")); // after that only a paid template can reach them
     if (l.stage === "New" && neverContacted(l)) x.groups.push("newLeads"); // answering it is the first contact
     replies.set(l.id, x);
     today.push(x);

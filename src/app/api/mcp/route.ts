@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabase, fetchAllPages } from "@/lib/supabase-server";
-import { loadCrmRows } from "@/lib/crm-rows";
+import { supabase } from "@/lib/supabase-server";
+import { loadCrm, loadCrmRows } from "@/lib/crm-rows";
 import { markChanged } from "@/lib/crm-changes";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { answer, keyMatches, MIN_KEY_LENGTH } from "@/lib/mcp-core";
@@ -9,7 +9,6 @@ import { UNSURE, CalError, bookCal, changeCal, freeTimes } from "@/lib/cal-api";
 import { bookingWrite } from "@/lib/cal-bookings";
 import { save, type Row, type Write as SavedWrite } from "@/lib/crm-save";
 import { shapeCRM } from "@/components/crm-v2/data";
-import { buildChats, EMPTY_WA, mergeWa, RECENT_MS } from "@/components/crm-v2/whatsapp-inbox";
 import { isWaUser, waKey } from "@/lib/whatsapp-core";
 import { approvedTemplates, sendBlocked, sendImage, sendTemplate, sendText } from "@/lib/whatsapp-send";
 
@@ -93,14 +92,6 @@ async function call(name: string, args: Row) {
   }
 }
 
-// shortcut: reads every lead on each call, as the CRM does when it opens; query only what a
-// tool needs once there are many thousands of leads.
-async function loadCrm(chats: unknown, now: Date) {
-  const [rows, wa] = await Promise.all([loadCrmRows(), chats ? loadWa(now, typeof chats === "number" ? chats * 86_400_000 : RECENT_MS) : null]);
-  const crm = shapeCRM(rows);
-  return { ...crm, chats: wa ? buildChats({ wa: mergeWa(EMPTY_WA, wa, now), leads: crm.leads, now }) : [] };
-}
-
 // Cal.com first, then the CRM by the same rules as a booking that arrives from Cal.com
 async function consultation({ kind, lead, consult, start, reason = "" }: Cal, now: Date) {
   // In case someone turns Claude's "ask first" off
@@ -135,20 +126,6 @@ async function loadLead(id: string) {
   const { data, error } = await supabase.from("leads").select("*").eq("id", id);
   if (error) throw new Error(`lead: ${error.message}`);
   return shapeCRM({ leads: data }).leads;
-}
-
-// shortcut: loads every number's messages to read one chat; query that one number's
-// messages once there are many more.
-async function loadWa(now: Date, backMs: number) {
-  const since = new Date(now.getTime() - backMs).toISOString();
-  const [messages, optedOut] = await Promise.all([
-    fetchAllPages((from, to) =>
-      supabase.from("whatsapp_messages").select("id, wa_phone, direction, message, created_at").gt("created_at", since).order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, to)
-    ),
-    supabase.from("whatsapp_sessions").select("wa_phone").eq("step", "opted_out"),
-  ]);
-  if (optedOut.error) throw new Error(`opt-outs: ${optedOut.error.message}`);
-  return { messages, optedOut: optedOut.data.map((r) => waKey(r.wa_phone)) };
 }
 
 async function loadTemplates() {

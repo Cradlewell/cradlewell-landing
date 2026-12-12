@@ -84,6 +84,18 @@ export async function sendTemplate(phone: string, name: string, language: string
   return deliver(toWaNumber(phone), msg.payload, msg.shown);
 }
 
+// An alert to the owner's own number (CRM_ALERT_PHONE), through the approved template
+// "crm_alert" with one value. Not saved in the inbox: it isn't a customer chat.
+export const ALERT_TEMPLATE = "crm_alert";
+export async function sendAlert(phone: string, text: string) {
+  if (!sendingEnabled()) return NextResponse.json({ error: sendBlockedReason() }, { status: 503 });
+  const tpl = (await approvedTemplates()).find((t) => t.name === ALERT_TEMPLATE);
+  if (!tpl) return NextResponse.json({ error: `Create the WhatsApp template "${ALERT_TEMPLATE}" and wait for Meta to approve it.` }, { status: 400 });
+  const msg = templateMessage(tpl, [text], []);
+  if ("error" in msg) return NextResponse.json({ error: msg.error }, { status: 400 });
+  return deliver(toWaNumber(phone), msg.payload, msg.shown, null, false);
+}
+
 let templateCache: { at: number; list: TemplateInfo[] } | null = null;
 export async function approvedTemplates(): Promise<TemplateInfo[]> {
   if (templateCache && Date.now() - templateCache.at < 5 * 60 * 1000) return templateCache.list;
@@ -99,7 +111,7 @@ export async function approvedTemplates(): Promise<TemplateInfo[]> {
 }
 
 // Sends through the Cloud API, then stores the message so it shows in the inbox.
-async function deliver(to: string, payload: Record<string, unknown>, shown: string, mediaId: string | null = null) {
+async function deliver(to: string, payload: Record<string, unknown>, shown: string, mediaId: string | null = null, keep = true) {
   const res = await fetch(`${GRAPH}/${PHONE_ID}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
@@ -111,6 +123,7 @@ async function deliver(to: string, payload: Record<string, unknown>, shown: stri
     const detail = json?.error?.error_data?.details || json?.error?.message;
     return NextResponse.json({ error: `WhatsApp didn't accept the message${detail ? `: ${detail}` : "."}` }, { status: 502 });
   }
+  if (!keep) return NextResponse.json({ ok: true });
   const row = {
     id: crypto.randomUUID(),
     wa_phone: to,

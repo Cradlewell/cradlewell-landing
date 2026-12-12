@@ -149,6 +149,8 @@ async function setOptOut(waPhone: string, out: boolean) {
 async function touchLead(m: InboundMessage) {
   const phone = waKey(m.waPhone);
   if (!phone) return;
+  // The owner answering an alert is not a lead, and would only set off another alert
+  if (process.env.CRM_ALERT_PHONE && phone === waKey(process.env.CRM_ALERT_PHONE)) return;
   const { data: matches, error } = await supabase
     .from("leads")
     .select("id, phone, meta, name, baby_status")
