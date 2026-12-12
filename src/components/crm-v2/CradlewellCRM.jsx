@@ -3030,7 +3030,7 @@ const firstTime = (req) => {
   return true;
 };
 
-function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRaised, timelines, setTimelines, recordRequest, filterRequest, viewRequest, viewRowMatch, onViewChange, onStateChange, onNewView, onSell, newLeadRequest, consults = [], followups = [], setFollowups, onBookConsult, onReturn }) {
+function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRaised, timelines, setTimelines, recordRequest, filterRequest, viewRequest, viewRowMatch, onViewChange, onStateChange, onNewView, onSell, newLeadRequest, consults = [], followups = [], setFollowups, onBookConsult, onReturn, onCameFrom }) {
   const [activeView, setActiveView] = useState(null);
   // Opened from another section (the inbox): Back goes there, not to the Leads list
   const [backTo, setBackTo] = useState(null); // { nav, label }
@@ -3112,6 +3112,11 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
       setBackTo(recordRequest.back || null);
     }
   }, [recordRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cameFrom = recordId && backTo ? backTo.nav : null;
+  useEffect(() => {
+    onCameFrom?.(cameFrom);
+    return () => onCameFrom?.(null);
+  }, [cameFrom, onCameFrom]);
 
   // Timeline events, built lazily per lead and kept in App state
   const logEvent = (id, ev, transform) =>
@@ -3135,6 +3140,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
   };
   const openRecord = (id) => {
     setPanelId(null);
+    setBackTo(null);
     setRecordId(id);
   };
   const [newOpen, setNewOpen] = useState(false);
@@ -9420,6 +9426,7 @@ function CRMApp({ initial }) {
   }, []);
   const chats = useMemo(() => buildChats({ wa, leads, now, contactReads: inboxReads }), [wa, leads, now, inboxReads]);
   const [recordRequest, setRecordRequest] = useState(null);
+  const [recordFrom, setRecordFrom] = useState(null); // section a lead record was opened from (Pipeline, Inbox), lit in the sidebar
   const [leadsFilterRequest, setLeadsFilterRequest] = useState(null);
   const [leadsViewRequest, setLeadsViewRequest] = useState(null);
   const [activeViewId, setActiveViewId] = useState(null);
@@ -9910,7 +9917,7 @@ function CRMApp({ initial }) {
 
       <Sidebar
         sections={navSections}
-        activeNav={activeNav === "leads" && activeViewId ? `view:${activeViewId}` : activeNav}
+        activeNav={activeNav === "leads" && recordFrom ? recordFrom : activeNav === "leads" && activeViewId ? `view:${activeViewId}` : activeNav}
         setActiveNav={navigate}
         onSearch={() => setPaletteOpen(true)}
         open={sidebarOpen}
@@ -9997,7 +10004,7 @@ function CRMApp({ initial }) {
               dismissToast={dismissToast}
               setTimelines={setTimelines}
               onOpenRecord={(id) => {
-                setRecordRequest({ id, key: Date.now() });
+                setRecordRequest({ id, key: Date.now(), back: { nav: "pipeline", label: "Pipeline" } });
                 setActiveNav("leads");
               }}
               onAddLead={() => { setNewLeadRequest(Date.now()); setActiveNav("leads"); }}
@@ -10065,6 +10072,7 @@ function CRMApp({ initial }) {
           ) : activeNav === "leads" ? (
             <LeadsPage
               onBookConsult={bookConsult}
+              onCameFrom={setRecordFrom}
               onReturn={(nav, lead) => {
                 if (nav === "inbox") setInboxOpenRequest({ id: chatIdFor(chatOf(lead)) || digits(lead.phone), key: Date.now() });
                 setActiveNav(nav);
