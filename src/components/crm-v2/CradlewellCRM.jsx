@@ -3799,7 +3799,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
                         const bg = rowBg(isSel, panelId === l.id);
                         const cell = `h-10 border-b border-line transition-colors duration-150 ${bg}`;
                         return (
-                          <tr key={l.id} onClick={() => setPanelId(l.id)} draggable onDragStart={(e) => { e.dataTransfer.setData(DRAG_LEAD, l.id); e.dataTransfer.effectAllowed = "move"; leadDragImage(e, l); }} className="group cursor-default cw-row-in" style={{ animationDelay: `${80 + Math.min(rowIndex, 6) * 40}ms` }}>
+                          <tr key={l.id} onClick={() => openRecord(l.id)} draggable onDragStart={(e) => { e.dataTransfer.setData(DRAG_LEAD, l.id); e.dataTransfer.effectAllowed = "move"; leadDragImage(e, l); }} className="group cursor-default cw-row-in" style={{ animationDelay: `${80 + Math.min(rowIndex, 6) * 40}ms` }}>
                             {frozenPair(
                             <td key="n" className={`${cell} sticky z-[2] px-2 ${GRID} ${idFirst ? frozenShadow : ""}`} style={{ left: NAME_LEFT }}>
                               <span className="flex items-center gap-2 min-w-0">
@@ -7115,7 +7115,6 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
   const [pkg, setPkg] = useState("All");
   const [menu, setMenu] = useState(null);
   const [pending, setPending] = useState(null); // { ids, stage }
-  const [panelId, setPanelId] = useState(null);
   const [showFilters, setShowFilters] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -7138,8 +7137,7 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
     const k = (e) => {
       if (e.key !== "Escape" || pending || menu) return;
       if (dragRef.current) return cancelDrag();
-      if (panelId) setPanelId(null);
-      else if (searchOpen) { setSearchOpen(false); setQuery(""); }
+      if (searchOpen) { setSearchOpen(false); setQuery(""); }
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
@@ -7288,7 +7286,7 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
     abortRef.current?.();
     const d = dragRef.current;
     if (!d) {
-      if (press) setPanelId(press.id); // a click, not a drag
+      if (press) onOpenRecord(press.id); // a click, not a drag
       return;
     }
     if (d.zone) {
@@ -7494,7 +7492,7 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
                           aria-describedby="cw-pipe-hint"
                           aria-keyshortcuts="Enter Alt+ArrowLeft Alt+ArrowRight"
                           onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setPanelId(l.id); return; }
+                            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenRecord(l.id); return; }
                             if (e.altKey && (e.key === "ArrowRight" || e.key === "ArrowLeft") && stage !== "Won") {
                               e.preventDefault();
                               const ci2 = columns.indexOf(stage) + (e.key === "ArrowRight" ? 1 : -1);
@@ -7505,7 +7503,7 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
                           className="group/card cw-card-in cursor-grab touch-pan-x touch-pan-y select-none [-webkit-touch-callout:none] rounded-xl focus-visible:outline-offset-2"
                           style={{ animationDelay: `${Math.min(ci * 40 + i * 40, 280)}ms` }}
                         >
-                          <PipeCard l={l} consults={consults} now={now} fields={fields} active={panelId === l.id} />
+                          <PipeCard l={l} consults={consults} now={now} fields={fields} />
                         </div>
                       );
                     });
@@ -7622,15 +7620,6 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
           }}
         />
       )}
-
-      <LeadPanel
-        lead={panelId ? leads.find((l) => l.id === panelId) : null}
-        now={now}
-        onClose={() => setPanelId(null)}
-        onSnooze={(l, d) => setLeads((prev) => prev.map((x) => (x.id === l.id ? { ...x, nextFollowUp: d, needsReply: false } : x)))}
-        onToast={showToast}
-        onOpenRecord={(id) => { setPanelId(null); onOpenRecord(id); }}
-      />
     </div>
   );
 }
