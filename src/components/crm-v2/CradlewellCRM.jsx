@@ -6810,7 +6810,7 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-body-lg font-medium text-ink">{l.name}</span>
+                            <button onClick={(e) => { e.stopPropagation(); onOpenRecord(l.id); }} className="text-body-lg font-medium text-ink hover:underline underline-offset-2 decoration-line-heavy">{l.name}</button>
                             {careChip(l)}
                             {consultFlags(l).map((f) => (
                               <span key={f} className="rounded-md bg-surface-hover px-1.5 py-px text-caption text-ink-3">{f}</span>
@@ -10012,7 +10012,7 @@ function CRMApp({ initial }) {
               setFollowups={setFollowups}
               request={consultRequest}
               onOpenRecord={(id) => {
-                setRecordRequest({ id, key: Date.now() });
+                setRecordRequest({ id, key: Date.now(), back: { nav: "consultations", label: "Consultations" } });
                 setActiveNav("leads");
               }}
             />
