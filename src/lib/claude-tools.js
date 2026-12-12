@@ -544,10 +544,10 @@ const DEFS = [
   {
     name: "add_note", title: "Add a note",
     description: "Adds a note to a lead's history, marked as written by Claude.",
-    props: { customer_id: customerId, text: { type: "string", maxLength: 2000 } }, required: ["customer_id", "text"],
+    props: { customer_id: customerId, text: { type: "string", maxLength: 4000 } }, required: ["customer_id", "text"],
     run(crm, args, now) {
       const l = leadOf(crm, args);
-      const note = text(args, "text", 2000);
+      const note = text(args, "text", 4000);
       return { saved: true, customer_id: l.customerId, write: { lead: l, event: { type: "note", by: "Claude", at: now, text: note } } };
     },
   },
