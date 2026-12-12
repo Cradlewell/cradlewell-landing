@@ -13,6 +13,7 @@ import {
   SquarePen, PanelRightClose, PanelRightOpen, MoreVertical, ChevronUp, RotateCw, Mic, Smile, Square,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
+import { webmToOgg } from "./webm-to-ogg";
 import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser, WINDOW_MS } from "./whatsapp-inbox";
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
@@ -4996,7 +4997,7 @@ const COMPOSER_EMOJI = "😊 🙏 👍 ❤️ 🙂 😀 😂 🥰 🤗 👏 🙌
 const ATTACH_ACCEPT = "image/jpeg,image/png,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,video/mp4,video/3gpp,audio/ogg,audio/mpeg,audio/mp4,audio/aac,audio/amr,.m4a,.mp3,.ogg";
 const MAX_FILE = 3 * 1024 * 1024;
 // Voice notes WhatsApp plays: Opus in OGG (Firefox) or AAC in MP4 (Safari). Chrome records neither.
-const VOICE_TYPE = typeof window !== "undefined" && typeof MediaRecorder !== "undefined" ? ["audio/ogg;codecs=opus", "audio/mp4;codecs=mp4a.40.2"].find((t) => MediaRecorder.isTypeSupported(t)) || null : null;
+const VOICE_TYPE = typeof window !== "undefined" && typeof MediaRecorder !== "undefined" ? ["audio/ogg;codecs=opus", "audio/webm;codecs=opus"].find((t) => MediaRecorder.isTypeSupported(t)) || null : null;
 const fmtSecs = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const readAsDataUrl = (blob) => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => fail(new Error("Couldn't read that file.")); r.readAsDataURL(blob); });
 let bookingLinkCache = null;
@@ -5061,7 +5062,7 @@ function InboxComposer({ chat, lead, name, now, draft, suggestion, onDiscardSugg
   const startVoice = async () => {
     setFileError(null);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
       const recorder = new MediaRecorder(stream, { mimeType: VOICE_TYPE });
       const chunks = [];
       let keep = true;
@@ -5071,12 +5072,16 @@ function InboxComposer({ chat, lead, name, now, draft, suggestion, onDiscardSugg
         recRef.current = null;
         setRec(null);
         if (!keep || !chunks.length) return;
-        const blob = new Blob(chunks, { type: VOICE_TYPE });
+        // WhatsApp only takes voice notes as OGG/Opus (it rejects browser MP4): re-wrap WebM recordings
+        let blob = new Blob(chunks, { type: VOICE_TYPE });
+        if (VOICE_TYPE.startsWith("audio/webm")) {
+          try { blob = new Blob([webmToOgg(new Uint8Array(await blob.arrayBuffer()))], { type: "audio/ogg" }); }
+          catch (e) { return setFileError(`${e.message} Attach an audio file instead.`); }
+        }
         if (blob.size > MAX_FILE) return setFileError("That voice note is over 3 MB. Record a shorter one.");
         const dataUrl = await readAsDataUrl(blob).catch(() => null);
         if (!dataUrl) return setFileError("Couldn't read the recording. Try again.");
-        const base = VOICE_TYPE.split(";")[0];
-        setFile({ kind: "file", dataUrl, name: base === "audio/ogg" ? "voice-note.ogg" : "voice-note.m4a", type: base, label: "Voice note", preview: URL.createObjectURL(blob) });
+        setFile({ kind: "file", dataUrl, name: "voice-note.ogg", type: "audio/ogg", label: "Voice note", preview: URL.createObjectURL(blob) });
       };
       recRef.current = { stop: () => recorder.stop(), cancel: () => { keep = false; if (recorder.state !== "inactive") recorder.stop(); else stream.getTracks().forEach((t) => t.stop()); } };
       recorder.start();
@@ -5230,7 +5235,7 @@ function InboxComposer({ chat, lead, name, now, draft, suggestion, onDiscardSugg
                 <input ref={fileRef} type="file" accept={ATTACH_ACCEPT} className="hidden" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
                 <span className="flex-1" />
                 {!text.trim() && !file ? (
-                  <ComposerIcon label={VOICE_TYPE ? "Record a voice note" : "This browser can't record WhatsApp voice notes. Use Firefox or Safari, or attach an audio file."} disabled={!VOICE_TYPE || sending} onClick={startVoice}><Mic className="h-4 w-4" /></ComposerIcon>
+                  <ComposerIcon label={VOICE_TYPE ? "Record a voice note" : "This browser can't record WhatsApp voice notes. Use Chrome, Edge or Firefox, or attach an audio file."} disabled={!VOICE_TYPE || sending} onClick={startVoice}><Mic className="h-4 w-4" /></ComposerIcon>
                 ) : (
                   <button onClick={submit} disabled={slash || sending} aria-label="Send" title="Send (Enter)" className="h-8 shrink-0 rounded-md px-3 text-small font-medium inline-flex items-center gap-1.5 bg-brand text-white hover:bg-brand-strong transition-colors duration-150 disabled:opacity-35">
                     <Send className="h-3.5 w-3.5" /> {sending ? "Sending…" : "Send"}
