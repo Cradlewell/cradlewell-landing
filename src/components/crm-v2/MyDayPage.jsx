@@ -291,7 +291,6 @@ function purchaseLine(row) {
 function whenText(row, now) {
   if (row.doneAt) return { text: fmtIstTime(row.doneAt), cls: "text-ink-4" };
   if (row.overdueBy) return { text: `Overdue ${fmtSpan(row.overdueBy)}`, cls: "text-red-700 font-medium", title: dueText(row, now) };
-  if (row.closesAt) return { text: `Reply window closes in ${fmtSpan(row.closesAt - now)}`, cls: "text-red-700 font-medium", title: dueText(row, now) };
   if (row.since) return { text: dueText(row, now), cls: row.late ? "text-red-700 font-medium" : "text-amber-700" };
   if (!row.due) return { text: "Not scheduled", cls: "text-ink-4" };
   return { text: fmtIstWhen(row.due, now), cls: fmtIstDay(row.due, now) === "Today" ? "text-amber-700" : "text-ink-3" };
