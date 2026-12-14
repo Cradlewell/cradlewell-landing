@@ -3,7 +3,7 @@
    and the small pieces they share with the page in ./PaidCustomers.jsx. */
 import React, { useMemo, useState } from "react";
 import { Activity, Baby, Brain, Check, ClipboardList, HandHeart, HeartHandshake, HeartPulse, Music, Salad, Search, Stethoscope, X } from "lucide-react";
-import { Avatar, Field, Modal, PAYMENT_METHODS, SToggle, SecondaryButton, fmtINR, inputCls, uid } from "./CradlewellCRM";
+import { Avatar, Field, Modal, PAYMENT_METHODS, SToggle, SecondaryButton, fmtINR, inputCls, uid } from "./ui";
 import { fmtIstWhen, fromIstInput, toIstInput, tomorrowAt } from "./myday";
 import { countServiceDays, extendBy, lastServiceDay, matchesSearch, ymdIst } from "./customers";
 

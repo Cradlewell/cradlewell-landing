@@ -9,7 +9,7 @@ import {
   RefreshCw, RotateCcw, Search, Sprout, StickyNote, Users, Wallet, X,
 } from "lucide-react";
 import { crmPath } from "@/lib/crm-host";
-import { ACT_ICON, FixedMenu, MenuItem, MenuSep, SecondaryButton, WhatsAppIcon, chatOf, describeEvent, fmtINR, inputCls, uid, waText } from "./CradlewellCRM";
+import { ACT_ICON, FixedMenu, MenuItem, MenuSep, SecondaryButton, WhatsAppIcon, chatOf, describeEvent, fmtINR, inputCls, uid, waText } from "./ui";
 import { fmtIstTime, fmtIstWhen, istDayDiff } from "./myday";
 import { ownChange } from "./data";
 import {
