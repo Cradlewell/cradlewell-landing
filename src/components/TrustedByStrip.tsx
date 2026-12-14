@@ -28,16 +28,16 @@ const TrustedByStrip = () => {
           justifyContent: "center",
           flexWrap: "wrap",
         }}>
-          <img src="/images/DPIIT_logo.png" alt="DPIIT Startup India"
+          <img loading="lazy" src="/images/DPIIT_logo.webp" alt="DPIIT Startup India"
             style={{ height: "46px", width: "auto", objectFit: "contain", maxWidth: "130px" }} />
           <div className="logo-divider" />
-          <img src="/images/mca.png" alt="MCA Ministry of Corporate Affairs"
+          <img loading="lazy" src="/images/mca.webp" alt="MCA Ministry of Corporate Affairs"
             style={{ height: "46px", width: "auto", objectFit: "contain", maxWidth: "130px" }} />
           <div className="logo-divider" />
-          <img src="/images/iso_9001.png" alt="ISO 9001 Certified"
+          <img loading="lazy" src="/images/iso_9001.webp" alt="ISO 9001 Certified"
             style={{ height: "56px", width: "auto", objectFit: "contain", maxWidth: "100px" }} />
           <div className="logo-divider" />
-          <img src="/images/iso_27001.png" alt="ISO 27001 Certified"
+          <img loading="lazy" src="/images/iso_27001.webp" alt="ISO 27001 Certified"
             style={{ height: "70px", width: "auto", objectFit: "contain", maxWidth: "100px" }} />
         </div>
 
@@ -74,7 +74,7 @@ const TrustedByStrip = () => {
               display: "inline-flex",
               alignItems: "center",
             }}>
-              <img src="/images/ep_india.png" alt="Entrepreneur India"
+              <img loading="lazy" src="/images/ep_india.webp" alt="Entrepreneur India"
                 style={{ height: "30px", width: "auto", objectFit: "contain" }} />
             </div>
             <div style={{ width: "1px", height: "36px", backgroundColor: "rgba(255,255,255,0.25)" }} />
@@ -181,7 +181,8 @@ const TrustedByStrip = () => {
         }}>
           <div style={{ position: "relative" }}>
             <img
-              src="/images/award_photo.png"
+              src="/images/award_photo.webp"
+              loading="lazy"
               alt="Cradlewell CEO Lokesh receiving award at Entrepreneur India Startup Awards 2026"
               style={{ width: "100%", height: "auto", display: "block", objectFit: "cover" }}
             />

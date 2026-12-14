@@ -138,7 +138,8 @@ const HeroBelow = () => {
         >
           <img
             className="img-fluid"
-            src="/images/img1.png"
+            src="/images/img1.webp"
+            loading="lazy"
             alt="Professional Nurse Providing Newborn and Postnatal Home Care Services to Mother and Baby in Bangalore"
             style={{ width: "100%", display: "block" }}
           />
