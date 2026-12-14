@@ -2,8 +2,12 @@
 import { ModalProvider } from "@/components/ModalContext";
 import LayoutClient from "@/components/LayoutClient";
 import Footer from "@/components/Footer";
-import AIChatWidget from "@/components/AIChatWidget";
-import MouseEffects from "@/components/MouseEffects";
+import dynamic from "next/dynamic";
+
+// Chat and the click effect (GSAP) aren't needed to show the page, so their
+// code loads in its own file after the page is up instead of delaying it.
+const AIChatWidget = dynamic(() => import("@/components/AIChatWidget"), { ssr: false });
+const MouseEffects = dynamic(() => import("@/components/MouseEffects"), { ssr: false });
 
 // The public site's shell (header, footer, chat, booking modal). Used only by
 // the (site) layout, so the CRM never renders it.
