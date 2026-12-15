@@ -2156,7 +2156,7 @@ function KeyNotes({ notes, onChange, compact, addSignal, hideAdd, divided }) {
   );
 }
 
-const SHIFT_OPTIONS = [["Day|8", "Day · 8 hrs"], ["Day|10", "Day · 10 hrs"], ["Day|12", "Day · 12 hrs"], ["Night|10", "Night · 10 hrs"], ["Night|12", "Night · 12 hrs"], ["24 hrs|24", "24 hrs"]];
+const SHIFT_OPTIONS = [["Day|8", "Day · 8 hrs"], ["Day|10", "Day · 10 hrs"], ["Day|12", "Day · 12 hrs"], ["Night|9", "Night · 9 hrs"], ["Night|10", "Night · 10 hrs"], ["Night|12", "Night · 12 hrs"], ["24 hrs|24", "24 hrs"]];
 const dateInput = (d) => (d ? toLocalInput(d).slice(0, 10) : "");
 const fromDateInput = (s) => (s ? new Date(`${s}T00:00:00`) : null);
 
@@ -4469,7 +4469,7 @@ function InboxDetails({ chat, lead, now, actions, timeline, followups, setFollow
     </div>
   );
 
-  const shiftHoursFor = (type) => (type === "24 hrs" ? ["24"] : type === "Night" ? ["10", "12"] : ["8", "10", "12"]);
+  const shiftHoursFor = (type) => (type === "24 hrs" ? ["24"] : type === "Night" ? ["9", "10", "12"] : ["8", "10", "12"]);
   const careRows = born ? (
     <>
       <InfoRow label="Baby age" auto={!!lead.babyDob}>

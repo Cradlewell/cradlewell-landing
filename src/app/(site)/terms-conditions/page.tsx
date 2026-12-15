@@ -90,7 +90,7 @@ const TermsOfUse: React.FC = () => {
             diapering, maternal vitals.
           </li>
           <li>
-            <strong>Night Care (10 hours):</strong> Overnight baby care, feeding guidance, sleep
+            <strong>Night Care (9 hours):</strong> Overnight baby care, feeding guidance, sleep
             supervision, vitals, and one online consultation.
           </li>
         </ul>
