@@ -4480,7 +4480,7 @@ function InboxDetails({ chat, lead, now, actions, timeline, followups, setFollow
         <EditMulti value={lead.services || []} options={SERVICES} emptyLabel="Add service" onSave={(v) => edit({ services: v }, "Required services")} />
       </InfoRow>
       <InfoRow label="Shift type">
-        <EditSelect value={lead.shiftType} options={SHIFT_TYPES} width={160} emptyLabel="Add shift" onSave={(v) => edit({ shiftType: v, shiftHours: shiftHoursFor(v).includes(String(lead.shiftHours)) ? lead.shiftHours : +shiftHoursFor(v).at(-1) }, "Shift")} />
+        <EditSelect value={lead.shiftType} options={SHIFT_TYPES} width={160} emptyLabel="Add shift" onSave={(v) => edit({ shiftType: v, shiftHours: shiftHoursFor(v).includes(String(lead.shiftHours)) ? lead.shiftHours : v === "Night" ? 9 : +shiftHoursFor(v).at(-1) }, "Shift")} />
       </InfoRow>
       {lead.shiftType && (
         <InfoRow label="Shift hours">
