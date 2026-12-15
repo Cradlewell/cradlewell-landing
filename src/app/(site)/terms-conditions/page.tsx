@@ -216,7 +216,7 @@ const TermsOfUse: React.FC = () => {
       </section>
 
       <p className="text-sm text-gray-500 mt-10">
-        Last updated: July 2025
+        Last updated: December 2026
       </p>
     </main>
   );
