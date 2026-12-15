@@ -42,4 +42,21 @@ export const FAQS: { q: string; a: string }[] = [
     q: "How do I book a Cradlewell nurse and how quickly can care begin?",
     a: "Booking is simple and takes less than 5 minutes. You can book a free consultation call directly from our website, or chat with us on WhatsApp at +91 9363893639. During the consultation we understand your specific needs, recommend the right care plan, and confirm nurse availability. Care can typically begin within 24-48 hours of booking confirmation. We recommend booking at least 1-2 weeks before your expected delivery date to secure your preferred time slot as nurse availability is limited.",
   },
+  {
+    q: "How does newborn baby and mother care at home work in Bangalore?",
+    a: "A certified nurse comes to your home to care for your newborn and support the mother's recovery, including feeding help, baby baths and basic health checks. With Cradlewell you choose an 8-hour day shift or a 9-hour night shift, and care can typically begin within 24-48 hours of booking confirmation.",
+  },
+  {
+    q: "What is the best postpartum care service for new mothers in Bangalore?",
+    // Prices also live in PricingSection.tsx: change both together.
+    a: "Look for certified, background-verified nurses, clear pricing, and care for both mother and baby. Cradlewell offers this at home in Bangalore, at ₹3,000 for a day shift and ₹4,000 for a night shift.",
+  },
+  {
+    q: "Which postnatal centres in India have nurses available around the clock?",
+    a: "Some residential postnatal centres have nurses on site day and night, so ask each one who is on duty overnight. If you would rather stay home in Bangalore, Cradlewell offers nurses for 8-hour day shifts and 9-hour night shifts.",
+  },
+  {
+    q: "What does mom and baby postnatal care in Bengaluru include?",
+    a: "Postnatal care at home covers newborn bathing, feeding support, sleep routines and the mother's recovery after birth. Cradlewell sends certified, background-verified nurses to homes across Bengaluru for day or night shifts.",
+  },
 ];
