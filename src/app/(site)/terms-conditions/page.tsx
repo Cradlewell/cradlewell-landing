@@ -3,7 +3,7 @@ import { Metadata } from "next";
 import { pageOpenGraph } from "@/lib/seo";
 
 export const metadata: Metadata = {
-  title: "Terms & Conditions | Cradlewell – Nurse-led Newborn & Postnatal Home Care Bangalore",
+  title: "Terms & Conditions",
   description:
     "Terms & Conditions governing nurse-led newborn and postnatal home care services provided by Cradlewell (Tenderkin Wellness Private Limited) in Bangalore, India.",
   alternates: {
