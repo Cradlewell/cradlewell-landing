@@ -22,6 +22,223 @@ export interface BlogPost {
 
 export const BLOG_POSTS: BlogPost[] = [
   {
+    slug: "questions-to-ask-before-hiring-newborn-nurse",
+    title: "12 Questions to Ask Before Hiring a Newborn Nurse",
+    description:
+      "What to ask a newborn nurse or agency before you book: training, registration, background checks, hours, total cost, backup and what happens in an emergency.",
+    published: "2026-12-16T18:58:00+05:30",
+    updated: "2026-12-16T18:58:00+05:30",
+    image: "/blog/questions-newborn-nurse.webp",
+    imageAlt: "Notebooks, a pen and a cup of coffee on a wooden table",
+    imageWidth: 1200,
+    imageHeight: 800,
+    html: `<p>Before you hire a newborn nurse, ask about five things: their nursing qualification and registration, who checked their background, which tasks are included, the total cost, and what they would do in an emergency. A good nurse or agency will answer clearly and put it in writing. Be careful if anyone avoids these questions.</p>
+<h2>Training and checks</h2>
+<ol>
+<li><strong>What is your nursing qualification?</strong> Look for a B.Sc. Nursing or GNM (General Nursing and Midwifery). Ask to see the certificate.</li>
+<li><strong>Are you registered with a state nursing council?</strong> Ask for the registration number. If you want to check it, contact the council that issued it. The Indian Nursing Council has a <a href="https://indiannursingcouncil.org/statenursings" target="_blank" rel="noopener noreferrer">list of state councils</a>, including Karnataka's, with phone numbers.</li>
+<li><strong>How much of your work has been with newborns?</strong> Experience with adults or older children is different. Ask about babies of your baby's age.</li>
+<li><strong>Who checked your identity and background?</strong> Ask what was checked, and when.</li>
+</ol>
+<h2>Daily care</h2>
+<ol start="5">
+<li><strong>Which tasks are included, and which aren't?</strong> Go through feeding, baths, cord care, laundry, cooking and older children one by one.</li>
+<li><strong>How do you put a baby to sleep?</strong> The answer should be on the back, in a clear cot with a firm, flat mattress. See our <a href="/blog/newborn-sleep-first-month">newborn sleep guide</a>.</li>
+<li><strong>How will you tell me about the day or night?</strong> Ask for a record of feeds, nappies, sleep and anything unusual.</li>
+<li><strong>What would you do if my baby had a fever or stopped feeding?</strong> The nurse should tell you at once and say the baby needs a doctor. They should not give medicine on their own.</li>
+</ol>
+<h2>Hours, cost and backup</h2>
+<ol start="9">
+<li><strong>What are the exact hours?</strong> If someone offers 24-hour care, ask when they sleep and who is awake with the baby.</li>
+<li><strong>What is the total price?</strong> Ask about GST, travel, meals and festival days.</li>
+<li><strong>What happens if you are ill or can't come?</strong> Ask whether a replacement is sent, and how soon.</li>
+<li><strong>Can I try first, and what if it isn't a good fit?</strong> Ask about a trial, changing the nurse and refunds.</li>
+</ol>
+<h2>Warning signs</h2>
+<div style="overflow-x:auto">
+<table>
+<thead><tr><th scope="col">If you hear this</th><th scope="col">Why to be careful</th></tr></thead>
+<tbody>
+<tr><td>"Certificates aren't important, I have experience"</td><td>You can't confirm that the person is a trained nurse</td></tr>
+<tr><td>"I'll give the baby something to help them sleep"</td><td>Only a doctor should decide on medicine for a newborn</td></tr>
+<tr><td>"Tummy sleeping is fine for a colicky baby"</td><td>Babies should always sleep on their back</td></tr>
+<tr><td>"Pay the full amount now, we'll send details later"</td><td>Get the price, hours and refund terms in writing first</td></tr>
+</tbody>
+</table>
+</div>
+<h2>Our own answers</h2>
+<p>You should ask us the same questions. Here are the main answers for Cradlewell:</p>
+<ul>
+<li><strong>Qualification:</strong> every nurse holds a B.Sc. Nursing or GNM.</li>
+<li><strong>Checks:</strong> we check each nurse's background and credentials, and train them in person.</li>
+<li><strong>Hours:</strong> 8-hour day shifts or 9-hour night shifts. We don't offer 24-hour care.</li>
+<li><strong>Price:</strong> ${DAY_RATE} a day or ${NIGHT_RATE} a night in a 30-day package, including GST. Any travel or festival charge is confirmed before you book.</li>
+<li><strong>Trial:</strong> 3 days, day or night, for ${TRIAL_PRICE} including GST.</li>
+<li><strong>Not included:</strong> cooking, cleaning, family laundry and care of older children.</li>
+</ul>
+<p>Ask us about anything else, including backup and changing your nurse, in your free consultation. See <a href="${COST_PAGE_PATH}">what our prices include</a>.</p>
+<h2>Common questions</h2>
+<h3>What is the difference between GNM and B.Sc. Nursing?</h3>
+<p>Both are nursing qualifications. GNM is a diploma, and B.Sc. Nursing is a degree. For newborn care, also ask about hands-on experience with babies.</p>
+<h3>Do I need a nurse or a japa maid?</h3>
+<p>Choose a nurse if you want trained help with feeding, recovery and spotting problems. Choose a japa maid if you mainly want traditional help and housework. Our <a href="/japa-maid-vs-nurse">japa maid and nurse comparison</a> explains more.</p>
+<h3>When should I start looking?</h3>
+<p>Start in the last months of pregnancy, so you have time to compare. With Cradlewell, book 1 to 2 weeks before your due date. Care can usually start within 24 to 48 hours of booking confirmation.</p>`,
+  },
+  {
+    slug: "newborn-sleep-first-month",
+    title: "Newborn Sleep: What Is Normal in the First Month",
+    description:
+      "How much newborns sleep, why they wake at night, how to set up a safe cot, and whether swaddling, jhulas and baby pillows are safe. Plus signs to call a doctor.",
+    published: "2026-12-16T18:56:00+05:30",
+    updated: "2026-12-16T18:56:00+05:30",
+    image: "/blog/newborn-sleep.webp",
+    imageAlt: "Newborn baby awake and wrapped in a knitted blanket",
+    imageWidth: 1200,
+    imageHeight: 857,
+    html: `<p>Newborns sleep around 18 hours in 24, but in short stretches, because they wake to feed. Waking through the night is normal in the first months. For every sleep, put your baby on their back, in a clear cot with a firm, flat mattress, in the same room as you.</p>
+<h2>How much do newborns sleep?</h2>
+<p>The <a href="https://www.nhs.uk/baby/caring-for-a-newborn/helping-your-baby-to-sleep/" target="_blank" rel="noopener noreferrer">NHS</a> says the total can be around 18 hours a day, but every baby is different. Some sleep for long periods and others in short bursts. Being hungry, too hot or too cold can wake them.</p>
+<p>Try not to compare your baby with others. What matters more is that your baby feeds well, has enough wet nappies and is alert when awake.</p>
+<h2>How to set up a safe cot</h2>
+<div style="overflow-x:auto">
+<table>
+<thead><tr><th scope="col">Do</th><th scope="col">Avoid</th></tr></thead>
+<tbody>
+<tr><td>Put your baby on their back for every sleep</td><td>Side or tummy sleeping</td></tr>
+<tr><td>Use a firm, flat mattress that fits with no gaps</td><td>Soft mattresses, baby nests and sloping sleepers</td></tr>
+<tr><td>Use a fitted sheet and nothing else</td><td>Pillows, loose blankets, bumpers and soft toys</td></tr>
+<tr><td>Keep the cot in your room for at least 6 months</td><td>Falling asleep with your baby on a sofa or chair</td></tr>
+<tr><td>Dress your baby in light layers</td><td>Too many layers, or a hat during sleep indoors</td></tr>
+</tbody>
+</table>
+</div>
+<p>This follows advice from the <a href="https://www.healthychildren.org/English/ages-stages/baby/sleep/Pages/a-parents-guide-to-safe-sleep.aspx" target="_blank" rel="noopener noreferrer">American Academy of Pediatrics</a> and the <a href="https://www.nhs.uk/baby/caring-for-a-newborn/sudden-infant-death-syndrome-sids/" target="_blank" rel="noopener noreferrer">NHS</a> on lowering the risk of sudden infant death. To check if your baby is too hot, feel their chest or the back of their neck. Cool hands and feet are normal.</p>
+<h2>Questions Indian families often ask</h2>
+<h3>Is a jhula or cloth cradle safe for sleep?</h3>
+<p>A cloth jhula curves around the baby, so it isn't a firm, flat surface. The safest choice is to move your baby to a flat cot for sleep.</p>
+<h3>Can I use a mustard seed pillow to shape the head?</h3>
+<p>Don't use any pillow while your baby sleeps. Pillows carry a risk of suffocation. If you are worried about your baby's head shape, ask your doctor.</p>
+<h3>Can my baby sleep in our bed?</h3>
+<p>The American Academy of Pediatrics advises against it. The safest place is a separate cot close to your bed. Never share a bed if your baby was born early or was under 2.5 kg at birth, or if either parent smokes, has had alcohol or takes medicine that causes sleepiness. After a C-section, ask your doctor about your pain medicine.</p>
+<h3>Is swaddling safe?</h3>
+<p>It can help calm a newborn if you do it with care. The <a href="https://www.healthychildren.org/English/ages-stages/baby/diapers-clothing/Pages/Swaddling-Is-it-Safe.aspx" target="_blank" rel="noopener noreferrer">American Academy of Pediatrics</a> advises you to:</p>
+<ul>
+<li>use one thin cloth, and leave room for the legs to bend up and out</li>
+<li>always put a swaddled baby on their back</li>
+<li>watch for signs of overheating, such as sweating, damp hair or flushed cheeks</li>
+<li>stop as soon as your baby shows any sign of trying to roll, which can start at 2 months</li>
+</ul>
+<h2>How to help your baby settle at night</h2>
+<ul>
+<li>Keep the lights low and your voice quiet during night feeds.</li>
+<li>Change the nappy only if it needs it.</li>
+<li>Put your baby down soon after feeding and burping.</li>
+<li>In the day, open the curtains and don't worry about normal household noise.</li>
+</ul>
+<p>Babies learn the difference between day and night slowly, so give it time.</p>
+<h2>When a baby won't stop crying</h2>
+<p>Check for hunger, a dirty nappy, wind, tiredness, and being too hot or cold. The <a href="https://www.nhs.uk/baby/caring-for-a-newborn/soothing-a-crying-baby/" target="_blank" rel="noopener noreferrer">NHS</a> says crying tends to increase at around 2 weeks and then eases by about 3 months.</p>
+<p>If you feel angry or overwhelmed, put your baby safely on their back in the cot and step away for a few minutes. <strong>Never shake a baby.</strong> Ask someone to take over if you can.</p>
+<h2>How parents can get more sleep</h2>
+<ul>
+<li>Sleep when your baby sleeps, including in the day.</li>
+<li>Share the night. One parent can do nappies and settling while the other feeds.</li>
+<li>Ask family to take an early morning turn.</li>
+<li>Get outside help if you are exhausted. A <a href="/night-nurse-for-newborn-bangalore">night nurse</a> cares for the baby for 9 hours while you rest, and brings the baby to you for breastfeeds if you wish.</li>
+</ul>
+<h2>When to get medical help</h2>
+<p>Go to a hospital straight away if your baby is hard to wake, isn't feeding, has trouble breathing, has a temperature of 38°C or higher or below 36°C, has a fit, or has blue, grey or very pale skin. Also get help if the cry is weak, high-pitched or doesn't sound like your baby's normal cry. See the <a href="https://www.nhs.uk/baby/health/when-to-get-urgent-medical-help-for-babies-and-children-under-5/" target="_blank" rel="noopener noreferrer">full NHS list</a>.</p>
+<h2>Common questions</h2>
+<h3>Should I wake my newborn to feed?</h3>
+<p>Sometimes, yes. Breastfed babies usually need at least 8 to 12 feeds in 24 hours in the first weeks. If your baby is very sleepy, small, born early or has jaundice, ask your doctor how long they can go between feeds.</p>
+<h3>When do babies sleep through the night?</h3>
+<p>It varies a lot. The NHS says some babies sleep for 5 to 8 hours or longer at night from around 3 to 6 months, but not all do.</p>`,
+  },
+  {
+    slug: "newborn-checklist-before-baby-comes-home",
+    title: "Newborn Checklist: What to Keep Ready at Home",
+    description:
+      "A simple newborn checklist for Indian homes: clothes, nappies, cot, bath and feeding items, papers and help to arrange, plus the things you don't need to buy.",
+    published: "2026-12-16T18:54:00+05:30",
+    updated: "2026-12-16T18:54:00+05:30",
+    image: "/blog/newborn-checklist.webp",
+    imageAlt: "Two parents holding a tiny pair of baby shoes",
+    imageWidth: 1200,
+    imageHeight: 800,
+    html: `<p>Before your baby comes home, keep ready a safe cot, about 6 sets of clothes, nappies for the first week, bath and feeding items, hospital papers, and your doctor's phone number. Set these up 2 to 3 weeks before your due date. You can buy almost everything else after the birth.</p>
+<h2>Clothes and bedding</h2>
+<ul>
+<li>6 soft vests or jhablas</li>
+<li>6 full-length suits for day and night</li>
+<li>A light shawl or wrap</li>
+<li>A cap, mittens and socks for going out in cool weather</li>
+<li>A cot or bassinet with a firm, flat mattress that fits with no gaps</li>
+<li>At least 4 cot sheets</li>
+<li>A waterproof mattress cover</li>
+</ul>
+<p>These numbers come from the <a href="https://www.nhs.uk/baby/caring-for-a-newborn/what-you-will-need-for-your-baby/" target="_blank" rel="noopener noreferrer">NHS list of what you'll need for your baby</a>. Wash new clothes before your baby wears them. Babies grow fast, so don't buy too many in the smallest size.</p>
+<h2>Nappies and bath</h2>
+<ul>
+<li>Nappies: young babies may need 10 to 12 changes a day, so plan for 70 to 84 in the first week</li>
+<li>Cotton wool, or wipes with no fragrance or alcohol</li>
+<li>Barrier cream</li>
+<li>A changing mat</li>
+<li>A baby bath or clean tub, and 2 soft towels</li>
+<li>Baby nail clippers or a fine nail file</li>
+<li>A digital thermometer</li>
+</ul>
+<p>Read <a href="/blog/newborn-bath-and-umbilical-cord-care">how to bathe your baby and care for the cord</a> before the first bath.</p>
+<h2>Feeding</h2>
+<div style="overflow-x:auto">
+<table>
+<thead><tr><th scope="col">If you plan to breastfeed</th><th scope="col">If you will use bottles</th></tr></thead>
+<tbody>
+<tr><td>2 or 3 feeding bras</td><td>Bottles and teats</td></tr>
+<tr><td>Breast pads</td><td>A bottle brush and a steriliser, or a large pan with a lid for boiling</td></tr>
+<tr><td>A comfortable chair and a pillow to support your arms</td><td>Formula, only after asking your doctor which one and how to prepare it</td></tr>
+</tbody>
+</table>
+</div>
+<p>Keep soft cloths for burping either way. You don't need to buy a breast pump before the birth unless your doctor suggests it.</p>
+<h2>Papers and phone numbers</h2>
+<ul>
+<li>Your hospital file, ID and insurance papers</li>
+<li>A folder for the discharge summary, birth papers and vaccination card</li>
+<li>Your baby's doctor and your own doctor, saved in both parents' phones</li>
+<li>The nearest hospital that treats newborns at night, and how long it takes to get there</li>
+<li>108 for an ambulance</li>
+</ul>
+<p>Ask the hospital which vaccines your baby was given and when the next ones are due.</p>
+<h2>The journey home</h2>
+<p>If you travel by car, use a rear-facing infant car seat and practise fitting it before the birth. Don't hold your baby in your arms in a moving car. Once home, move your baby from the car seat to a flat cot to sleep.</p>
+<h2>Get your home ready</h2>
+<ul>
+<li>Put the cot in your bedroom, away from direct sunlight, curtains and cords.</li>
+<li>Set up one changing spot with everything in reach.</li>
+<li>Make the home smoke-free, and ask visitors not to smoke near the baby.</li>
+<li>Agree with family on visiting hours, and ask anyone who is ill to wait.</li>
+<li>Plan who will cook, clean and look after older children for the first few weeks.</li>
+</ul>
+<h2>What you don't need</h2>
+<ul>
+<li><strong>Pillows, cot bumpers and baby nests:</strong> they aren't safe for sleep.</li>
+<li><strong>Shoes:</strong> newborns don't need them.</li>
+<li><strong>Cotton buds:</strong> never use them inside a baby's ears.</li>
+<li><strong>Gripe water or other remedies:</strong> ask your doctor before giving your baby anything.</li>
+</ul>
+<h2>Arrange help early</h2>
+<p>Decide who will help by day and by night. If you want a nurse, book 1 to 2 weeks before your due date, because availability is limited. Our <a href="/blog/questions-to-ask-before-hiring-newborn-nurse">12 questions to ask before hiring a newborn nurse</a> can help you choose.</p>
+<p>With Cradlewell, your family provides the nurse's meals during the shift. Prices and what they include are on our <a href="${COST_PAGE_PATH}">cost page</a>.</p>
+<h2>Common questions</h2>
+<h3>When should I have everything ready?</h3>
+<p>Aim for 2 to 3 weeks before your due date, as babies can come early. If your family prefers not to buy things before the birth, make the list, choose the shop and ask someone to collect it.</p>
+<h3>Can I use a second-hand cot?</h3>
+<p>Yes, if it is sturdy, has no broken or missing parts, and the gaps between the bars are no more than 6.5 cm. Buy a new mattress if you can.</p>
+<h3>What should I do once we are home?</h3>
+<p>Read our guide to the <a href="/blog/first-week-at-home-with-newborn">first week at home with a newborn</a> for feeds, nappies, sleep and warning signs.</p>`,
+  },
+  {
     slug: "confinement-centre-or-home-nurse-bangalore",
     title: "Confinement Centre or Home Nurse in Bangalore?",
     description:
