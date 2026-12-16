@@ -5,9 +5,9 @@ import { BLOG_POSTS } from "@/content/blog-posts";
 import { pageOpenGraph } from "@/lib/seo";
 
 export const metadata: Metadata = {
-  title: { absolute: "Newborn & Postnatal Care Blog | Expert Nursing Guides | Cradlewell Bangalore" },
+  title: { absolute: "Newborn & Postnatal Care Blog | Cradlewell Bangalore" },
   description:
-    "Expert guides on newborn care, postnatal recovery, breastfeeding, jaundice monitoring, and mother & baby health — written by certified nurses at Cradlewell Bangalore.",
+    "Guides on newborn care, recovery after birth, breastfeeding and jaundice, written by the certified nurses at Cradlewell in Bangalore.",
   alternates: {
     canonical: "https://www.cradlewell.com/blog",
   },

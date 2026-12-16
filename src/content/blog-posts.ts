@@ -21,7 +21,7 @@ export interface BlogPost {
 export const BLOG_POSTS: BlogPost[] = [
   {
     "slug": "best-postnatal-care-in-bangalore-certified-post-delivery-nurses",
-    "title": "Best Postnatal Care in Bangalore | Certified Post Delivery Nurses: Cradlewell",
+    "title": "Best Postnatal Care in Bangalore: Home Nurse Guide",
     "description": "How certified post-delivery nurses support a mother's recovery and newborn care at home in Bangalore: C-section care, lactation help, night nursing and FAQs.",
     "published": "2026-03-09T09:14:32+05:30",
     "updated": "2026-03-09T09:26:59+05:30",
@@ -33,7 +33,7 @@ export const BLOG_POSTS: BlogPost[] = [
   },
   {
     "slug": "nurturing-two-lives-with-compassion-and-clinical-excellence",
-    "title": "Expert Newborn & Mother Care: Nurturing Two Lives with Compassion and Clinical Excellence",
+    "title": "Newborn and Mother Care After Birth: What Helps",
     "description": "Why professional newborn and mother care matters in the fourth trimester: feeding support, cord care, sleep routines, postpartum recovery and lactation help.",
     "published": "2026-02-11T05:24:22+05:30",
     "updated": "2026-02-12T06:24:42+05:30",
@@ -45,7 +45,7 @@ export const BLOG_POSTS: BlogPost[] = [
   },
   {
     "slug": "newborn-jaundice",
-    "title": "Newborn Jaundice — Signs, Monitoring and When to Call a Doctor",
+    "title": "Newborn Jaundice: Signs and When to Call a Doctor",
     "description": "Newborn jaundice explained by nurses: the types, how to check for it at home, what bilirubin levels mean, treatment options and the 7 signs to call a doctor.",
     "published": "2026-02-11T05:08:56+05:30",
     "updated": "2026-02-27T12:47:49+05:30",
