@@ -5,6 +5,8 @@
 // /blog/<slug>), and write the body as plain HTML using only h2, h3, p, ul, ol,
 // li, strong, em, a and table. Put its image in public/blog/. Newest first.
 
+import { COST_PAGE_PATH, DAY_MONTHLY, DAY_RATE, NIGHT_MONTHLY, NIGHT_RATE, TRIAL_PRICE } from "./pricing";
+
 export interface BlogPost {
   slug: string;
   title: string;
@@ -19,6 +21,224 @@ export interface BlogPost {
 }
 
 export const BLOG_POSTS: BlogPost[] = [
+  {
+    slug: "confinement-centre-or-home-nurse-bangalore",
+    title: "Confinement Centre or Home Nurse in Bangalore?",
+    description:
+      "Compare a confinement centre with a nurse at home after birth: who helps at night, what it costs, what to check before you pay, and which suits your family.",
+    published: "2026-12-16T18:30:00+05:30",
+    updated: "2026-12-16T18:30:00+05:30",
+    image: "/images/website_Hero_Image.webp",
+    imageAlt: "Nurse helping a mother hold her newborn at home",
+    imageWidth: 1200,
+    imageHeight: 658,
+    html: `<p>A confinement centre is a place where you and your baby stay after birth, with meals and staff on site. A home nurse comes to your house for a fixed shift. A centre suits families who want everything in one place. A home nurse suits families who want trained help without leaving home.</p>
+<h2>What is a confinement centre?</h2>
+<p>Many families keep the first 40 days after birth for rest, which is often called confinement or jaapa. A confinement centre offers that rest as a paid stay. Centres are common in countries such as South Korea, where a government survey of 2024 births found that 85% of mothers stayed in one, for 12.6 days on average.</p>
+<p>India is different. A <a href="https://swarajyamag.com/business/jaapa-india-has-one-of-the-oldest-postpartum-traditions-but-it-is-china-that-has-built-an-industry" target="_blank" rel="noopener noreferrer">Swarajya report from October 2026</a>, which also gives the Korean figures, says India has no licence for confinement centres and no law that covers them. So check any centre carefully yourself before you book.</p>
+<h2>The main differences</h2>
+<div style="overflow-x:auto">
+<table>
+<thead><tr><th scope="col">What to compare</th><th scope="col">Confinement centre</th><th scope="col">Home nurse</th></tr></thead>
+<tbody>
+<tr><th scope="row">Where you stay</th><td>At the centre</td><td>In your own home</td></tr>
+<tr><th scope="row">Hours of help</th><td>Ask who is on duty at night, and for how many babies</td><td>A fixed shift. At Cradlewell, 8 hours by day or 9 hours at night</td></tr>
+<tr><th scope="row">Attention</th><td>Staff usually look after several families</td><td>One nurse for your baby and you</td></tr>
+<tr><th scope="row">Meals and laundry</th><td>Often included, so ask for a list</td><td>Not included. Your family or house help does these</td></tr>
+<tr><th scope="row">Family visits</th><td>The centre sets the rules</td><td>You decide</td></tr>
+<tr><th scope="row">Learning baby care</th><td>You practise there, then start again at home</td><td>You practise with your own cot, bath and routine</td></tr>
+</tbody>
+</table>
+</div>
+<h2>Choose a confinement centre if</h2>
+<ul>
+<li>You want meals, laundry and baby care in one place.</li>
+<li>Nobody at home can cook or help between a nurse's shifts.</li>
+<li>You are happy to spend your first weeks away from home.</li>
+</ul>
+<h2>Choose a home nurse if</h2>
+<ul>
+<li>You want to recover in your own bed, with your family close by.</li>
+<li>You have an older child at home.</li>
+<li>Someone at home can handle meals and housework.</li>
+<li>You mainly need help during one part of the day, such as the nights.</li>
+</ul>
+<h2>Can you get nurses around the clock?</h2>
+<p>Ask each provider exactly what "24-hour care" means: who is awake at night, what their qualification is, and how many babies they look after. A person who is on call is not the same as a nurse who is with you.</p>
+<p>Cradlewell does not offer 24-hour care. Our nurses work separate 8-hour day shifts and 9-hour night shifts. If your baby needs medical monitoring all day and night, ask your doctor about hospital care instead.</p>
+<h2>What to check before you pay for a centre</h2>
+<ol>
+<li>Which registrations does the centre hold, and can you see them?</li>
+<li>Who is on duty at night, and what are their qualifications?</li>
+<li>How many babies does each nurse look after?</li>
+<li>Can your baby stay in your room?</li>
+<li>Which doctor or hospital do they use in an emergency?</li>
+<li>What do they do when a baby or a staff member has an infection?</li>
+<li>What is the full price, and what happens if you leave early?</li>
+</ol>
+<p>If you are hiring someone for your home, use our <a href="/japa-maid-vs-nurse">questions to ask a japa maid or nurse</a>.</p>
+<h2>What does each one cost?</h2>
+<p>We did not find published prices for confinement centres in Bangalore, so ask each one for a written quote. Cradlewell's prices for care at home include GST:</p>
+<ul>
+<li><strong>3-day trial, day or night:</strong> ${TRIAL_PRICE}</li>
+<li><strong>Day care for 30 days:</strong> ${DAY_MONTHLY} (${DAY_RATE} a day)</li>
+<li><strong>Night care for 30 days:</strong> ${NIGHT_MONTHLY} (${NIGHT_RATE} a night)</li>
+</ul>
+<p>These prices are for one baby, and your family provides the nurse's meals. See <a href="${COST_PAGE_PATH}">what the price includes</a>.</p>
+<h2>You still need check-ups</h2>
+<p>Neither option replaces your doctor. The <a href="https://www.who.int/news/item/30-03-2022-who-urges-quality-care-for-women-and-newborns-in-critical-first-weeks-after-childbirth" target="_blank" rel="noopener noreferrer">World Health Organization</a> recommends check-ups for mother and baby between 48 and 72 hours, between 7 and 14 days, and in week 6 after birth.</p>
+<h2>Common questions</h2>
+<h3>Is a confinement centre the same as a hospital?</h3>
+<p>No. A hospital treats illness. A confinement centre is a place to rest and get help with your baby. Ask what medical staff are there, and don't assume there is a doctor on site.</p>
+<h3>Can I have a home nurse and follow confinement traditions?</h3>
+<p>Yes. A nurse can work alongside your family's customs. Check with your doctor before you use herbal medicines, restrict your food or put anything on your baby's skin or cord.</p>
+<h3>How soon can a home nurse start?</h3>
+<p>Cradlewell can usually start within 24 to 48 hours of booking confirmation. If you know your due date, book 1 to 2 weeks before it.</p>
+<p>Read more about <a href="/postnatal-care-at-home-bangalore">postnatal care at home in Bangalore</a>, or message us on <a href="https://wa.me/919363893639" target="_blank" rel="noopener noreferrer">WhatsApp</a> to talk it through.</p>`,
+  },
+  {
+    slug: "first-week-at-home-with-newborn",
+    title: "First Week at Home With a Newborn: What to Expect",
+    description:
+      "What is normal in a newborn's first week at home: feeds, wet nappies, sleep, baths and check-ups, plus the warning signs that need a doctor straight away.",
+    published: "2026-12-16T18:20:00+05:30",
+    updated: "2026-12-16T18:20:00+05:30",
+    image: "/blog/newborn-first-week.webp",
+    imageAlt: "Newborn baby in white clothes asleep on a parent's arm",
+    imageWidth: 1200,
+    imageHeight: 800,
+    html: `<p>In the first week, expect your baby to feed 8 to 12 times or more in 24 hours, sleep in short bursts and wake through the night. Nappies change quickly too, from 2 or 3 wet ones in the first two days to at least 6 a day from day 5. Your own job is to feed, rest and recover.</p>
+<h2>The first week at a glance</h2>
+<div style="overflow-x:auto">
+<table>
+<thead><tr><th scope="col">When</th><th scope="col">What you would expect to see</th></tr></thead>
+<tbody>
+<tr><th scope="row">Days 1 and 2</th><td>Sticky, greenish-black poo, only 2 or 3 wet nappies, and small feeds of thick first milk (colostrum)</td></tr>
+<tr><th scope="row">Days 3 and 4</th><td>More milk coming in, and poo turning yellow. A doctor's check-up is due between 48 and 72 hours</td></tr>
+<tr><th scope="row">Days 5 to 7</th><td>At least 6 heavy, wet nappies every 24 hours, and a baby who seems content after most feeds</td></tr>
+</tbody>
+</table>
+</div>
+<p>The feeding and nappy figures come from the NHS pages on <a href="https://www.nhs.uk/baby/breastfeeding-and-bottle-feeding/breastfeeding/the-first-few-days/" target="_blank" rel="noopener noreferrer">the first few days</a>, <a href="https://www.nhs.uk/baby/breastfeeding-and-bottle-feeding/breastfeeding-problems/enough-milk/" target="_blank" rel="noopener noreferrer">getting enough milk</a> and <a href="https://www.nhs.uk/baby/caring-for-a-newborn/how-to-change-your-babys-nappy/" target="_blank" rel="noopener noreferrer">nappies</a>.</p>
+<h2>Feeding</h2>
+<p>A breastfed baby may want to feed every 1 to 3 hours in the first few days. Feed whenever your baby seems hungry. Early signs are getting restless, sucking a fist or fingers, and making murmuring sounds.</p>
+<p>If feeding keeps hurting, ask for help early. It often means the baby isn't latched well. Our page on <a href="/breastfeeding-support-at-home-bangalore">breastfeeding support at home</a> lists the signs of a good latch.</p>
+<h2>Sleep</h2>
+<p>Newborns sleep around 18 hours a day, but this varies and rarely comes in long stretches. The <a href="https://www.nhs.uk/baby/caring-for-a-newborn/sudden-infant-death-syndrome-sids/" target="_blank" rel="noopener noreferrer">NHS safe sleep advice</a> helps lower the risk of sudden infant death:</p>
+<ul>
+<li>Put your baby on their back for every sleep.</li>
+<li>Use a separate cot with a firm, flat mattress, in your room.</li>
+<li>Keep pillows, loose blankets and soft toys out of the cot.</li>
+<li>Never fall asleep with your baby on a sofa or armchair.</li>
+<li>Don't let your baby get too hot. Feel their chest or the back of their neck. Cool hands and feet are normal.</li>
+</ul>
+<p>To help your baby learn night from day, keep the lights low and your voice quiet during night feeds.</p>
+<h2>Baths and the cord</h2>
+<p>You don't need to bathe your baby every day. Keep the cord stump clean and dry, and don't put oil, powder or ointment on it. Our guide to <a href="/blog/newborn-bath-and-umbilical-cord-care">newborn baths and cord care</a> covers both step by step.</p>
+<h2>Jaundice</h2>
+<p>Yellow skin or eyes are common in newborns, but a doctor should always check them. Look at your baby in daylight each day. Our <a href="/blog/newborn-jaundice">newborn jaundice guide</a> explains what to look for.</p>
+<h2>Looking after yourself</h2>
+<ul>
+<li>Sleep when your baby sleeps, even for 20 minutes.</li>
+<li>Ask family to take over cooking, laundry and visitors.</li>
+<li>Keep water and a snack where you feed.</li>
+<li>Take only the medicines your doctor has advised.</li>
+</ul>
+<p>Call your doctor straight away if you have heavy bleeding, severe pain, a fever, shortness of breath, or pain or swelling in your lower leg. If you had a C-section, read <a href="/c-section-recovery-care-at-home-bangalore">what to watch for as you recover</a>.</p>
+<p>Feeling tearful in the first days is common. If you feel very low, anxious or unable to cope, tell your family and your doctor. If you have thoughts of harming yourself or your baby, get emergency help straight away.</p>
+<h2>When your baby needs a doctor now</h2>
+<p>Go to the nearest hospital or call 108 for an ambulance if your baby:</p>
+<ul>
+<li>has difficulty breathing or is breathing very fast</li>
+<li>has blue, grey or very pale skin, lips or tongue</li>
+<li>has a temperature of 38°C or higher, or below 36°C</li>
+<li>is hard to wake, or much less active than usual</li>
+<li>isn't feeding, or hasn't passed urine for 12 hours</li>
+<li>has a weak, high-pitched or non-stop cry</li>
+<li>has a fit</li>
+</ul>
+<p>These signs come from the <a href="https://www.nhs.uk/baby/health/when-to-get-urgent-medical-help-for-babies-and-children-under-5/" target="_blank" rel="noopener noreferrer">NHS</a> and the <a href="https://www.who.int/news-room/fact-sheets/detail/newborn-mortality" target="_blank" rel="noopener noreferrer">World Health Organization</a>. If something feels wrong, get help even if it isn't on this list.</p>
+<h2>Common questions</h2>
+<h3>Is it normal for a newborn to feed every hour?</h3>
+<p>Yes, it can be in the first days. Colostrum comes in small amounts, so babies feed often. Feeds usually become longer and fewer after a few days.</p>
+<h3>When is the first check-up after leaving hospital?</h3>
+<p>The <a href="https://www.who.int/news/item/30-03-2022-who-urges-quality-care-for-women-and-newborns-in-critical-first-weeks-after-childbirth" target="_blank" rel="noopener noreferrer">World Health Organization</a> recommends check-ups between 48 and 72 hours, between 7 and 14 days, and in week 6. Follow your own doctor's dates if they are sooner.</p>
+<h3>Do I need a nurse in the first week?</h3>
+<p>Not every family does. A nurse can help if you are recovering from a C-section, finding feeding hard, or have little help at home. Cradlewell's 3-day trial costs ${TRIAL_PRICE}, including GST. Read <a href="/newborn-care-nurse-at-home-bangalore">what a newborn care nurse does</a>.</p>`,
+  },
+  {
+    slug: "newborn-bath-and-umbilical-cord-care",
+    title: "Newborn Bath and Umbilical Cord Care: Step by Step",
+    description:
+      "How to bathe a newborn safely and care for the umbilical cord: when to give the first bath, what to keep ready, what not to put on the cord and warning signs.",
+    published: "2026-12-16T18:10:00+05:30",
+    updated: "2026-12-16T18:10:00+05:30",
+    image: "/blog/newborn-bath-cord-care.webp",
+    imageAlt: "Close-up of a newborn baby's feet",
+    imageWidth: 1200,
+    imageHeight: 926,
+    html: `<p>Wait at least 24 hours after birth before the first bath. Give sponge baths until the cord stump falls off, then start tub baths. Three baths a week may be enough, with a gentle daily wash of the face, neck, hands and bottom. Keep the cord clean and dry, and put nothing on it.</p>
+<h2>When to give the first bath</h2>
+<p>The <a href="https://www.who.int/tools/your-life-your-health/life-phase/newborns-and-children-under-5-years/caring-for-newborns" target="_blank" rel="noopener noreferrer">World Health Organization</a> advises waiting at least 24 hours. Until then, the baby should be wiped dry and kept warm. If your baby was born early or is small, ask your doctor when to start.</p>
+<h2>Sponge bath or tub bath?</h2>
+<p>Until the cord stump falls off, the <a href="https://www.healthychildren.org/English/ages-stages/baby/bathing-skin-care/Pages/Bathing-Your-Newborn.aspx" target="_blank" rel="noopener noreferrer">American Academy of Pediatrics</a> advises sponge baths only. Keep your baby wrapped in a dry towel, uncover one part at a time, wipe it with a damp cloth and dry it. Once the belly button has healed, you can use a tub.</p>
+<h2>What to keep ready</h2>
+<ul>
+<li>A baby bath or clean tub with warm water</li>
+<li>Two towels</li>
+<li>Cotton wool</li>
+<li>A clean nappy and clean clothes</li>
+<li>A mild baby cleanser, if you want one. Plain water is fine.</li>
+</ul>
+<p>Choose a time when your baby is awake and calm, not hungry and not just fed. Close the windows and switch off the fan so the room stays warm.</p>
+<h2>How to give a tub bath, step by step</h2>
+<ol>
+<li>Pour the cold water first, then add hot water. Mix it well and test it with your wrist or elbow. It should feel warm, not hot.</li>
+<li>Hold your baby on your knee and clean their face. Wipe each eye from the nose outward, with a fresh piece of cotton wool for each eye.</li>
+<li>Support your baby over the tub, wash their hair with plain water and dry it gently.</li>
+<li>Take off the nappy and wipe away any mess.</li>
+<li>Lower your baby into the water. Use one hand to hold their upper arm and support their head and shoulders.</li>
+<li>Use your other hand to move water gently over the body. Keep the head clear of the water.</li>
+<li>Lift your baby out and pat them dry, especially in the skin folds. Dress them straight away.</li>
+</ol>
+<p><strong>Never leave your baby alone in the bath, even for a second.</strong> If the phone or doorbell rings, take the baby with you. These steps follow the <a href="https://www.nhs.uk/baby/caring-for-a-newborn/washing-and-bathing-your-baby/" target="_blank" rel="noopener noreferrer">NHS guide to washing and bathing your baby</a>.</p>
+<h2>How to care for the umbilical cord</h2>
+<ul>
+<li>Wash your hands before you touch the cord.</li>
+<li>Keep the stump dry, and fold the nappy below it so urine doesn't soak it.</li>
+<li>If it gets dirty, clean around it with cotton wool and warm water, then pat it dry.</li>
+<li>Let it fall off by itself. Never pull it.</li>
+</ul>
+<h2>What not to do</h2>
+<div style="overflow-x:auto">
+<table>
+<thead><tr><th scope="col">Avoid</th><th scope="col">Do this instead</th></tr></thead>
+<tbody>
+<tr><td>Oil, ghee, turmeric, ash, powder or ointment on the cord</td><td>Keep it clean and dry, unless your doctor prescribes something</td></tr>
+<tr><td>Tape or a coin on the belly button</td><td>Leave it uncovered, and ask your doctor if it bulges</td></tr>
+<tr><td>Cotton buds inside the ears</td><td>Wipe around the outside of the ears only</td></tr>
+<tr><td>Bath seats that hold the baby up</td><td>Support your baby with your own hands</td></tr>
+</tbody>
+</table>
+</div>
+<h2>When to call a doctor about the cord</h2>
+<p>The <a href="https://www.healthychildren.org/English/ages-stages/baby/bathing-skin-care/Pages/Umbilical-Cord-Care.aspx" target="_blank" rel="noopener noreferrer">American Academy of Pediatrics</a> says to contact your baby's doctor if you notice:</p>
+<ul>
+<li>bad-smelling, yellowish fluid from the cord</li>
+<li>red skin around the base</li>
+<li>crying when you touch the cord or the skin next to it</li>
+<li>active bleeding, which needs a call straight away</li>
+<li>a stump that is still there after 3 weeks</li>
+</ul>
+<p>A few drops of blood on the nappy around the time the stump falls off is normal. If your baby also has a temperature of 38°C or higher, feels cold, isn't feeding or is hard to wake, go to a hospital straight away.</p>
+<h2>Common questions</h2>
+<h3>Can I bathe my baby before the cord falls off?</h3>
+<p>Yes, but give a sponge bath, not a tub bath. If the cord gets wet, pat it dry. Some doctors and hospitals give different advice, so ask yours if you are unsure.</p>
+<h3>Should I massage my baby before or after the bath?</h3>
+<p>The NHS suggests after the bath, as it can help babies relax and sleep. Use an oil that is suitable for babies, and keep it away from the cord.</p>
+<h3>Can a nurse bathe my baby at home?</h3>
+<p>Yes. Cradlewell nurses give baby baths, do cord care and show you how, so you can do it with confidence. See <a href="/newborn-care-nurse-at-home-bangalore">what a newborn care nurse does</a>, or start with a 3-day trial for ${TRIAL_PRICE}, including GST.</p>`,
+  },
   {
     "slug": "best-postnatal-care-in-bangalore-certified-post-delivery-nurses",
     "title": "Best Postnatal Care in Bangalore: Home Nurse Guide",
