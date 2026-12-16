@@ -33,7 +33,7 @@ const Footer = () => {
           <div className="cw-footer-brand">
             <Image src="/images/logo2.png" alt="Cradlewell" width={170} height={38} priority={false} />
             <p className="cw-footer-tagline">
-              Hospital-grade postnatal and newborn care, delivered at home in Bangalore. Your peace of mind is our priority.
+              Nurse-led postnatal and newborn care, delivered at home in Bangalore. Your peace of mind is our priority.
             </p>
             <button onClick={() => openModal()} className="cw-footer-cta">
               Book Free Consultation

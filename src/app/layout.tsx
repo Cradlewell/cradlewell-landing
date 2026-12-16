@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   description:
     "Certified nurses for newborn and mother care at home in Bangalore. Feeding support, baby baths, sleep guidance and C-section recovery, day or night.",
   keywords:
-    "Newborn Home Care Bangalore, postnatal Home Care Nurse, nurse-led Maternity Care, baby Care Services Bangalore, postnatal Recovery Support, certified Postpartum Nurse, mother and Baby Care, professional Newborn Care, hospital-grade Home Care, postpartum Health Bangalore",
+    "Newborn Home Care Bangalore, postnatal Home Care Nurse, nurse-led Maternity Care, baby Care Services Bangalore, postnatal Recovery Support, certified Postpartum Nurse, mother and Baby Care, professional Newborn Care, postpartum Health Bangalore",
   robots: {
     index: true,
     follow: true,
@@ -33,7 +33,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'Nurse-led Newborn & Postnatal Home Care in Bangalore | Cradlewell',
     description:
-      'Certified nurses deliver hospital-grade postnatal and newborn care at home in Bangalore. ISO certified. Trusted by 100+ families.',
+      'Certified nurses deliver postnatal and newborn care at home in Bangalore. ISO certified. Trusted by 100+ families.',
     images: [`${BASE_URL}/images/bannerimg.png`],
   },
 };

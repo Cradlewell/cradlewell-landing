@@ -11,7 +11,7 @@ const SHARE_IMAGE = {
 
 const DEFAULT_TITLE = "Nurse-led Newborn & Postnatal Home Care in Bangalore | Cradlewell";
 const DEFAULT_DESCRIPTION =
-  "Certified nurses deliver hospital-grade postnatal and newborn care at home in Bangalore. ISO 9001 & 27001 certified. Winner, Entrepreneur India Startup Awards 2026. Trusted by 100+ families.";
+  "Certified nurses deliver postnatal and newborn care at home in Bangalore. ISO 9001 & 27001 certified. Winner, Entrepreneur India Startup Awards 2026. Trusted by 100+ families.";
 
 // Share preview (Open Graph) for a page. A page's own openGraph replaces the
 // root one completely, so every page builds it from here to keep the site
