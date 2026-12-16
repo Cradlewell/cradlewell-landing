@@ -1,8 +1,10 @@
 'use client'
 import React from "react";
+import Link from "next/link";
 import { Container } from "react-bootstrap";
 import { Stethoscope, Heart, Check, ArrowRight } from "lucide-react";
 import { useModal } from "./ModalContext";
+import { COST_PAGE_PATH, DAY_MONTHLY, DAY_RATE, NIGHT_MONTHLY, NIGHT_RATE, TRIAL_PRICE } from "@/content/pricing";
 
 type PlanColor = 'violet' | 'indigo';
 
@@ -21,7 +23,7 @@ type Plan = {
 };
 
 const DAY_FEATURES = [
-  'Clinical newborn care & monitoring',
+  'Nurse-led newborn care & monitoring',
   'Feeding support (breastfeeding guidance + schedule setup)',
   'Baby bathing, hygiene & sterilization protocols',
   'Burping cycles, colic observation & comfort care',
@@ -52,9 +54,9 @@ const plans: Plan[] = [
     name: 'Day Care',
     tagline: 'Daytime nurse support',
     badge: 'Most Chosen by Families',
-    price: '3,000',
+    price: DAY_RATE,
     unit: '/ day',
-    perNote: 'Per nurse, per day shift',
+    perNote: `8-hour shift. ${DAY_MONTHLY} for 30 days, GST included`,
     Icon: Stethoscope,
     color: 'violet',
     cta: 'Get Day Care',
@@ -65,9 +67,9 @@ const plans: Plan[] = [
     name: 'Night Care',
     tagline: 'Overnight nurse support, so you can rest',
     badge: 'Best for Recovery',
-    price: '4,000',
+    price: NIGHT_RATE,
     unit: '/ night',
-    perNote: 'Per nurse, per night shift',
+    perNote: `9-hour shift. ${NIGHT_MONTHLY} for 30 days, GST included`,
     Icon: Heart,
     color: 'indigo',
     cta: 'Get Night Care',
@@ -92,7 +94,7 @@ const PricingSection = () => {
             Choose the <span style={{ color: 'var(--cw-brand-primary)' }}>care plan</span> that fits
           </h2>
           <p style={{ color: 'var(--cw-text-secondary)', maxWidth: 480, margin: '0 auto', fontSize: '1rem' }}>
-            Transparent pricing. No hidden charges. Longer packages bring the per-day rate down.
+            Transparent pricing. No hidden charges. Try 3 days of day or night care first for {TRIAL_PRICE}, GST included.
           </p>
         </div>
 
@@ -151,7 +153,7 @@ const PricingSection = () => {
                       letterSpacing: '-0.03em',
                       fontVariantNumeric: 'tabular-nums',
                     }}>
-                      ₹{plan.price}
+                      {plan.price}
                     </span>
                     <span style={{
                       fontFamily: "var(--font-lexend), system-ui, sans-serif",
@@ -220,6 +222,9 @@ const PricingSection = () => {
           }}>
             Limited availability — book your preferred slot.
           </p>
+          <Link href={COST_PAGE_PATH} style={{ fontSize: '0.92rem' }}>
+            See what each price includes
+          </Link>
         </div>
       </Container>
     </section>

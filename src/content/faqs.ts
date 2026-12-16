@@ -1,6 +1,8 @@
 // Homepage FAQs. The FAQ section and the FAQ structured data for search
 // engines both read this list, so they always match.
 
+import { DAY_MONTHLY, DAY_RATE, NIGHT_MONTHLY, NIGHT_RATE, TRIAL_PRICE } from "./pricing";
+
 export const FAQS: { q: string; a: string }[] = [
   {
     q: "What is postnatal home care and what does Cradlewell provide?",
@@ -12,11 +14,11 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "How much does postnatal home nursing care cost in Bangalore?",
-    a: "Cradlewell offers both Day Care (8-hour) and Night Care (9-hour) services with completely transparent pricing — no hidden charges. Our pricing depends on the type and duration of care. Longer packages (30, 60, or 90 days) are designed to be more cost-effective while ensuring consistent, high-quality support for your baby and mother. To get an exact quote tailored to your needs, you can connect with us on WhatsApp or book a free consultation call.",
+    a: `Cradlewell's day care costs ${DAY_RATE} a day for an 8-hour shift, or ${DAY_MONTHLY} for 30 days. Night care costs ${NIGHT_RATE} a night for a 9-hour shift, or ${NIGHT_MONTHLY} for 30 days. You can start with a 3-day trial, day or night, for ${TRIAL_PRICE}. All prices include GST. Twins need a custom quote, which you can get on WhatsApp or in a free consultation call.`,
   },
   {
     q: "What is the difference between a Cradlewell nurse and a japa maid or nanny?",
-    a: "This is one of the most important distinctions for new parents. A japa maid or nanny provides household help and basic baby care but has no medical training. A Cradlewell nurse is a certified healthcare professional trained in postnatal and neonatal care. Our nurses can monitor vital signs, identify early warning signs in both mother and baby, provide clinical breastfeeding support, manage umbilical cord care, and follow medically approved protocols. They report daily health updates and escalate concerns immediately — something an untrained helper cannot do.",
+    a: "This is one of the most important distinctions for new parents. A japa maid or nanny provides household help and basic baby care but has no medical training. A Cradlewell nurse is a certified healthcare professional trained in postnatal and neonatal care. Our nurses can monitor vital signs, identify early warning signs in both mother and baby, provide hands-on breastfeeding support, manage umbilical cord care, and follow medically approved protocols. They report daily health updates and escalate concerns immediately — something an untrained helper cannot do.",
   },
   {
     q: "Can Cradlewell nurses help with C-section recovery at home?",
@@ -48,8 +50,7 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "What is the best postpartum care service for new mothers in Bangalore?",
-    // Prices also live in PricingSection.tsx: change both together.
-    a: "Look for certified, background-verified nurses, clear pricing, and care for both mother and baby. Cradlewell offers this at home in Bangalore, at ₹3,000 for a day shift and ₹4,000 for a night shift.",
+    a: `Look for certified, background-verified nurses, clear pricing, and care for both mother and baby. Cradlewell offers this at home in Bangalore, at ${DAY_RATE} a day or ${NIGHT_RATE} a night in a 30-day package, including GST.`,
   },
   {
     q: "Which postnatal centres in India have nurses available around the clock?",

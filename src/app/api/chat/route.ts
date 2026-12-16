@@ -118,7 +118,7 @@ function getGreetingReply(lastUserMsg: string): string {
 
     // What do you do / services
     if (/what.*(do|offer|provide|serv)|serv|nurse|japa|moba|caregiver|nanny|postnatal|newborn care/.test(t)) {
-        return `At Cradlewell, we provide Certified Nurse care — day or night — trained healthcare professionals who support your baby and you around the clock. To find the right fit, ${BABY_Q}`;
+        return `At Cradlewell, we provide Certified Nurse care — day or night — trained healthcare professionals who support your baby and you. To find the right fit, ${BABY_Q}`;
     }
 
     // Pricing / cost

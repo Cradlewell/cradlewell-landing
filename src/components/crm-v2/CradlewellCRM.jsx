@@ -473,7 +473,7 @@ function PlaceholderPage({ item }) {
 const POSTNATAL_PROGRAMS = ["Nursing care", "Lactation", "Yoga", "Nutrition", "Mental therapy"];
 // Prenatal program a pregnancy lead is interested in (Leads → Pregnancy, lead record → Care requirements)
 const PRENATAL_PROGRAMS = ["Yoga", "Nutrition", "Garbha Samskara", "Labour preparation", "Childbirth education", "Mental therapy"];
-const SHIFT_TYPES = ["Day", "Night", "24 hrs"];
+const SHIFT_TYPES = ["Day", "Night"];
 const PAYMENT_STATUSES = ["Not sent", "Link sent", "Partial", "Paid", "Refunded"];
 const BOOKING_STATUSES = ["Not booked", "Tentative", "Confirmed", "Cancelled"];
 const PAYMENT_DOT = { "Not sent": "bg-stone-300", "Link sent": "bg-amber-500", Partial: "bg-blue-500", Paid: "bg-emerald-500", Refunded: "bg-red-400" };
@@ -482,9 +482,6 @@ const BOOKING_DOT = { "Not booked": "bg-stone-300", Tentative: "bg-amber-500", C
 const PACKAGE_OPTIONS = REAL_PACKAGES;
 const OUTCOME_TAGS = ["Interested", "Price concern", "Not responding", "Deferred", "Converted", "Lost"];
 const WA_TEMPLATES = ["Welcome & brochure", "Consult reminder", "Payment link reminder", "Gentle check-in"];
-
-// Mock per-day rates used to make amounts realistic (not final package pricing)
-const DAY_RATE = { "Day-8": 3000, "Day-10": 3500, "Day-12": 4000, "Night-10": 4000, "Night-12": 4500, "24 hrs-24": 7000 };
 
 // Colours a stage can have, with the class for its dot (written out so Tailwind finds them)
 const STAGE_COLORS = {
@@ -660,7 +657,7 @@ const FILTER_FIELDS = [
   { id: "programs", label: "Postnatal program", values: POSTNATAL_PROGRAMS, get: (l) => l.programs || [] },
   { id: "prenatal", label: "Prenatal program", values: PRENATAL_PROGRAMS, get: (l) => l.prenatalPrograms || [] },
   { id: "trimester", label: "Trimester", values: ["1st", "2nd", "3rd"], get: (l) => trimesterOf(l, new Date()) },
-  { id: "shiftType", label: "Shift type", values: SHIFT_TYPES, get: (l) => l.shiftType },
+  { id: "shiftType", label: "Shift type", values: [...SHIFT_TYPES, "24 hrs"], get: (l) => l.shiftType },
   { id: "babies", label: "No. of babies", values: ["1", "2", "3"], get: (l) => String(l.babies) },
   { id: "package", label: "Package", values: [...PACKAGE_OPTIONS, "None"], get: (l) => l.package || "None" },
   { id: "payment", label: "Payment status", values: PAYMENT_STATUSES, get: (l) => l.paymentStatus },
@@ -2156,7 +2153,8 @@ function KeyNotes({ notes, onChange, compact, addSignal, hideAdd, divided }) {
   );
 }
 
-const SHIFT_OPTIONS = [["Day|8", "Day · 8 hrs"], ["Day|10", "Day · 10 hrs"], ["Day|12", "Day · 12 hrs"], ["Night|9", "Night · 9 hrs"], ["Night|10", "Night · 10 hrs"], ["Night|12", "Night · 12 hrs"], ["24 hrs|24", "24 hrs"]];
+// Only these two shifts are sold. Older records can hold other hours: those still show and stay as saved.
+const SHIFT_OPTIONS = [["Day|8", "Day · 8 hrs"], ["Night|9", "Night · 9 hrs"]];
 const dateInput = (d) => (d ? toLocalInput(d).slice(0, 10) : "");
 const fromDateInput = (s) => (s ? new Date(`${s}T00:00:00`) : null);
 
@@ -2446,9 +2444,10 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
     edit(patch, born ? "Customer and baby details" : "Customer and pregnancy details");
     showToast("Details saved");
   };
+  const savedShift = lead.shiftType ? `${lead.shiftType}|${lead.shiftHours}` : "";
   const careFields = [
     { key: "package", label: "Package", view: lead.package || "Not decided", edit: { type: "select", value: lead.package || "", options: PACKAGE_OPTIONS, allowEmpty: true } },
-    { key: "shift", label: "Shift", view: shift, edit: { type: "select", value: lead.shiftType ? `${lead.shiftType}|${lead.shiftHours}` : "", options: SHIFT_OPTIONS, allowEmpty: true } },
+    { key: "shift", label: "Shift", view: shift, edit: { type: "select", value: savedShift, options: savedShift && !SHIFT_OPTIONS.some(([v]) => v === savedShift) ? [...SHIFT_OPTIONS, [savedShift, shift]] : SHIFT_OPTIONS, allowEmpty: true } },
     { key: "careStart", label: "Care start", view: fmtShortDateY(lead.careStart), edit: { type: "date", value: dateInput(lead.careStart) } },
     { key: "careEnd", label: "Care end", view: fmtShortDateY(lead.careEnd), edit: { type: "date", value: dateInput(lead.careEnd) } },
     { key: "duration", label: "Duration", auto: true, view: days ? `${days} days` : null },
@@ -4469,7 +4468,7 @@ function InboxDetails({ chat, lead, now, actions, timeline, followups, setFollow
     </div>
   );
 
-  const shiftHoursFor = (type) => (type === "24 hrs" ? ["24"] : type === "Night" ? ["9", "10", "12"] : ["8", "10", "12"]);
+  const shiftHoursFor = (type) => (type === "24 hrs" ? ["24"] : type === "Night" ? ["9"] : ["8"]);
   const careRows = born ? (
     <>
       <InfoRow label="Baby age" auto={!!lead.babyDob}>
@@ -8609,11 +8608,6 @@ function buildSettings() {
       { id: "name", label: "Name", type: "Text", shown: true, required: true, auto: false, icon: UserRound },
       ...fieldCols.map((c) => ({ id: c.id, label: c.label, type: typeOf[c.id] || "Text", shown: true, required: ["phone", "source", "stage"].includes(c.id), auto: !!c.ai, icon: c.icon })),
     ],
-    packages: [
-      { id: "essential", name: "Essential", desc: "Stage-wise guidance, key expert visits and short in-home support", durations: [3, 6], shifts: [["Day", 8], ["Day", 10]] },
-      { id: "together", name: "Together", desc: "Guidance, coordinated experts and regular in-home shifts", durations: [3, 6, 12], shifts: [["Day", 12], ["Night", 10], ["Night", 12]] },
-      { id: "complete", name: "Complete", desc: "Full care team with extended in-home support through the first year", durations: [6, 12], shifts: [["Night", 12], ["24 hrs", 24]] },
-    ].map((p) => ({ ...p, shifts: p.shifts.map(([type, hours]) => ({ id: sid(), type, hours, price: DAY_RATE[`${type}-${hours}`] || 4000, on: true })) })),
     experts: EXPERTS.map((e) => ({ id: e.id, name: e.name, ...EXPERT_CFG[e.id], included: [...EXPERT_CFG[e.id].included] })),
     hospitals: HOSPITALS.filter((h) => h !== "Other").map((name, i) => ({ id: sid(), name, zone: ["Whitefield", "Hebbal", "Marathahalli", "Koramangala", "Jayanagar"][i], partner: i < 2 })),
     zones: ZONES.map((name, i) => ({ id: sid(), name, serviceable: i !== 10 })),
@@ -8863,7 +8857,7 @@ function ReasonSettings(props) {
 
 /* ----- Quick replies ----- */
 
-const QUICK_REPLY_SAMPLE = { name: "Priya Sharma", package: "Together", quoted: 120000, services: ["Night care", "Lactation support"], shiftType: "Night", shiftHours: 12, careStart: new Date(2026, 11, 15) };
+const QUICK_REPLY_SAMPLE = { name: "Priya Sharma", package: "Together", quoted: 120000, services: ["Night care", "Lactation support"], shiftType: "Night", shiftHours: 9, careStart: new Date(2026, 11, 15) };
 
 // An image as a data: URL scaled to fit max px, small enough to keep in the team's settings.
 // PNG keeps a QR code sharp; a big photo falls back to JPEG.

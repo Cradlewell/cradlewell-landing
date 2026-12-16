@@ -1,5 +1,6 @@
 import { MetadataRoute } from 'next';
 import { BLOG_POSTS } from '@/content/blog-posts';
+import { COST_PAGE_PATH, COST_PAGE_UPDATED } from '@/content/pricing';
 import { BASE_URL } from '@/lib/seo';
 
 export default function sitemap(): MetadataRoute.Sitemap {
@@ -15,6 +16,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       url: BASE_URL,
       changeFrequency: 'weekly',
       priority: 1.0,
+    },
+    {
+      url: `${BASE_URL}${COST_PAGE_PATH}`,
+      lastModified: new Date(COST_PAGE_UPDATED),
+      changeFrequency: 'monthly',
+      priority: 0.9,
     },
     {
       url: `${BASE_URL}/blog`,

@@ -167,9 +167,10 @@ export function OrderValueDialog({ p, act, onClose, onDone }) {
 
 /* ---------- Add purchase ---------- */
 
-const TIMINGS = { Day: ["9 AM – 5 PM", "8 AM – 4 PM", "10 AM – 6 PM", "8 AM – 8 PM"], Night: ["9 PM – 6 AM", "8 PM – 8 AM"], "24 hrs": ["24 hours"] };
+// "24 hrs" is no longer sold; it stays for older services, which still need to open
+const TIMINGS = { Day: ["9 AM – 5 PM", "8 AM – 4 PM", "10 AM – 6 PM"], Night: ["9 PM – 6 AM"], "24 hrs": ["24 hours"] };
 const shiftName = (s) => (s === "24 hrs" ? "24 Hours" : s);
-const ShiftSelect = (props) => <select {...props} className={inputCls}>{Object.keys(TIMINGS).map((x) => <option key={x} value={x}>{shiftName(x)}</option>)}</select>;
+const ShiftSelect = (props) => <select {...props} className={inputCls}>{Object.keys(TIMINGS).filter((x) => x !== "24 hrs" || props.value === x).map((x) => <option key={x} value={x}>{shiftName(x)}</option>)}</select>;
 const STEPS = ["Customer", "Services", "Configure", "Summary", "Payment"];
 
 const nursingName = (k, shift) => (k.id === "nursing" ? `${shift === "24 hrs" ? "24-Hour" : shift} Nursing Care` : `${k.name} · ${shiftName(shift)}`);
