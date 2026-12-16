@@ -86,7 +86,7 @@ const HeroHeader1 = () => {
                 fontFamily: "var(--font-source-sans), system-ui, sans-serif",
               }}
             >
-              No hidden charges · Background-verified nurses · Same-day availability
+              No hidden charges · Background-verified nurses · Care starts within 24–48 hours
             </p>
           </Col>
 
