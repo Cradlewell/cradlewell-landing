@@ -48,7 +48,7 @@ const HeroHeader1 = () => {
             <h1 className="ezy__header1-heading mb-4 hero-enter hero-enter-d2">
               <span className="primary-color">Expert</span>{" "}
               <br />
-              Newborn &amp; Mother Care
+              Newborn &amp; Mother Care at Home in Bangalore
             </h1>
 
             <p className="ezy__header1-sub-heading mb-5 hero-enter hero-enter-d3">

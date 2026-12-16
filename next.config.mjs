@@ -36,6 +36,8 @@ const nextConfig = {
   // /crm/pipeline, /crm/reports etc. are real tab addresses now.)
   async redirects() {
     return [
+      // The jaundice article kept WordPress's default address until Dec 2026.
+      { source: '/blog/hello-world', destination: '/blog/newborn-jaundice-signs', permanent: true },
       { source: '/crm/followups', destination: '/crm/follow-ups', permanent: false },
       ...['quotations', 'invoice', 'nearby-staff'].map((p) => ({ source: `/crm/${p}`, destination: '/crm', permanent: false })),
     ];
