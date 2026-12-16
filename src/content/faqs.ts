@@ -6,7 +6,7 @@ import { DAY_MONTHLY, DAY_RATE, NIGHT_MONTHLY, NIGHT_RATE, TRIAL_PRICE } from ".
 export const FAQS: { q: string; a: string }[] = [
   {
     q: "What is postnatal home care and what does Cradlewell provide?",
-    a: "Postnatal home care is professional nursing support provided at your home after childbirth. Cradlewell sends certified, background-verified nurses directly to your home in Bangalore to support both mother and newborn. Our services include newborn bathing, breastfeeding guidance, sleep training, postpartum recovery support, lactation consultation, vital signs monitoring, and daily health updates — all delivered by trained nursing professionals following ISO-certified care protocols.",
+    a: "Postnatal home care is professional nursing support provided at your home after childbirth. Cradlewell sends certified, background-verified nurses directly to your home in Bangalore to support both mother and newborn. Our services include newborn bathing, breastfeeding guidance, sleep routines, postpartum recovery support, vital signs monitoring, and daily health updates — all delivered by trained nursing professionals following ISO-certified care protocols.",
   },
   {
     q: "Is it safe to have a nurse at home for my newborn in Bangalore?",
@@ -22,15 +22,15 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Can Cradlewell nurses help with C-section recovery at home?",
-    a: "Absolutely. C-section recovery requires extra care and attention during the first 4-6 weeks. Our nurses are trained to assist with C-section wound monitoring, postpartum hygiene, safe movement guidance, pain management support, and breastfeeding positions that avoid pressure on the incision area. We also help new mothers track recovery milestones and alert you if any signs of infection or complications appear — ensuring you recover safely and confidently at home.",
+    a: "Absolutely. C-section recovery requires extra care and attention during the first 4-6 weeks. Our nurses are trained to assist with C-section wound monitoring, postpartum hygiene, safe movement guidance, reminders to take medicines as prescribed, and breastfeeding positions that avoid pressure on the incision area. We also help new mothers track recovery milestones and alert you if any signs of infection or complications appear — ensuring you recover safely and confidently at home.",
   },
   {
     q: "Can your nurses help with breastfeeding problems and lactation support?",
-    a: "Yes. Breastfeeding challenges are one of the most common concerns for new mothers. Our nurses provide hands-on lactation guidance including correct latching techniques, feeding schedules, managing low milk supply, relieving engorgement, and identifying signs of mastitis early. We work closely with lactation consultants in our network to ensure every mother gets the feeding support she needs — whether breastfeeding or formula feeding.",
+    a: "Yes. Breastfeeding challenges are one of the most common concerns for new mothers. Our nurses provide hands-on lactation guidance including correct latching techniques, feeding schedules, managing low milk supply, relieving engorgement, and identifying signs of mastitis early. They can help whether you are breastfeeding or formula feeding, and will tell you when to see a doctor or lactation consultant.",
   },
   {
     q: "Can Cradlewell nurses monitor newborn jaundice at home?",
-    a: "Yes. Newborn jaundice is very common in the first 2 weeks after birth. Our nurses are trained to monitor jaundice levels through daily visual assessments, track feeding patterns and output, and identify when levels may require medical attention. We maintain close coordination with your pediatrician and escalate immediately if we observe any concerning signs — giving you peace of mind during those critical early days.",
+    a: "Our nurses can watch for signs of jaundice, such as yellow skin or eyes, keep track of feeds and wet nappies, and tell you when your baby should see a doctor. They cannot measure bilirubin or diagnose jaundice, and we do not offer phototherapy at home. If your baby is less than 24 hours old and looks yellow, is hard to wake or is not feeding, go to a hospital straight away.",
   },
   {
     q: "What does night care include and how does it help new parents sleep?",

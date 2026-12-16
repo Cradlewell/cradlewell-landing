@@ -48,6 +48,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-IN", { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Kolkata" });
+
 export default async function BlogPost({ params }: Props) {
   const { slug } = await params;
   const post = getPost(slug);
@@ -65,7 +68,7 @@ export default async function BlogPost({ params }: Props) {
       author: {
         "@type": "Organization",
         "@id": `${BASE_URL}/#organization`,
-        name: "Cradlewell Care Team",
+        name: "Cradlewell",
         url: BASE_URL,
       },
       publisher: { "@id": `${BASE_URL}/#organization` },
@@ -115,14 +118,10 @@ export default async function BlogPost({ params }: Props) {
             margin: 0,
             letterSpacing: "0.01em",
           }}>
-            <time dateTime={post.published}>
-              {new Date(post.published).toLocaleDateString("en-IN", {
-                year: "numeric",
-                month: "long",
-                day: "numeric",
-                timeZone: "Asia/Kolkata",
-              })}
-            </time>
+            By Cradlewell · <time dateTime={post.published}>{formatDate(post.published)}</time>
+            {formatDate(post.updated) !== formatDate(post.published) && (
+              <> · Updated <time dateTime={post.updated}>{formatDate(post.updated)}</time></>
+            )}
           </p>
         </div>
       </section>

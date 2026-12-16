@@ -1,74 +1,25 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import Image from "next/image";
 import { Container, Row, Col } from "react-bootstrap";
 import ScrollReveal from "./ScrollReveal";
 
-// Counts up from 0 to `end` when scrolled into view
-function useCountUp(end: number, duration = 1600, decimals = 0) {
-  const [val, setVal] = useState(0);
-  const [started, setStarted] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const obs = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) { setStarted(true); obs.disconnect(); }
-      },
-      { threshold: 0.4 }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!started) return;
-    let startTime: number | null = null;
-    const animate = (ts: number) => {
-      if (!startTime) startTime = ts;
-      const progress = Math.min((ts - startTime) / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      const current = eased * end;
-      setVal(decimals > 0 ? parseFloat(current.toFixed(decimals)) : Math.floor(current));
-      if (progress < 1) requestAnimationFrame(animate);
-    };
-    requestAnimationFrame(animate);
-  }, [started, end, duration, decimals]);
-
-  return { val, ref };
-}
-
-const StatCounter = ({
-  end,
-  suffix,
-  label,
-  decimals = 0,
-  color,
-}: {
-  end: number;
-  suffix: string;
-  label: string;
-  decimals?: number;
-  color?: string;
-}) => {
-  const { val, ref } = useCountUp(end, 1800, decimals);
+const Stat = ({ value, label }: { value: string; label: string }) => {
   return (
-    <div ref={ref} className="text-center flex-fill px-2 px-md-3">
+    <div className="text-center flex-fill px-2 px-md-3">
       <div
         className="stat-number"
         style={{
           fontSize: "clamp(1.6rem, 3.5vw, 2.4rem)",
-          color: color ?? "#0F172A",
+          color: "#0F172A",
           fontFamily: "var(--font-lexend), system-ui, sans-serif",
           fontWeight: 800,
           letterSpacing: "-0.03em",
           lineHeight: 1.1,
         }}
       >
-        {decimals > 0 ? val.toFixed(decimals) : val}{suffix}
+        {value}
       </div>
       <div className="stat-label" style={{
         fontSize: "0.82rem",
@@ -107,7 +58,7 @@ const HeroBelow = () => {
             </ScrollReveal>
           </Col>
 
-          {/* Stats panel — counters self-animate on intersection, no reveal wrapper needed */}
+          {/* Stats panel */}
           <Col lg={6} className="px-4">
             <div
               style={{
@@ -118,11 +69,9 @@ const HeroBelow = () => {
               }}
             >
               <div className="d-flex align-items-center justify-content-center">
-                <StatCounter end={100} suffix="+" label="Families Served" />
+                <Stat value="100+" label="Families Served" />
                 <div style={{ width: 1, height: 52, background: "rgba(15,23,42,0.10)", flexShrink: 0 }} />
-                <StatCounter end={4.9} suffix="★" label="Customer Rating" decimals={1} color="#F97316" />
-                <div style={{ width: 1, height: 52, background: "rgba(15,23,42,0.10)", flexShrink: 0 }} />
-                <StatCounter end={40} suffix="+" label="Years Experience" />
+                <Stat value="40+" label="Years Combined Experience" />
               </div>
             </div>
           </Col>

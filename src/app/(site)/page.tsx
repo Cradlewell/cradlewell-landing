@@ -40,7 +40,6 @@ const personSchemas = [
     "jobTitle": "CEO",
     "worksFor": { "@id": `${BASE_URL}/#organization` },
     "description": "Chief Executive Officer and co-founder leading postpartum and newborn healthcare services at Cradlewell.",
-    "sameAs": ["https://www.linkedin.com/in/lokesh"],
   },
   {
     "@context": "https://schema.org",
@@ -49,7 +48,6 @@ const personSchemas = [
     "jobTitle": "CFO",
     "worksFor": { "@id": `${BASE_URL}/#organization` },
     "description": "Chief Financial Officer and co-founder at Cradlewell.",
-    "sameAs": ["https://www.linkedin.com/in/venuannareddy"],
   },
   {
     "@context": "https://schema.org",
@@ -58,7 +56,6 @@ const personSchemas = [
     "jobTitle": "COO",
     "worksFor": { "@id": `${BASE_URL}/#organization` },
     "description": "Chief Operating Officer and Medical Doctor overseeing healthcare delivery for mothers and babies at Cradlewell.",
-    "sameAs": ["https://www.linkedin.com/in/drmadhusudhan"],
   },
   {
     "@context": "https://schema.org",
@@ -67,7 +64,6 @@ const personSchemas = [
     "jobTitle": "CMO",
     "worksFor": { "@id": `${BASE_URL}/#organization` },
     "description": "Chief Medical Officer specializing in postnatal and newborn care at Cradlewell.",
-    "sameAs": ["https://www.linkedin.com/in/drvishnuvardhan"],
   },
   {
     "@context": "https://schema.org",

@@ -7,14 +7,14 @@ import { pageOpenGraph } from "@/lib/seo";
 export const metadata: Metadata = {
   title: { absolute: "Newborn & Postnatal Care Blog | Cradlewell Bangalore" },
   description:
-    "Guides on newborn care, recovery after birth, breastfeeding and jaundice, written by the certified nurses at Cradlewell in Bangalore.",
+    "Guides on newborn care, recovery after birth, breastfeeding, sleep and jaundice from Cradlewell, a nurse-led home care service in Bangalore.",
   alternates: {
     canonical: "https://www.cradlewell.com/blog",
   },
   openGraph: pageOpenGraph("/blog", {
     title: "Newborn & Postnatal Care Blog | Cradlewell Bangalore",
     description:
-      "Expert nursing guides on newborn care, postnatal recovery, breastfeeding, and more from certified nurses at Cradlewell.",
+      "Guides on newborn care, postnatal recovery, breastfeeding and more from Cradlewell.",
   }),
 };
 
@@ -41,7 +41,7 @@ export default function BlogPage() {
             fontSize: "1rem",
             lineHeight: 1.65,
           }}>
-            Guidance, care &amp; knowledge for every stage of motherhood — written by our nurses and clinical team.
+            Guidance, care &amp; knowledge for every stage of motherhood.
           </p>
         </div>
 
