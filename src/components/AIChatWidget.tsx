@@ -131,7 +131,9 @@ function SpeedDial({ onOpenAria, isMobile }: { onOpenAria: () => void; isMobile:
             <button
                 onClick={() => setExpanded((v) => !v)}
                 aria-label={expanded ? "Close options" : "Contact us"}
+                className={expanded ? undefined : "aria-pulse"}
                 style={{
+                    position: "relative",
                     width: 60,
                     height: 60,
                     borderRadius: "50%",
@@ -144,7 +146,6 @@ function SpeedDial({ onOpenAria, isMobile }: { onOpenAria: () => void; isMobile:
                     alignItems: "center",
                     justifyContent: "center",
                     flexShrink: 0,
-                    animation: expanded ? "none" : "ariaPulse 2.5s infinite",
                     transition: "background 0.2s",
                 }}
             >
@@ -413,8 +414,14 @@ export default function AIChatWidget() {
                     to   { opacity: 1; transform: translateY(0) scale(1); }
                 }
                 @keyframes ariaPulse {
-                    0%, 100% { box-shadow: 0 0 0 0 rgba(95,71,255,0.4); }
-                    50%       { box-shadow: 0 0 0 8px rgba(95,71,255,0); }
+                    0%, 100% { opacity: 0; }
+                    50%      { opacity: 1; }
+                }
+                /* Only opacity changes, so the browser doesn't repaint the page for the pulse */
+                .aria-pulse::after {
+                    content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+                    box-shadow: 0 0 0 6px rgba(95,71,255,0.25);
+                    animation: ariaPulse 2.5s infinite;
                 }
                 @keyframes speedDialIn {
                     from { opacity: 0; transform: translateY(10px) scale(0.85); }

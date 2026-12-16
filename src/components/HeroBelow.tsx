@@ -1,8 +1,5 @@
-"use client";
-
 import React from "react";
 import Image from "next/image";
-import { Container, Row, Col } from "react-bootstrap";
 import ScrollReveal from "./ScrollReveal";
 
 const Stat = ({ value, label }: { value: string; label: string }) => {
@@ -39,10 +36,10 @@ const Stat = ({ value, label }: { value: string; label: string }) => {
 const HeroBelow = () => {
   return (
     <div className="py-5" id="whychoose" style={{ backgroundColor: "#ffffff" }}>
-      <Container>
-        <Row className="align-items-center">
+      <div className="container">
+        <div className="row align-items-center">
           {/* Text */}
-          <Col lg={6} className="mb-4 mb-lg-0 px-4">
+          <div className="col-lg-6 mb-4 mb-lg-0 px-4">
             <ScrollReveal direction="left">
               <span className="section-eyebrow">Why Cradlewell</span>
               <h2 className="fw-bold mb-3">
@@ -56,10 +53,10 @@ const HeroBelow = () => {
                 with your baby — without the overwhelm of doing everything alone.
               </p>
             </ScrollReveal>
-          </Col>
+          </div>
 
           {/* Stats panel */}
-          <Col lg={6} className="px-4">
+          <div className="col-lg-6 px-4">
             <div
               style={{
                 background: "#F9F8F6",
@@ -74,8 +71,8 @@ const HeroBelow = () => {
                 <Stat value="40+" label="Years Combined Experience" />
               </div>
             </div>
-          </Col>
-        </Row>
+          </div>
+        </div>
 
         {/* Full-width image — static, no reveal */}
         <div
@@ -96,7 +93,7 @@ const HeroBelow = () => {
             style={{ width: "100%", display: "block" }}
           />
         </div>
-      </Container>
+      </div>
     </div>
   );
 };

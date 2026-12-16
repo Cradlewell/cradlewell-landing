@@ -88,7 +88,15 @@ export const SERVICE_PAGES: ServicePageContent[] = [
     faqs: [
       {
         q: "What qualifications do your nurses have?",
-        a: "Our nurses hold a B.Sc. Nursing or GNM (General Nursing and Midwifery) qualification. We check their credentials and background before they go to any home.",
+        a: "Our nurses hold a B.Sc. Nursing or GNM (General Nursing and Midwifery) qualification, are registered with a nursing council and have at least 2 years of experience. We check their credentials and background before they go to any home.",
+      },
+      {
+        q: "Do you care for premature babies?",
+        a: "Yes, our nurses can care for a premature baby once the hospital has sent the baby home. Share the discharge summary with us before you book, and keep following your doctor's plan. We don't take on high-risk babies, who need hospital or specialist care.",
+      },
+      {
+        q: "What happens if my nurse is ill?",
+        a: "We send a backup nurse if your nurse is ill or can't come.",
       },
       START_FAQ,
       TRIAL_FAQ,
@@ -129,7 +137,8 @@ export const SERVICE_PAGES: ServicePageContent[] = [
 
         <h2>Who comes to your home</h2>
         <p>
-          Every nurse holds a B.Sc. Nursing or GNM qualification. Before sending a nurse to a family, we check their
+          Every nurse holds a B.Sc. Nursing or GNM qualification, is registered with a nursing council and has at least 2
+          years of experience. Before sending a nurse to a family, we check their
           background and credentials, assess their skills and train them in person.
         </p>
 

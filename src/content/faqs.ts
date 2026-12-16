@@ -10,7 +10,7 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "Is it safe to have a nurse at home for my newborn in Bangalore?",
-    a: "Yes. Safety is our highest priority at Cradlewell. Every nurse undergoes thorough background verification, skill assessments, and in-person clinical training before being assigned to any home. We are ISO 9001 and ISO 27001 certified, DPIIT recognized under Startup India, and registered with MCA — ensuring international quality and safety standards in every home visit. Our nurses follow strict hygiene protocols, wear professional uniforms, and provide daily health reports so you always know your baby is in safe hands.",
+    a: "Yes. Safety is our highest priority at Cradlewell. Every nurse holds a B.Sc. Nursing or GNM qualification, is registered with a nursing council and has at least 2 years of experience. Each one goes through background verification, skill assessments, and in-person clinical training before being assigned to any home. We are ISO 9001 and ISO 27001 certified, DPIIT recognized under Startup India, and registered with MCA — ensuring international quality and safety standards in every home visit. Our nurses follow strict hygiene protocols, wear professional uniforms, and provide daily health reports so you always know how your baby is doing. If your nurse is ill or can't come, we send a backup nurse.",
   },
   {
     q: "How much does postnatal home nursing care cost in Bangalore?",

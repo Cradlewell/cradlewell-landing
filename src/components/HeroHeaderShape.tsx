@@ -46,13 +46,14 @@ const HeroHeader1 = () => {
         <Row className="align-items-center">
           <Col lg={6} className="pe-xl-5 text-center text-lg-start">
 
-            <h1 className="ezy__header1-heading mb-4 hero-enter hero-enter-d2">
+            {/* No entrance animation on the heading or intro: a fade would delay the largest paint */}
+            <h1 className="ezy__header1-heading mb-4">
               <span className="primary-color">Newborn &amp; Mother Care</span>{" "}
               <br />
               at Home in Bangalore
             </h1>
 
-            <p className="ezy__header1-sub-heading mb-5 hero-enter hero-enter-d3">
+            <p className="ezy__header1-sub-heading mb-5">
               Certified postpartum nurses visit your home to support mother
               and baby with feeding, sleep, hygiene, and recovery.
             </p>

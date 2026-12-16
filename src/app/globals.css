@@ -925,8 +925,6 @@ body.modal-open .sticky-mobile-cta {
   animation: cw-hero-in 0.72s var(--ease-out-strong) both;
 }
 
-.hero-enter-d2 { animation-delay: 70ms;  }
-.hero-enter-d3 { animation-delay: 150ms; }
 .hero-enter-d4 { animation-delay: 230ms; }
 .hero-enter-d5 { animation-delay: 290ms; }
 
