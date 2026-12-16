@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import { Container, Row, Col } from "react-bootstrap";
 import ScrollReveal from "./ScrollReveal";
 
@@ -136,10 +137,12 @@ const HeroBelow = () => {
             boxShadow: "var(--cw-shadow-md)",
           }}
         >
-          <img
+          <Image
             className="img-fluid"
             src="/images/img1.webp"
-            loading="lazy"
+            width={1313}
+            height={476}
+            sizes="(max-width: 1320px) 100vw, 1296px"
             alt="Professional Nurse Providing Newborn and Postnatal Home Care Services to Mother and Baby in Bangalore"
             style={{ width: "100%", display: "block" }}
           />

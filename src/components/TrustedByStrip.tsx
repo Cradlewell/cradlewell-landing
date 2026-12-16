@@ -29,16 +29,16 @@ const TrustedByStrip = () => {
           justifyContent: "center",
           flexWrap: "wrap",
         }}>
-          <img loading="lazy" src="/images/DPIIT_logo.webp" alt="DPIIT Startup India"
+          <Image src="/images/DPIIT_logo.webp" width={128} height={43} alt="DPIIT Startup India"
             style={{ height: "46px", width: "auto", objectFit: "contain", maxWidth: "130px" }} />
           <div className="logo-divider" />
-          <img loading="lazy" src="/images/mca.webp" alt="MCA Ministry of Corporate Affairs"
+          <Image src="/images/mca.webp" width={105} height={46} alt="MCA Ministry of Corporate Affairs"
             style={{ height: "46px", width: "auto", objectFit: "contain", maxWidth: "130px" }} />
           <div className="logo-divider" />
-          <img loading="lazy" src="/images/iso_9001.webp" alt="ISO 9001 Certified"
+          <Image src="/images/iso_9001.webp" width={56} height={56} alt="ISO 9001 Certified"
             style={{ height: "56px", width: "auto", objectFit: "contain", maxWidth: "100px" }} />
           <div className="logo-divider" />
-          <img loading="lazy" src="/images/iso_27001.webp" alt="ISO 27001 Certified"
+          <Image src="/images/iso_27001.webp" width={64} height={64} alt="ISO 27001 Certified"
             style={{ height: "70px", width: "auto", objectFit: "contain", maxWidth: "100px" }} />
         </div>
 

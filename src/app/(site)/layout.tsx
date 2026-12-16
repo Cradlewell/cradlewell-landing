@@ -91,9 +91,9 @@ const websiteSchema = {
 
 // Marketing tags. Google Tag Manager loads GA4, the Google Ads tag and the
 // Meta Pixel (with their page views), so they are not loaded separately here
-// any more: that counted every page view twice. GTM and the Pixel library load
-// once the page has finished loading, so they no longer compete with the page
-// for the first seconds. The small stubs below are set up straight away, so
+// any more: that counted every page view twice (and ran the Pixel library
+// twice). GTM loads once the page has finished loading, so it doesn't compete
+// with the page for the first seconds. The small stubs below are set up straight away, so
 // events fired before then (form opens, leads) are queued, not lost.
 const GTM_ID = "GTM-P7VGGBDB";
 const META_PIXEL_ID = "1065344801687565";
@@ -103,9 +103,7 @@ const trackingStubs = `window.dataLayer=window.dataLayer||[];function gtag(){dat
 fbq('init','${META_PIXEL_ID}');`;
 
 const loadTrackers = `(function(w,d){w.dataLayer.push({'gtm.start':new Date().getTime(),event:'gtm.js'});
-function add(src){var s=d.createElement('script');s.async=true;s.src=src;d.head.appendChild(s);}
-add('https://www.googletagmanager.com/gtm.js?id=${GTM_ID}');
-add('https://connect.facebook.net/en_US/fbevents.js');})(window,document);`;
+var s=d.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtm.js?id=${GTM_ID}';d.head.appendChild(s);})(window,document);`;
 
 export default function SiteLayout({ children }: { children: ReactNode }) {
   return (

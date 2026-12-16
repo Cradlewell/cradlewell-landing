@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { Phone, Menu, X, ArrowRight } from "lucide-react";
 import { useModal } from "./ModalContext";
@@ -41,7 +42,8 @@ const NavMenu: React.FC = () => {
       <div className="cw-nav-inner">
         {/* Brand */}
         <Link href="/" className="cw-nav-brand" aria-label="Cradlewell home">
-          <img
+          <Image
+            loading="eager"
             src="/images/logo.png"
             alt="Cradlewell — nurse-led newborn and postnatal home care, Bangalore"
             width={170}
