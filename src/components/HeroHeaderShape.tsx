@@ -1,6 +1,7 @@
 'use client'
 
 import React from "react";
+import Image from "next/image";
 import { Col, Container, Row } from "react-bootstrap";
 import { ArrowRight, MessageCircle } from "lucide-react";
 import { useModal } from './ModalContext';
@@ -89,17 +90,18 @@ const HeroHeader1 = () => {
             </p>
           </Col>
 
-          {/* Hero image with floating badges */}
-          <Col lg={6} className="mt-5 mt-lg-0 hero-enter-img">
+          {/* No entrance animation: a fade would delay the largest paint */}
+          <Col lg={6} className="mt-5 mt-lg-0">
             <div className="hero-image-wrap">
-              <img
+              <Image
                 src="/images/website_Hero_Image.webp"
                 alt="Trusted Nurse-led Newborn and Postnatal Home Care Support Banner for Mothers and Babies by Cradlewell in Bangalore"
                 className="rounded img-fluid mt-3"
+                priority
                 fetchPriority="high"
-                loading="eager"
-                width="600"
-                height="500"
+                width={1200}
+                height={658}
+                sizes="(max-width: 991px) 100vw, 640px"
                 style={{ borderRadius: 20, boxShadow: "var(--cw-shadow-lg)", width: "100%", display: "block" }}
               />
             </div>

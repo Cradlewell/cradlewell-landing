@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import { Container } from "react-bootstrap";
 
 const TrustedByStrip = () => {
@@ -180,9 +181,11 @@ const TrustedByStrip = () => {
           boxShadow: "0 12px 56px rgba(95,71,255,0.18)",
         }}>
           <div style={{ position: "relative" }}>
-            <img
+            <Image
               src="/images/award_photo.webp"
-              loading="lazy"
+              width={1600}
+              height={1067}
+              sizes="(max-width: 1320px) 100vw, 1296px"
               alt="Cradlewell CEO Lokesh receiving award at Entrepreneur India Startup Awards 2026"
               style={{ width: "100%", height: "auto", display: "block", objectFit: "cover" }}
             />
