@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     template: "%s - Cradlewell",
   },
   description:
-    "Certified Nurses Deliver Hospital-grade Postnatal and Newborn Care in Bangalore, Right in Your Home. Trusted by New Mothers, Cradlewell Offers Baby Bathing, Feeding Support, Sleep Guidance, and Postpartum Recovery With Compassion and Expertise.",
+    "Certified nurses for newborn and mother care at home in Bangalore. Feeding support, baby baths, sleep guidance and C-section recovery, day or night.",
   keywords:
     "Newborn Home Care Bangalore, postnatal Home Care Nurse, nurse-led Maternity Care, baby Care Services Bangalore, postnatal Recovery Support, certified Postpartum Nurse, mother and Baby Care, professional Newborn Care, hospital-grade Home Care, postpartum Health Bangalore",
   robots: {

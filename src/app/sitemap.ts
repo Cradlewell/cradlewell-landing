@@ -13,7 +13,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
   return [
     {
       url: BASE_URL,
-      lastModified: new Date(),
       changeFrequency: 'weekly',
       priority: 1.0,
     },
@@ -25,13 +24,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     {
       url: `${BASE_URL}/privacy-policy`,
-      lastModified: new Date('2026-01-01'),
+      lastModified: new Date('2026-12-11'),
       changeFrequency: 'yearly',
       priority: 0.3,
     },
     {
       url: `${BASE_URL}/terms-conditions`,
-      lastModified: new Date('2026-01-01'),
+      lastModified: new Date('2026-12-15'),
       changeFrequency: 'yearly',
       priority: 0.3,
     },

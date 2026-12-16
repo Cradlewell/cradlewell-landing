@@ -36,6 +36,10 @@ const nextConfig = {
   // /crm/pipeline, /crm/reports etc. are real tab addresses now.)
   async redirects() {
     return [
+      // One address for search engines. /api stays reachable on the bare domain:
+      // webhook senders (WhatsApp, Cal.com) may not follow a redirect.
+      { source: '/:path((?!api/).*)', has: [{ type: 'host', value: 'cradlewell.com' }], destination: 'https://www.cradlewell.com/:path', permanent: true },
+      { source: '/blog/hello-world', destination: '/blog/newborn-jaundice', permanent: true },
       { source: '/crm/followups', destination: '/crm/follow-ups', permanent: false },
       ...['quotations', 'invoice', 'nearby-staff'].map((p) => ({ source: `/crm/${p}`, destination: '/crm', permanent: false })),
     ];

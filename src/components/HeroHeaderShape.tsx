@@ -46,9 +46,9 @@ const HeroHeader1 = () => {
           <Col lg={6} className="pe-xl-5 text-center text-lg-start">
 
             <h1 className="ezy__header1-heading mb-4 hero-enter hero-enter-d2">
-              <span className="primary-color">Expert</span>{" "}
+              <span className="primary-color">Newborn &amp; Mother Care</span>{" "}
               <br />
-              Newborn &amp; Mother Care
+              at Home in Bangalore
             </h1>
 
             <p className="ezy__header1-sub-heading mb-5 hero-enter hero-enter-d3">
