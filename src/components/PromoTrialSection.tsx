@@ -57,7 +57,7 @@ const PromoTrialSection = () => {
           <span
             style={{
               display: 'inline-block',
-              background: 'rgba(255,255,255,0.15)',
+              background: 'rgba(255,255,255,0.08)',
               border: '1px solid rgba(255,255,255,0.25)',
               borderRadius: '100px',
               padding: '5px 16px',
@@ -66,7 +66,7 @@ const PromoTrialSection = () => {
               fontWeight: 700,
               letterSpacing: '0.1em',
               textTransform: 'uppercase' as const,
-              color: 'rgba(255,255,255,0.9)',
+              color: '#fff',
             }}
           >
             Ready to Get Started?
@@ -88,7 +88,7 @@ const PromoTrialSection = () => {
         <p
           style={{
             fontFamily: "var(--font-source-sans), system-ui, sans-serif",
-            color: 'rgba(255,255,255,0.75)',
+            color: 'rgba(255,255,255,0.95)',
             fontSize: '1.05rem',
             marginBottom: '36px',
             maxWidth: 480,
@@ -122,7 +122,7 @@ const PromoTrialSection = () => {
           <Button
             onClick={() => window.open('https://wa.me/919363893639', '_blank')}
             style={{
-              background: 'rgba(255,255,255,0.12)',
+              background: 'rgba(255,255,255,0.08)',
               border: '1.5px solid rgba(255,255,255,0.35)',
               color: '#fff',
               fontFamily: "var(--font-lexend), system-ui, sans-serif",
@@ -142,7 +142,7 @@ const PromoTrialSection = () => {
         <div
           className="d-flex flex-wrap justify-content-center gap-4 mt-4"
           style={{
-            color: 'rgba(255,255,255,0.5)',
+            color: 'rgba(255,255,255,0.95)',
             fontSize: '0.82rem',
             fontFamily: "var(--font-source-sans), system-ui, sans-serif",
           }}

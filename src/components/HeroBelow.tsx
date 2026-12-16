@@ -20,7 +20,7 @@ const Stat = ({ value, label }: { value: string; label: string }) => {
       </div>
       <div className="stat-label" style={{
         fontSize: "0.82rem",
-        color: "#94A3B8",
+        color: "#5B6B82",
         fontFamily: "var(--font-lexend), system-ui, sans-serif",
         fontWeight: 600,
         letterSpacing: "0.04em",

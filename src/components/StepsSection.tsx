@@ -100,7 +100,7 @@ const StepsSection = () => {
                   justifyContent: 'center',
                   marginBottom: 20,
                 }}>
-                  <img loading="lazy" src={step.icon} alt={step.title} width="26" height="26" />
+                  <img loading="lazy" src={step.icon} alt={step.title} width="26" height="26" style={{ objectFit: 'contain' }} />
                 </div>
 
                 <h3 style={{

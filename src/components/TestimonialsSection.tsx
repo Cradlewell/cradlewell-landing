@@ -62,7 +62,7 @@ const TestimonialsSection = () => (
           <h2 className="fw-bold mt-2">
             <span style={{ color: '#5F47FF' }}>Real words</span> from real parents
           </h2>
-          <p style={{ color: '#64748B', maxWidth: 460, margin: '8px auto 0', fontSize: '1rem' }}>
+          <p style={{ color: '#5B6B82', maxWidth: 460, margin: '8px auto 0', fontSize: '1rem' }}>
             Families across Bangalore trust Cradlewell for their most precious moments.
           </p>
         </div>
@@ -73,7 +73,7 @@ const TestimonialsSection = () => (
 
       <p style={{
         textAlign: 'center',
-        color: '#94A3B8',
+        color: '#5B6B82',
         fontSize: '0.85rem',
         fontFamily: "var(--font-lexend), system-ui, sans-serif",
         marginTop: 8,

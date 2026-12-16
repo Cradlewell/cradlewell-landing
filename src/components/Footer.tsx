@@ -43,7 +43,7 @@ const Footer = () => {
 
           {/* Contact */}
           <div className="cw-footer-col">
-            <h4 className="cw-footer-heading">Contact</h4>
+            <h2 className="cw-footer-heading">Contact</h2>
             <ul className="cw-footer-list">
               <li>
                 <MapPin size={15} strokeWidth={1.75} />
@@ -65,7 +65,7 @@ const Footer = () => {
 
           {/* Navigate */}
           <div className="cw-footer-col">
-            <h4 className="cw-footer-heading">Explore</h4>
+            <h2 className="cw-footer-heading">Explore</h2>
             <ul className="cw-footer-links">
               <li><Link href="/#whychoose">Why Cradlewell</Link></li>
               <li><Link href="/#howitworks">How it works</Link></li>
@@ -77,7 +77,7 @@ const Footer = () => {
 
           {/* Service pages */}
           <div className="cw-footer-col">
-            <h4 className="cw-footer-heading">Care at home</h4>
+            <h2 className="cw-footer-heading">Care at home</h2>
             <ul className="cw-footer-links">
               {SERVICE_LINKS.map((l) => (
                 <li key={l.path}><Link href={l.path}>{l.label}</Link></li>
@@ -87,7 +87,7 @@ const Footer = () => {
 
           {/* Social */}
           <div className="cw-footer-col">
-            <h4 className="cw-footer-heading">Follow</h4>
+            <h2 className="cw-footer-heading">Follow</h2>
             <div className="cw-footer-socials">
               {socials.map(({ Icon, href, label }) => (
                 <a

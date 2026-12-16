@@ -35,7 +35,7 @@ export default function StickyMobileCTA() {
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{
           fontSize: '0.72rem',
-          color: '#94A3B8',
+          color: '#5B6B82',
           fontFamily: "var(--font-lexend), system-ui, sans-serif",
           fontWeight: 700,
           textTransform: 'uppercase',

@@ -15,7 +15,7 @@ const TrustedByStrip = () => {
           fontSize: "10px",
           fontWeight: "700",
           letterSpacing: "3.5px",
-          color: "#B8BCC8",
+          color: "#5B6B82",
           textTransform: "uppercase",
           margin: "0 0 40px",
         }}>
@@ -83,7 +83,7 @@ const TrustedByStrip = () => {
               <div style={{ fontSize: "14px", fontWeight: "800", color: "#ffffff", letterSpacing: "0.3px" }}>
                 Startup Awards 2026
               </div>
-              <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.55)", marginTop: "3px", letterSpacing: "0.5px" }}>
+              <div style={{ fontSize: "10px", color: "#ffffff", marginTop: "3px", letterSpacing: "0.5px" }}>
                 Official Tabulators: EY
               </div>
             </div>
@@ -203,12 +203,12 @@ const TrustedByStrip = () => {
                   <p style={{ fontSize: "18px", fontWeight: "600", color: "#ffffff", margin: "0 0 10px 0", lineHeight: "1.55", maxWidth: "480px" }}>
                     &ldquo;Proud to bring professional postnatal care to every family in India&rdquo;
                   </p>
-                  <p style={{ fontSize: "12px", color: "rgba(255,255,255,0.6)", margin: 0, letterSpacing: "0.4px" }}>
+                  <p style={{ fontSize: "12px", color: "#ffffff", margin: 0, letterSpacing: "0.4px" }}>
                     — Lokesh, CEO &amp; Co-Founder, Cradlewell
                   </p>
                 </div>
                 <div style={{
-                  backgroundColor: "rgba(255,255,255,0.12)",
+                  backgroundColor: "rgba(255,255,255,0.08)",
                   backdropFilter: "blur(16px)",
                   borderRadius: "16px",
                   padding: "16px 22px",
@@ -217,8 +217,8 @@ const TrustedByStrip = () => {
                   flexShrink: 0,
                 }}>
                   <div style={{ fontSize: "11px", fontWeight: "700", color: "#ffffff" }}>Entrepreneur India</div>
-                  <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.7)", marginTop: "4px" }}>Startup Awards 2026</div>
-                  <div style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)", marginTop: "3px" }}>Official Tabulators: EY</div>
+                  <div style={{ fontSize: "10px", color: "#ffffff", marginTop: "4px" }}>Startup Awards 2026</div>
+                  <div style={{ fontSize: "10px", color: "#ffffff", marginTop: "3px" }}>Official Tabulators: EY</div>
                 </div>
               </div>
             </div>
@@ -233,11 +233,11 @@ const TrustedByStrip = () => {
             <p style={{ fontSize: "14px", fontWeight: "600", color: "#ffffff", margin: "0 0 8px 0", lineHeight: "1.55" }}>
               &ldquo;Proud to bring professional postnatal care to every family in India&rdquo;
             </p>
-            <p style={{ fontSize: "11px", color: "rgba(255,255,255,0.55)", margin: "0 0 18px 0" }}>
+            <p style={{ fontSize: "11px", color: "#ffffff", margin: "0 0 18px 0" }}>
               — Lokesh, CEO &amp; Co-Founder, Cradlewell
             </p>
             <div className="caption-badge" style={{
-              background: "rgba(255,255,255,0.12)",
+              background: "rgba(255,255,255,0.08)",
               borderRadius: "8px", padding: "8px 14px",
               border: "1px solid rgba(255,255,255,0.2)",
               width: "fit-content",
@@ -245,7 +245,7 @@ const TrustedByStrip = () => {
               <span style={{ fontSize: "10px", fontWeight: "700", color: "#ffffff" }}>
                 Entrepreneur India Startup Awards 2026
               </span>
-              <span style={{ fontSize: "10px", color: "rgba(255,255,255,0.45)" }}>· Tabulators: EY</span>
+              <span style={{ fontSize: "10px", color: "#ffffff" }}>· Tabulators: EY</span>
             </div>
           </div>
         </div>
