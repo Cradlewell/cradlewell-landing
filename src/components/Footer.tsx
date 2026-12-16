@@ -8,7 +8,7 @@ import { Phone, Mail, MapPin, ArrowRight } from 'lucide-react';
 import { FaFacebookF, FaInstagram, FaLinkedinIn } from 'react-icons/fa';
 import { FaXTwitter } from 'react-icons/fa6';
 import { useModal } from './ModalContext';
-import { COST_PAGE_PATH } from '@/content/pricing';
+import { SERVICE_LINKS } from '@/content/service-links';
 
 type SocialIcon = React.ComponentType<{ size?: number; }>;
 
@@ -70,9 +70,18 @@ const Footer = () => {
               <li><Link href="/#whychoose">Why Cradlewell</Link></li>
               <li><Link href="/#howitworks">How it works</Link></li>
               <li><Link href="/#ourplans">Care plans</Link></li>
-              <li><Link href={COST_PAGE_PATH}>Newborn nurse cost</Link></li>
               <li><Link href="/#testimonials">Reviews</Link></li>
               <li><Link href="/blog">Blog</Link></li>
+            </ul>
+          </div>
+
+          {/* Service pages */}
+          <div className="cw-footer-col">
+            <h4 className="cw-footer-heading">Care at home</h4>
+            <ul className="cw-footer-links">
+              {SERVICE_LINKS.map((l) => (
+                <li key={l.path}><Link href={l.path}>{l.label}</Link></li>
+              ))}
             </ul>
           </div>
 
