@@ -11,7 +11,7 @@ import {
 import { crmPath } from "@/lib/crm-host";
 import { ACT_ICON, FixedMenu, MenuItem, MenuSep, SecondaryButton, WhatsAppIcon, chatOf, describeEvent, fmtINR, inputCls, uid, waText } from "./ui";
 import { fmtIstTime, fmtIstWhen, istDayDiff } from "./myday";
-import { ownChange } from "./data";
+import { bornOn, ownChange } from "./data";
 import {
   CARDS, EMPTY_FILTERS, PAYMENT_STATUS, addDays, countServiceDays, customerTriggers, customersCsv, daysUntil, filterCount, groupServices,
   lastServiceDay, matchesFilters, matchesSearch, sortCustomers, ymdIst,
@@ -407,7 +407,7 @@ function Overview({ c, latest, now, rules, go, dialog, onWhatsApp }) {
           <Facts rows={[["Phone", l.phone], ["Email", l.email], ["Area", l.zone], ["Address", l.address], ["Lead source", l.source], ["Customer since", c.since ? fmtDay(ymdIst(c.since), now) : null]]} />
         </Card>
         <Card title={c.stage === "P" ? "Pregnancy" : "Baby"} action={<EditButton onClick={() => dialog({ type: "details" })} />}>
-          <Facts rows={[["Care stage", c.title], [c.stage === "P" ? "Progress" : "Age", c.detail], c.stage === "P" ? ["Due date", l.dueDate ? fmtDay(ymdIst(l.dueDate), now) : null] : ["Birth date", l.babyDob ? fmtDay(ymdIst(l.babyDob), now) : null], ["Babies", l.babies], ["Hospital", l.hospital]]} />
+          <Facts rows={[["Care stage", c.title], [c.stage === "P" ? "Progress" : "Age", c.detail], c.stage === "P" ? ["Due date", l.dueDate ? fmtDay(ymdIst(l.dueDate), now) : null] : ["Birth date", bornOn(l, (d) => fmtDay(ymdIst(d), now))], ["Babies", l.babies], ["Hospital", l.hospital]]} />
         </Card>
         <Card title="Purchases" action={<Small onClick={() => go("payments")}>View payments</Small>}>
           <ul className="space-y-2.5 text-body">

@@ -18,7 +18,7 @@ import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, c
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
-import { loadCRM, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, HOSPITALS, ZONES, SERVICES, SOURCES, NEXT_ACTION_BY_STAGE, LOST_REASONS, packageValue, stagePatch, wonFields } from "./data";
+import { loadCRM, babyAge, bornFromAge, bornOn, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, HOSPITALS, ZONES, SERVICES, SOURCES, NEXT_ACTION_BY_STAGE, LOST_REASONS, packageValue, stagePatch, wonFields } from "./data";
 import { MYDAY_RULES, TASK_KINDS, applyOutcome, buildMyDay, dueText, followUpDatesToTasks, istAt, istDayDiff, istParts, reconcileTasks, taskVisible } from "./myday";
 import { buildReportRows, inRange, kpis, lostReasons, prevRange, salesBySource, stagesReached } from "./reports";
 import MyDay from "./MyDayPage";
@@ -563,14 +563,6 @@ const customerId = (n) => `CW-C-${String(n).padStart(4, "0")}`;
 
 // Auto-calculated fields
 const serviceDays = (l) => (l.careStart && l.careEnd ? dayDiff(l.careEnd, l.careStart) + 1 : null);
-const babyAge = (l, now) => {
-  if (!l.babyDob) return null;
-  const d = Math.max(0, Math.floor((now - l.babyDob) / DAY));
-  if (d === 0) return "Today";
-  if (d < 14) return `${d} day${d > 1 ? "s" : ""}`;
-  if (d < 84) return `${Math.floor(d / 7)} wks`;
-  return `${Math.floor(d / 30)} mo`;
-};
 
 // Current pregnancy week from the expected delivery date (40 weeks at the EDD); null without an EDD
 const pregnancyWeek = (l, now) => (l.careKind === "P" && l.dueDate ? Math.min(42, Math.max(4, 40 - Math.ceil((l.dueDate - now) / (7 * DAY)))) : null);
@@ -1480,7 +1472,7 @@ function LeadPanel({ lead, now, onClose, onSnooze, onToast, onOpenRecord }) {
               <PanelRow label="Care stage">{born ? "Born" : "Pregnancy"}</PanelRow>
               {born ? (
                 <>
-                  <PanelRow label="Date of birth"><span className="tabular-nums">{fmtDate(l.babyDob)}</span></PanelRow>
+                  <PanelRow label="Date of birth"><span className="tabular-nums">{bornOn(l, fmtDate) || fmtDate(null)}</span></PanelRow>
                   <PanelRow label="Baby age" auto><span className="tabular-nums">{babyAge(l, now)}</span></PanelRow>
                 </>
               ) : (
@@ -1698,14 +1690,17 @@ function ReadOnly({ children }) {
   return <div className="min-h-[28px] flex items-center text-ink-3">{children}</div>;
 }
 
-function EditSelect({ value, options, onSave, render, searchable, width = 220, emptyLabel }) {
+// allowNew: text typed in the search box can be saved even when it isn't in the list
+function EditSelect({ value, options, onSave, render, searchable, allowNew, width = 220, emptyLabel }) {
   const [anchor, setAnchor] = useState(null);
   const [q, setQ] = useState("");
   const close = useCallback(() => {
     setAnchor(null);
     setQ("");
   }, []);
-  const list = options.filter((o) => String(o).toLowerCase().includes(q.trim().toLowerCase()));
+  const typed = q.trim();
+  const list = options.filter((o) => String(o).toLowerCase().includes(typed.toLowerCase()));
+  const extra = allowNew && typed && !options.some((o) => String(o).toLowerCase() === typed.toLowerCase()) ? typed : null;
   return (
     <>
       <button onClick={(e) => setAnchor(anchor ? null : e.currentTarget)} className={`${valueBtn} ${anchor ? "bg-surface-active" : ""}`}>
@@ -1717,14 +1712,16 @@ function EditSelect({ value, options, onSave, render, searchable, width = 220, e
             <input
               autoFocus
               value={q}
+              maxLength={120}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && list[0] != null) {
-                  onSave(list[0]);
+                const pick = list[0] ?? extra;
+                if (e.key === "Enter" && pick != null) {
+                  onSave(pick);
                   close();
                 }
               }}
-              placeholder="Search"
+              placeholder={allowNew ? "Search or type your own" : "Search"}
               className="w-full h-8 mb-1 rounded-md border border-line-control px-2 text-body outline-none focus:border-line-heavy"
             />
           )}
@@ -1740,7 +1737,83 @@ function EditSelect({ value, options, onSave, render, searchable, width = 220, e
               {o === value && <Check className="h-3.5 w-3.5 text-ink-3" />}
             </MenuItem>
           ))}
-          {list.length === 0 && <div className="px-2 py-2 text-body text-ink-4">No matches</div>}
+          {extra && (
+            <MenuItem
+              onClick={() => {
+                close();
+                if (extra !== value) onSave(extra);
+              }}
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0 text-ink-3" />
+              <span className="min-w-0 flex-1 truncate">Use “{extra}”</span>
+            </MenuItem>
+          )}
+          {list.length === 0 && !extra && <div className="px-2 py-2 text-body text-ink-4">No matches</div>}
+        </FixedMenu>
+      )}
+    </>
+  );
+}
+
+// Baby's age as the parent said it ("3 weeks"), or the exact birth date when they know it
+function EditBabyAge({ lead, now, onSave }) {
+  const [anchor, setAnchor] = useState(null);
+  const [age, setAge] = useState("");
+  const [unit, setUnit] = useState("weeks");
+  const close = useCallback(() => {
+    setAnchor(null);
+    setAge("");
+  }, []);
+  const born = bornFromAge(age, unit);
+  const saveAge = () => {
+    if (!born) return;
+    onSave(born, `Baby's age: ${Number(age)} ${Number(age) === 1 ? unit.slice(0, -1) : unit}`);
+    close();
+  };
+  const field = "h-8 rounded-md border border-line-control px-2 text-body outline-none focus:border-line-heavy";
+  return (
+    <>
+      <button onClick={(e) => setAnchor(anchor ? null : e.currentTarget)} className={`${valueBtn} ${anchor ? "bg-surface-active" : ""}`}>
+        {lead.babyDob ? <span className="tabular-nums truncate">{babyAge(lead, now)}{lead.babyAgeUnit ? "" : ` · born ${fmtShortDate(lead.babyDob)}`}</span> : <Empty label="Add age" />}
+      </button>
+      {anchor && (
+        <FixedMenu anchor={anchor} onClose={close} width={250}>
+          <div className="p-1.5">
+            <div className="flex gap-1.5">
+              <input autoFocus type="number" min={0} step={1} inputMode="numeric" aria-label="Baby's age" placeholder="Age" value={age} onChange={(e) => setAge(e.target.value)} onKeyDown={(e) => e.key === "Enter" && saveAge()} className={`${field} min-w-0 flex-1`} />
+              <select aria-label="Days, weeks or months" value={unit} onChange={(e) => setUnit(e.target.value)} className={`${field} bg-white`}>
+                <option value="days">days</option>
+                <option value="weeks">weeks</option>
+                <option value="months">months</option>
+              </select>
+              <button onClick={saveAge} disabled={!born} className={btn("primary", "sm")}>Save</button>
+            </div>
+            {age !== "" && !born && <div className="mt-1 text-small text-ink-3">Enter a whole number, up to 1 year.</div>}
+            <label className="mt-2.5 block text-small text-ink-4">
+              Or the exact birth date
+              <input
+                type="date"
+                min={toLocalInput(new Date(Date.now() - 365 * DAY)).slice(0, 10)}
+                max={toLocalInput(new Date()).slice(0, 10)}
+                defaultValue={lead.babyDob && !lead.babyAgeUnit ? toLocalInput(lead.babyDob).slice(0, 10) : ""}
+                onChange={(e) => e.target.value && e.target.validity.valid && onSave({ babyDob: startOfDay(new Date(`${e.target.value}T00:00:00`)), babyAgeUnit: null }, "Baby's birth date")}
+                className={`${field} mt-1 w-full text-ink`}
+              />
+            </label>
+          </div>
+          {lead.babyDob && (
+            <>
+              <MenuSep />
+              <MenuItem
+                onClick={() => {
+                  close();
+                  onSave({ babyDob: null, babyAgeUnit: null }, "Baby's age cleared");
+                }}
+              >
+                <span className="text-ink-4">Clear</span>
+              </MenuItem>
+            </>
+          )}
         </FixedMenu>
       )}
     </>
@@ -2409,12 +2482,12 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
   const customerFields = [
     { key: "care", label: "Care stage", view: lead.careUnknown ? "Not known yet" : careWeeks, edit: { type: "select", value: lead.careUnknown ? "" : born ? "Baby born" : "Pregnancy", options: ["Pregnancy", "Baby born"], allowEmpty: lead.careUnknown } },
     born
-      ? { key: "babyDob", label: "Baby born", view: fmtShortDateY(lead.babyDob), edit: { type: "date", value: dateInput(lead.babyDob) } }
+      ? { key: "babyDob", label: "Baby born", view: bornOn(lead, fmtShortDateY), edit: { type: "date", value: dateInput(lead.babyDob) } }
       : { key: "dueDate", label: "Due date", view: fmtShortDateY(lead.dueDate), edit: { type: "date", value: dateInput(lead.dueDate) } },
     { key: "hospital", label: "Hospital", view: lead.hospital, edit: { type: "select", value: lead.hospital || "", options: HOSPITALS, allowEmpty: true } },
     { key: "babies", label: "Babies", view: lead.babies > 1 ? `${lead.babies} (twins)` : lead.babies, edit: { type: "select", value: String(lead.babies), options: ["1", "2", "3"] } },
     { key: "phone", label: "Phone", view: <span className="tabular-nums whitespace-nowrap">{phoneText(lead)}</span>, edit: { type: "tel", value: lead.phone } },
-    { key: "zone", label: "Zone", view: lead.zone, edit: { type: "select", value: lead.zone || "", options: ZONES, allowEmpty: true } },
+    { key: "zone", label: "Zone", view: lead.zone, edit: { type: "select", value: lead.zone || "", options: lead.zone && !ZONES.includes(lead.zone) ? [...ZONES, lead.zone] : ZONES, allowEmpty: true } },
     ...(born
       ? [
           { key: "birthW", label: "Birth weight", view: lead.birthWeights?.length ? `${fmtKg(lead.birthWeights)} kg` : null },
@@ -2439,7 +2512,10 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
     const ph = mobileDigits(d.phone);
     const patch = { hospital: d.hospital || null, babies: +d.babies, phone: ph, zone: d.zone || null, address: d.address.trim() || null };
     if (d.care) Object.assign(patch, { careKind: d.care === "Baby born" ? "B" : "P", careUnknown: false });
-    if (born) patch.babyDob = fromDateInput(d.babyDob) || lead.babyDob;
+    if (born) {
+      patch.babyDob = fromDateInput(d.babyDob) || lead.babyDob;
+      if (d.babyDob !== dateInput(lead.babyDob)) patch.babyAgeUnit = null; // an exact date replaces the estimate
+    }
     else patch.dueDate = fromDateInput(d.dueDate) || lead.dueDate;
     edit(patch, born ? "Customer and baby details" : "Customer and pregnancy details");
     showToast("Details saved");
@@ -3217,7 +3293,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
       case "prenatal":
         return <ServiceTags services={l.prenatalPrograms} max={2} />;
       case "dob":
-        return dateCell(l.babyDob);
+        return l.babyDob ? <span className="text-ink-3 whitespace-nowrap tabular-nums">{bornOn(l, fmtShortDate)}</span> : NA;
       case "babyAge":
         return born ? num(babyAge(l, now)) : NA;
       case "babies":
@@ -4472,7 +4548,7 @@ function InboxDetails({ chat, lead, now, actions, timeline, followups, setFollow
   const careRows = born ? (
     <>
       <InfoRow label="Baby age" auto={!!lead.babyDob}>
-        <EditDate value={lead.babyDob} emptyLabel="Add birth date" display={(d) => `${babyAge(lead, now)} · born ${fmtShortDate(d)}`} onSave={(d) => edit({ babyDob: d }, "Baby's birth date")} />
+        <EditBabyAge lead={lead} now={now} onSave={edit} />
       </InfoRow>
       {lead.babies > 1 && <InfoRow label="Babies"><ReadOnly><span className="text-ink">{lead.babies} (twins)</span></ReadOnly></InfoRow>}
       <InfoRow label="Service">
@@ -4522,7 +4598,7 @@ function InboxDetails({ chat, lead, now, actions, timeline, followups, setFollow
         {!lead.careUnknown && (
           <>
             <InfoRow label="Location">
-              <EditSelect value={lead.zone} options={ZONES} searchable emptyLabel="Add area" onSave={(v) => edit({ zone: v }, "Area")} />
+              <EditSelect value={lead.zone} options={ZONES} searchable allowNew emptyLabel="Add area" onSave={(v) => edit({ zone: v }, "Area")} />
             </InfoRow>
             {lead.address && <div className="pl-[112px] -mt-0.5 mb-1 text-small text-ink-4 line-clamp-2">{lead.address}</div>}
             <InfoRow label="Hospital">
@@ -7376,7 +7452,7 @@ function PipeCard({ l, consults, now, fields, active, lifted }) {
   const pr = priorityOf(l);
   const value = l.stage === "Won" ? l.amountPaid || packageValue(l) : packageValue(l);
   const born = l.careKind === "B";
-  const keyDate = born ? (l.babyDob ? `Born ${fmtShortDate(l.babyDob)}` : "Born") : l.dueDate ? `Due ${fmtShortDate(l.dueDate)}` : "Expecting";
+  const keyDate = born ? (l.babyDob ? `Born ${bornOn(l, fmtShortDate)}` : "Born") : l.dueDate ? `Due ${fmtShortDate(l.dueDate)}` : "Expecting";
   return (
     <div
       className={`rounded-xl border bg-white px-3.5 pt-3 pb-3 select-none ${

@@ -209,6 +209,9 @@ const dates = (r) => ({ from: day(new Date(r.start)), to: day(new Date(r.end - 1
 
 /* ---------- Tools ---------- */
 
+// The family gave an age, so the birth date was worked out from it
+const estimated = (l) => (l.babyDob && l.babyAgeUnit ? { baby_born_on_is_estimate: true } : {});
+
 const customerId = { type: "string", description: "The lead's ID, like CW-C-0001" };
 const limit = (max, def) => ({ type: "integer", minimum: 1, maximum: max, description: `How many to return (default ${def})` });
 
@@ -246,7 +249,7 @@ function fillIn(l, args, now, replace = false) {
   if (given("baby_born_on")) {
     if (!replace && !l.careUnknown && l.careKind === "P") fail(`${l.name} is marked Expecting, so nothing was saved. If the baby has arrived, use correct_lead_details.`);
     const v = dateOf(args, "baby_born_on", now - 365 * DAY, now, "baby_born_on can't be in the future or over a year ago.");
-    fill("baby_born_on", day(l.babyDob), day(v), { baby_status: "Born" }, { babyDob: v, careKind: "B" });
+    fill("baby_born_on", day(l.babyDob), day(v), { baby_status: "Born" }, { babyDob: v, babyAgeUnit: null, careKind: "B" });
   }
   if (given("hospital")) {
     const v = oneOf(HOSPITALS, text(args, "hospital", 120));
@@ -312,7 +315,7 @@ const DEFS = [
       return {
         total: found.length,
         leads: found.slice(0, limitOf(args, 50, 20)).map((l) => ({
-          ...summary(l), area: l.zone, due_date: day(l.dueDate), baby_born_on: day(l.babyDob),
+          ...summary(l), area: l.zone, due_date: day(l.dueDate), baby_born_on: day(l.babyDob), ...estimated(l),
           baby_age_when_enquired: l.legacy?.babyAge || null, last_activity: when(l.lastActivity?.at),
         })),
       };
@@ -326,7 +329,7 @@ const DEFS = [
       const l = leadOf(crm, args);
       return {
         ...summary(l),
-        due_date: day(l.dueDate), baby_born_on: day(l.babyDob), babies: l.babies,
+        due_date: day(l.dueDate), baby_born_on: day(l.babyDob), ...estimated(l), babies: l.babies,
         hospital: l.hospital, area: l.zone, shift: l.shiftType, shift_hours: l.shiftHours, care_start: day(l.careStart), package: l.package,
         lost_reason: l.lostReason, deferred_until: day(l.deferredUntil),
         key_notes: (l.keyNotes || []).map((n) => n.text),

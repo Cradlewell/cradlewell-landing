@@ -185,3 +185,19 @@ test("removing a column moves its leads, and lost leads that came from it", () =
   assert.deepEqual(out.map((l) => [l.stage, l.prevStage]), [["Qualified", undefined], ["Lost", "Qualified"], ["New", undefined]]);
   assert.equal(out[2], c); // untouched leads aren't saved again
 });
+
+import { babyAge, bornFromAge, bornOn } from "../src/components/crm-v2/data.js";
+test("a baby's age is kept as an estimated birth date and keeps growing", () => {
+  const now = new Date(2026, 11, 17, 15, 0);
+  const later = (n) => new Date(2026, 11, 17 + n, 15, 0);
+  const age = (n, unit, at = now) => babyAge(bornFromAge(n, unit, now), at);
+  assert.deepEqual([age("12", "days"), age("3", "weeks"), age("2", "months"), age("1", "weeks"), age("0", "days")], ["12 days", "3 wks", "2 mo", "1 wk", "Today"]);
+  assert.equal(age("0", "months", later(3)), "3 days");
+  assert.deepEqual([age("3", "weeks", later(7)), age("2", "months", later(30))], ["4 wks", "3 mo"]);
+  for (const [n, unit] of [["", "days"], ["-1", "days"], ["1.5", "weeks"], ["13", "months"], ["abc", "days"]]) assert.equal(bornFromAge(n, unit, now), null);
+  // Saved and loaded again, it is still marked as an estimate; an exact date is not
+  const back = dbLeadToUi(uiLeadToDb({ ...lead("New"), careKind: "B", zone: "Kengeri", ...bornFromAge("3", "weeks", now) }, { packageValue: () => 0, serviceDays: () => null }), { wonClosure: new Map(), lostClosure: new Map(), nextFollowUp: new Map(), stageSince: new Map(), customerNo: new Map() });
+  assert.deepEqual([babyAge(back, now), bornOn(back, (d) => d.getDate()), back.zone], ["3 wks", "around 26", "Kengeri"]);
+  assert.equal(bornOn({ babyDob: now }, (d) => d.getDate()), "17");
+  assert.equal(babyAge({ babyDob: new Date(2026, 10, 26) }, now), "3 wks");
+});

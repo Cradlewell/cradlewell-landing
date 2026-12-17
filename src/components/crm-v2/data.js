@@ -184,6 +184,31 @@ export const stagePatch = (l, stage, extra = {}) => ({
 // Fields the UI derives or that live in real columns; not duplicated into meta.
 const LEAD_COLUMN_FIELDS = ["id", "name", "phone", "stage", "source", "hospital", "zone", "address", "owner", "createdAt"];
 
+/* ---------- Baby's age ---------- */
+
+// Parents often give an age, not a date. It's kept as an estimated birth date, so the age keeps growing;
+// babyAgeUnit marks the date as an estimate and is the unit the age is shown in.
+export const AGE_UNITS = { days: 1, weeks: 7, months: 30 };
+export function bornFromAge(age, unit, now = new Date()) {
+  const n = Number(age);
+  const days = n * AGE_UNITS[unit];
+  if (String(age).trim() === "" || !Number.isInteger(n) || n < 0 || !(days <= 365)) return null;
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - days);
+  return { babyDob: d, babyAgeUnit: n ? unit : "days" }; // "0 months" would read "0 mo" tomorrow
+}
+export function babyAge(l, now) {
+  if (!l.babyDob) return null;
+  const d = Math.max(0, Math.floor((now - l.babyDob) / DAY));
+  if (d === 0) return "Today";
+  const unit = l.babyAgeUnit || (d < 14 ? "days" : d < 84 ? "weeks" : "months");
+  const n = Math.floor(d / AGE_UNITS[unit]);
+  return unit === "days" ? `${n} day${n > 1 ? "s" : ""}` : unit === "weeks" ? `${n} wk${n === 1 ? "" : "s"}` : `${n} mo`;
+}
+// "5 Dec", or "around 5 Dec" when it was worked out from an age
+export const bornOn = (l, fmt) => (l.babyDob ? `${l.babyAgeUnit ? "around " : ""}${fmt(l.babyDob)}` : null);
+
 export function dbLeadToUi(row, ctx) {
   const m = unpack(row.meta || {}) || {};
   const rawStage = row.stage;
