@@ -404,7 +404,7 @@ function Overview({ c, latest, now, rules, go, dialog, onWhatsApp }) {
           ]} />
         </Card>
         <Card title="Personal information" action={<EditButton onClick={() => dialog({ type: "details" })} />}>
-          <Facts rows={[["Phone", l.phone], ["Email", l.email], ["Area", l.zone], ["Address", l.address], ["Lead source", l.source], ["Customer since", c.since ? fmtDay(ymdIst(c.since), now) : null]]} />
+          <Facts rows={[["Phone", [l.phone, ...(l.altPhones || [])].filter(Boolean).join(", ")], ["Email", l.email], ["Area", l.zone], ["Address", l.address], ["Lead source", l.source], ["Customer since", c.since ? fmtDay(ymdIst(c.since), now) : null]]} />
         </Card>
         <Card title={c.stage === "P" ? "Pregnancy" : "Baby"} action={<EditButton onClick={() => dialog({ type: "details" })} />}>
           <Facts rows={[["Care stage", c.title], [c.stage === "P" ? "Progress" : "Age", c.detail], c.stage === "P" ? ["Due date", l.dueDate ? fmtDay(ymdIst(l.dueDate), now) : null] : ["Birth date", bornOn(l, (d) => fmtDay(ymdIst(d), now))], ["Babies", l.babies], ["Hospital", l.hospital]]} />

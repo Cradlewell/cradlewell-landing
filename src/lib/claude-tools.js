@@ -303,7 +303,7 @@ const DEFS = [
       const area = String(args.area ?? "").trim().toLowerCase();
       const today = dayStart(now);
       const found = crm.leads
-        .filter((l) => !q || l.name.toLowerCase().includes(q) || l.customerId.toLowerCase().includes(q) || (digits && last10(l.phone).includes(digits)))
+        .filter((l) => !q || l.name.toLowerCase().includes(q) || l.customerId.toLowerCase().includes(q) || (digits && [l.phone, ...(l.altPhones || [])].some((p) => last10(p).includes(digits))))
         .filter((l) => (!stage || l.stage === stage) && (!days || now - l.enquiredAt <= days * DAY))
         .filter((l) => (!args.open_only || !CLOSED.includes(l.stage)) && (!args.no_follow_up || !l.nextFollowUp))
         .filter((l) => !quiet || now - (l.lastActivity?.at ?? l.enquiredAt) >= quiet * DAY)
@@ -643,7 +643,7 @@ const DEFS = [
       const phone = waKey(text(args, "phone", 20));
       if (!/^[6-9]\d{9}$/.test(phone)) fail("phone must be a 10-digit Indian mobile number starting with 6 to 9. No lead was added.");
       if (!SOURCES.includes(args.source)) fail(`source must be one of: ${SOURCES.join(", ")}.`);
-      const had = crm.leads.find((l) => last10(l.phone) === phone);
+      const had = crm.leads.find((l) => last10(l.phone) === phone || l.altPhones?.includes(phone));
       if (had) fail(`That number is already a lead: ${had.name}, ${had.customerId}, ${had.stage}. No lead was added.`);
       const { row, meta, filled } = fillIn({ name: "New lead", careUnknown: true, services: [] }, args, now);
       const at = now.toISOString();

@@ -1,5 +1,6 @@
 import { NO_NAME, stageWrite } from "./claude-tools.js";
 import { waKey } from "./whatsapp-core.ts";
+import { leadNumbers } from "../components/crm-v2/whatsapp-inbox.js";
 import { STAGE_IDS } from "../components/crm-v2/data.js";
 import { tomorrowAt } from "../components/crm-v2/myday.js";
 
@@ -100,7 +101,7 @@ export function bookingWrite(crm, b, now) {
   const saved = at(b.uid); // delivered twice, or booked in the CRM: at most the video link is still missing
   if (saved) return b.meetUrl && !saved.meetUrl && live(saved) ? { lead: { id: saved.leadId }, consult: { ...saved, meetUrl: b.meetUrl } } : null;
   const old = b.kind === "moved" ? live(at(b.oldUid)) : null;
-  const known = (old && crm.leads.find((x) => x.id === old.leadId)) || crm.leads.find((x) => (b.leadId ? x.id === b.leadId : waKey(x.phone) === b.phone));
+  const known = (old && crm.leads.find((x) => x.id === old.leadId)) || crm.leads.find((x) => (b.leadId ? x.id === b.leadId : waKey(x.phone) === b.phone)) || (b.phone && crm.leads.find((x) => leadNumbers(x).includes(b.phone)));
   if (!known && b.phone.length < 10) throw new Error(`booking ${b.uid} has no usable phone number`);
 
   const l = known || { id: crypto.randomUUID(), stage: "New" };

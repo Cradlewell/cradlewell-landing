@@ -10,12 +10,13 @@ import {
   HandHeart, Wallet, IdCard, CalendarRange, StickyNote, FileText, MoreHorizontal, Copy, ChevronLeft, Send, Paperclip, PhoneCall, Slash, ArrowRightLeft, Pencil, CheckCheck, PhoneMissed, Image as ImageIcon,
   ArrowLeft, CircleCheck, Video, UserX, Sprout, List,
   LogOut, Flag, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
-  SquarePen, PanelRightClose, PanelRightOpen, MoreVertical, ChevronUp, RotateCw, Mic, Smile, Square,
+  SquarePen, PanelRightClose, PanelRightOpen, MoreVertical, ChevronUp, RotateCw, Mic, Smile, Square, Merge,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
 import { webmToOgg } from "./webm-to-ogg";
-import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser, WINDOW_MS } from "./whatsapp-inbox";
+import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser, leadNumbers, WINDOW_MS } from "./whatsapp-inbox";
 import { crmPath } from "@/lib/crm-host";
+import MergeLeads from "./MergeLeads";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
 import { loadCRM, AGE_UNITS, babyAge, bornFromAge, bornOn, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, HOSPITALS, ZONES, SERVICES, SOURCES, NEXT_ACTION_BY_STAGE, LOST_REASONS, packageValue, stagePatch, wonFields } from "./data";
@@ -372,7 +373,7 @@ function CommandPalette({ open, onClose, leads, onSelect }) {
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
     const digitsQ = s.replace(/\D/g, "");
-    return (s ? leads.filter((l) => l.name.toLowerCase().includes(s) || (digitsQ.length >= 3 && String(l.phone || "").replace(/\D/g, "").includes(digitsQ))) : leads).slice(0, 8);
+    return (s ? leads.filter((l) => l.name.toLowerCase().includes(s) || (digitsQ.length >= 3 && [l.phone, ...(l.altPhones || [])].some((p) => String(p || "").replace(/\D/g, "").includes(digitsQ)))) : leads).slice(0, 8);
   }, [q, leads]);
 
   if (!open) return null;
@@ -697,8 +698,7 @@ const leadMatchesSearch = (l, query) => {
   if (digits.length > 10 && digits.startsWith("91")) digits = digits.slice(2);
   else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
   if (digits.length < 3) return false;
-  const phone = (l.phone || "").replace(/\D/g, "").slice(-10);
-  return phone.includes(digits) || (l.customerNo != null && String(l.customerNo) === String(Number(digits)));
+  return [l.phone, ...(l.altPhones || [])].some((p) => (p || "").replace(/\D/g, "").slice(-10).includes(digits)) || (l.customerNo != null && String(l.customerNo) === String(Number(digits)));
 };
 const openLeadsTotal = (leads) => leads.filter((l) => l.stage !== "Won").length;
 
@@ -1146,7 +1146,7 @@ function NewLeadModal({ leads, onClose, onCreate, onOpenExisting }) {
       ? dateVal < new Date(+today0 - 14 * DAY) || dateVal > new Date(+today0 + 42 * 7 * DAY) ? "Due date should be between 2 weeks ago and 42 weeks from today." : null
       : dateVal > today0 ? "Birth date can't be in the future." : null;
   const problem = dateError || ageError;
-  const existing = d.length === 10 ? leads.find((l) => digits(l.phone) === d) : null;
+  const existing = d.length === 10 ? leads.find((l) => digits(l.phone) === d || l.altPhones?.includes(d)) : null;
 
   const sent = useRef(false); // ignore a second click while the first save is still going through
   const submit = () => {
@@ -2371,7 +2371,7 @@ function FollowUpsTab({ items, now, onAdd, onDone }) {
   );
 }
 
-function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, showToast, dismissToast, onRequestStage, crumbRoot = "Leads", initialTab, onSell, consults = [], onDelete, followups = [], setFollowups }) {
+function LeadRecordSimple({ lead, leads = [], now, timeline, onBack, onUpdate, onEvent, showToast, dismissToast, onRequestStage, crumbRoot = "Leads", initialTab, onSell, consults = [], onDelete, followups = [], setFollowups }) {
   const actions = useRecordActions({ lead, timeline, onUpdate, onEvent, showToast, dismissToast, onRequestStage });
   const isCustomer = lead.stage === "Won";
   const [tab, setTab] = useState(initialTab || "overview");
@@ -2510,6 +2510,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
     { key: "hospital", label: "Hospital", view: lead.hospital, edit: { type: "select", value: lead.hospital || "", options: HOSPITALS, allowEmpty: true } },
     { key: "babies", label: "Babies", view: lead.babies > 1 ? `${lead.babies} (twins)` : lead.babies, edit: { type: "select", value: String(lead.babies), options: ["1", "2", "3"] } },
     { key: "phone", label: "Phone", view: <span className="tabular-nums whitespace-nowrap">{phoneText(lead)}</span>, edit: { type: "tel", value: lead.phone } },
+    { key: "altPhones", label: "Second number", view: lead.altPhones?.length ? <span className="tabular-nums">{lead.altPhones.map(showPhone).join(", ")}</span> : null, edit: { type: "tel", value: (lead.altPhones || []).map((p) => (p.length > 10 ? `+${p}` : p)).join(", ") } },
     { key: "zone", label: "Zone", view: lead.zone, edit: { type: "select", value: lead.zone || "", options: lead.zone && !ZONES.includes(lead.zone) ? [...ZONES, lead.zone] : ZONES, allowEmpty: true } },
     ...(born
       ? [
@@ -2519,7 +2520,11 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
       : []),
     { key: "address", label: "Address", full: true, divider: true, view: lead.address, edit: { type: "text", value: lead.address || "" } },
   ];
+  // Numbers typed as "98765 43210, +971 50…": null for one that isn't a whole number
+  const altKeys = (d) => [...new Set(String(d.altPhones || "").split(",").map((t) => t.trim()).filter(Boolean).map(typedPhone))].filter((p) => p !== mobileDigits(d.phone));
   const validateCustomer = (d) => {
+    const alts = altKeys(d);
+    const taken = leads.find((l) => l.id !== lead.id && alts.some((p) => leadNumbers(l).includes(p)));
     const ph = mobileDigits(d.phone);
     const raw = born ? d.babyDob : d.dueDate;
     const date = fromDateInput(raw);
@@ -2527,13 +2532,14 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
     const today = startOfDay(new Date());
     return {
       phone: /^[6-9]\d{9}$/.test(ph) || (!ph && !lead.phone && lead.waUserId) ? null : "Enter a 10-digit mobile number starting with 6–9.",
+      altPhones: alts.includes(null) ? "Enter a 10-digit mobile number, or + and the country code." : taken ? `This is ${taken.name}'s number (${taken.customerId}). Use Merge with another lead in the ⋯ menu instead.` : alts.length && !ph ? "Add the main phone number first." : null,
       dueDate: !born && changed && (!date || date < new Date(+today - 14 * DAY) || date > new Date(+today + 42 * 7 * DAY)) ? "Due date should be between 2 weeks ago and 42 weeks from today." : null,
       babyDob: born && changed && (!date || date > today || date < new Date(+today - 365 * DAY)) ? "Birth date can't be in the future or over a year ago." : null,
     };
   };
   const saveCustomer = (d) => {
     const ph = mobileDigits(d.phone);
-    const patch = { hospital: d.hospital || null, babies: +d.babies, phone: ph, zone: d.zone || null, address: d.address.trim() || null };
+    const patch = { hospital: d.hospital || null, babies: +d.babies, phone: ph, altPhones: altKeys(d), zone: d.zone || null, address: d.address.trim() || null };
     if (d.care) Object.assign(patch, { careKind: d.care === "Baby born" ? "B" : "P", careUnknown: false });
     if (born) {
       patch.babyDob = fromDateInput(d.babyDob) || lead.babyDob;
@@ -2842,6 +2848,7 @@ function LeadRecordSimple({ lead, now, timeline, onBack, onUpdate, onEvent, show
               <MenuItem onClick={() => { closeMenu(); onRequestStage(lead.id, "Lost"); }}><CircleX className="h-3.5 w-3.5 text-ink-4" /> Mark lost</MenuItem>
               <MenuItem onClick={() => { closeMenu(); onRequestStage(lead.id, "Deferred"); }}><PauseCircle className="h-3.5 w-3.5 text-ink-4" /> Defer</MenuItem>
               <MenuItem onClick={() => { closeMenu(); actions.copyPhone(); }}><Copy className="h-3.5 w-3.5 text-ink-4" /> Copy phone</MenuItem>
+              <MenuItem onClick={() => { closeMenu(); window.dispatchEvent(new CustomEvent(MERGE_LEAD, { detail: lead.id })); }}><Merge className="h-3.5 w-3.5 text-ink-4" /> Merge with another lead</MenuItem>
               {isCustomer && <MenuItem onClick={() => { closeMenu(); setDealOpen(true); }}><Plus className="h-3.5 w-3.5 text-ink-4" /> Record a deal</MenuItem>}
               <MenuSep />
               <MenuItem onClick={() => { closeMenu(); setConfirmDelete(true); }}><Trash2 className="h-3.5 w-3.5 text-red-500" /> <span className="text-red-700">Delete</span></MenuItem>
@@ -5236,20 +5243,20 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
     .filter(INBOX_FILTERS.find((f) => f.id === filter).fn)
     .filter(passesFilters)
     .filter((c) => {
-      if (!q || c.id === typed) return true;
+      if (!q || c.numbers.includes(typed)) return true;
       const l = leadOf(c);
       return l ? leadMatchesSearch(l, q) : c.phone.includes(q.replace(/\D/g, "") || "~");
     })
     .sort((a, b) => (lastMessage(b)?.at || 0) - (lastMessage(a)?.at || 0));
 
   // Searching also finds leads with no chat yet, and any whole number typed in, to message first
-  const started = new Set(q ? chats.flatMap((c) => [c.id, c.leadId]) : []);
+  const started = new Set(q ? chats.flatMap((c) => [...c.numbers, c.leadId]) : []);
   const newPhones = q && wa.loaded
     ? [...new Set([typed, ...leads.filter((l) => !started.has(l.id) && leadMatchesSearch(l, q)).map((l) => waKey(l.phone))])].filter((p) => p && canStartChat(p) && !started.has(p)).slice(0, 20)
     : [];
   const newChats = newPhones.length ? startChats({ wa, leads, phones: newPhones }) : [];
 
-  const baseChat = chats.find((c) => c.id === selectedId) || (wa.loaded && canStartChat(selectedId) ? startChats({ wa, leads, phones: [selectedId] })[0] : null);
+  const baseChat = chats.find((c) => c.id === selectedId || c.numbers.includes(selectedId)) || (wa.loaded && canStartChat(selectedId) ? startChats({ wa, leads, phones: [selectedId] })[0] : null);
   // The message being sent shows straight away, marked as sending
   const chat = baseChat && sending?.chatId === baseChat.id ? { ...baseChat, messages: [...baseChat.messages, { id: "sending", from: "agent", text: sending.text, at: sending.at, ticks: "sending" }] } : baseChat;
   const lead = chat ? leadOf(chat) : null;
@@ -5327,11 +5334,13 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
     if (!c || deleting) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/crm/whatsapp?phone=${encodeURIComponent(c.phone)}`, { method: "DELETE" });
-      if (res.status === 401) return void (window.location.href = crmPath("/crm/login"));
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error || `Couldn't delete the chat (error ${res.status}).`);
-      onChatDeleted(c.phone);
+      for (const phone of c.numbers) {
+        const res = await fetch(`/api/crm/whatsapp?phone=${encodeURIComponent(phone)}`, { method: "DELETE" });
+        if (res.status === 401) return void (window.location.href = crmPath("/crm/login"));
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || `Couldn't delete the chat (error ${res.status}).`);
+        onChatDeleted(phone);
+      }
       setSelectedId(latestChatId(chats.filter((x) => x.id !== c.id)));
       setMobileShowChat(false);
       setConfirmDelete(false);
@@ -5363,7 +5372,8 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
   };
 
   const care = careStatus(lead, now);
-  const phoneLine = lead ? phoneText(lead) : chat?.phone ? showPhone(chat.phone) : "";
+  // Two numbers, one chat: say which one a reply goes to
+  const phoneLine = chat?.numbers.length > 1 ? `Replies go to ${showPhone(chat.phone)} · also ${chat.numbers.filter((p) => p !== chat.phone).map(showPhone).join(", ")}` : lead ? phoneText(lead) : chat?.phone ? showPhone(chat.phone) : "";
   const quiet = wa.loaded ? quietFor(wa, now) : null;
   const toggle = (key, v) => setFilters((f) => ({ ...f, [key]: f[key].includes(v) ? f[key].filter((x) => x !== v) : [...f[key], v] }));
   const chip = (on) => `h-7 rounded-full px-2.5 text-small inline-flex items-center gap-1.5 border transition-colors duration-150 ${on ? "border-brand bg-brand-tint text-brand-strong" : "border-line-control text-ink-3 hover:bg-surface-hover"}`;
@@ -9557,6 +9567,7 @@ function CustomersPage({ cx, customers, rules, leads, setLeads, now, showToast, 
         <LeadRecord
           key={recordLead.id}
           lead={recordLead}
+          leads={leads}
           now={now}
           crumbRoot="Paid customers"
           timeline={timelines[recordLead.id] || buildTimeline(recordLead)}
@@ -9682,6 +9693,7 @@ export default function CradlewellCRM() {
 
 const phoneText = (l) => l?.phone || (l?.waUserId ? [l.waUsername && `@${l.waUsername}`, "No phone number"].filter(Boolean).join(" · ") : "");
 const OPEN_CHAT = "crm-open-chat";
+const MERGE_LEAD = "crm-merge-lead"; // detail: the lead's id
 // Every WhatsApp button: the customer's chat in the inbox. text: a message to have ready in the reply box.
 const openWhatsApp = (phone, text) => window.dispatchEvent(new CustomEvent(OPEN_CHAT, { detail: { phone, text } }));
 
@@ -10208,7 +10220,7 @@ function CRMApp({ initial }) {
     setActiveNav("leads");
   };
   // Leads keep 10 digits even for a foreign number; its chat has the full one
-  const chatIdFor = (phone) => chats.find((c) => c.id === phone || (!isWaUser(c.id) && !isWaUser(phone) && digits(c.id) === digits(phone)))?.id;
+  const chatIdFor = (phone) => chats.find((c) => c.id === phone || c.numbers.includes(phone) || (!isWaUser(c.id) && !isWaUser(phone) && digits(c.id) === digits(phone)))?.id;
   // No chat with them yet: the inbox shows an empty one, ready for a first message
   const openChat = (phone, text) => {
     const chatId = chatIdFor(phone);
@@ -10221,6 +10233,28 @@ function CRMApp({ initial }) {
     window.addEventListener(OPEN_CHAT, open);
     return () => window.removeEventListener(OPEN_CHAT, open);
   });
+  // Two leads of one family become one, on the server in one step (src/app/api/crm/merge)
+  const [mergeId, setMergeId] = useState(null);
+  const mergeLead = mergeId && leads.find((l) => l.id === mergeId);
+  useEffect(() => {
+    const open = (e) => setMergeId(e.detail);
+    window.addEventListener(MERGE_LEAD, open);
+    return () => window.removeEventListener(MERGE_LEAD, open);
+  }, []);
+  const mergeLeads = async (keep, gone) => {
+    await flush();
+    if (hasPending()) throw new Error("Your last changes aren't saved yet. Check the internet connection and try again.");
+    const res = await fetch("/api/crm/merge", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keep: keep.id, gone: gone.id }) });
+    if (res.status === 401) return void (window.location.href = crmPath("/crm/login"));
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.error || `Couldn't merge them (error ${res.status}).`);
+    // A reload may already be running with the old list: wait for one that starts after the merge
+    for (let i = 0; i < 20 && !(await refreshNow.current?.(true)); i++) await new Promise((r) => setTimeout(r, 500));
+    reloadPurchases();
+    setMergeId(null);
+    openLeadRecord(keep.id);
+    showToast(`Merged into ${keep.name} (${keep.customerId})`);
+  };
   const navigate = (id) => {
     if (id === "customers") setCustomerRequest({ id: null, key: Date.now() }); // back to the list from a customer
     if (id === "inbox") { setInboxResetKey(Date.now()); setInboxOpenRequest(null); }
@@ -10539,6 +10573,7 @@ function CRMApp({ initial }) {
           }}
         />
       )}
+      {mergeLead && <MergeLeads lead={mergeLead} leads={leads} onMerge={mergeLeads} onClose={() => setMergeId(null)} />}
       <LeadDrawer lead={drawerLead} onClose={() => setDrawerLead(null)} onToast={showToast} />
       <CommandPalette
         open={paletteOpen}

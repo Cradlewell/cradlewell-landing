@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { supabase } from "@/lib/supabase-server";
 import { markChanged } from "@/lib/crm-changes";
+import { leadByNumber } from "@/lib/lead-lookup";
 import { babyStageFromText, isOptIn, isOptOut, isWaUser, parseWebhook, toWaNumber, waKey, signatureValid, type InboundMessage } from "@/lib/whatsapp-core";
 
 /* ==========================================================================
@@ -79,8 +80,7 @@ async function identify(m: InboundMessage): Promise<InboundMessage> {
   const before = orThrow(await supabase.from("leads").select("id").eq("phone", id).limit(1), "user id lead lookup");
   if (before?.[0]) {
     const phone = waKey(m.waPhone);
-    const owner = orThrow(await supabase.from("leads").select("id").in("phone", [phone, phone.slice(-10)]).limit(1), "number lookup");
-    if (owner?.[0]) {
+    if (await leadByNumber([phone, phone.slice(-10)], "id")) {
       // Already a lead under the number: the chat joins it, and the numberless lead stops asking for a reply
       orThrow(await supabase.rpc("wa_move_chat", { p_old: id, p_new: m.waPhone }), "move chat");
       orThrow(await supabase.rpc("merge_lead_meta", { p_id: before[0].id, p_set: { needsReply: false }, p_unset: [] }), "duplicate lead");
@@ -149,15 +149,11 @@ async function setOptOut(waPhone: string, out: boolean) {
 async function touchLead(m: InboundMessage) {
   const phone = waKey(m.waPhone);
   if (!phone) return;
-  const { data: matches, error } = await supabase
-    .from("leads")
-    .select("id, phone, meta, name, baby_status")
+  const lead = await leadByNumber<{ id: string; phone: string; meta: Record<string, unknown> | null; name: string | null; baby_status: string | null }>(
     // A foreign lead saved before full numbers were kept has only the last 10 digits
-    .in("phone", isWaUser(phone) ? [phone] : [phone, phone.slice(-10)])
-    .order("created_at", { ascending: true })
-    .limit(1);
-  if (error) throw new Error(`lead lookup: ${error.message}`);
-  const lead = matches?.[0] as { id: string; phone: string; meta: Record<string, unknown> | null; name: string | null; baby_status: string | null } | undefined;
+    isWaUser(phone) ? [phone] : [phone, phone.slice(-10)],
+    "id, phone, meta, name, baby_status"
+  );
   // "My baby was born…" / "I'm 7 months pregnant…": the care stage the message states
   const said = babyStageFromText(m.text);
   if (lead) {
@@ -167,7 +163,9 @@ async function touchLead(m: InboundMessage) {
     if (m.wantsReply) metaSet.needsReply = true;
     // Remembered now, so a later message without the number still finds this lead
     if (m.waUserId && lead.phone === phone && lead.meta?.waUserId !== m.waUserId) metaSet.waUserId = m.waUserId;
-    if (m.username && lead.meta?.waUsername !== m.username) metaSet.waUsername = m.username;
+    // The username on their second number belongs to someone else in the family
+    const second = Array.isArray(lead.meta?.altPhones) && lead.meta.altPhones.includes(phone);
+    if (m.username && !second && lead.meta?.waUsername !== m.username) metaSet.waUsername = m.username;
     // The CRM keeps the care stage in meta.careKind, falling back to baby_status
     const bs = String(lead.baby_status ?? "").toLowerCase();
     const current = lead.meta?.careKind ?? (/born/.test(bs) ? "B" : /expect|due/.test(bs) ? "P" : null);

@@ -29,6 +29,8 @@ export const typedPhone = (text) => {
   const key = waKey(d);
   return canStartChat(key) && (abroad ? key.length > 10 : key.length === 10) ? key : null;
 };
+// Every number a lead is known by: the main one first, then the others (a partner's, or one only used on the website)
+export const leadNumbers = (l) => [...new Set([waKey(l.phone || l.waUserId), ...(l.altPhones || [])])].filter(Boolean);
 export const showPhone = (p) => (isWaUser(p) ? "No phone number shared" : p.length === 10 ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : `+${p}`);
 
 export const EMPTY_WA = { messages: new Map(), statuses: new Map(), optedOut: new Set(), cursor: null, loaded: false, error: null, canSend: false, sendBlockedReason: null, loadedAt: null };
@@ -82,23 +84,30 @@ export const startChats = ({ wa, leads, phones }) => buildChats({ wa: { ...wa, m
 export function buildChats({ wa, leads, now = new Date(), contactReads = {}, start = [] }) {
   const leadByPhone = new Map();
   // The oldest lead for a number is the real one (the same rule the server uses)
-  [...leads].sort((a, b) => (toDate(a.createdAt)?.getTime() || 0) - (toDate(b.createdAt)?.getTime() || 0)).forEach((l) => {
-    const p = waKey(l.phone || l.waUserId);
-    if (p && !leadByPhone.has(p)) leadByPhone.set(p, l);
-  });
-  const groups = new Map(start.map((p) => [p, []]));
+  const oldest = [...leads].sort((a, b) => (toDate(a.createdAt)?.getTime() || 0) - (toDate(b.createdAt)?.getTime() || 0));
+  const claim = (p, l) => p && !leadByPhone.has(p) && leadByPhone.set(p, l);
+  oldest.forEach((l) => claim(waKey(l.phone || l.waUserId), l));
+  // A main number always beats the same number noted as someone's second one
+  oldest.forEach((l) => l.altPhones?.forEach((p) => claim(p, l)));
+  // Foreign leads made before full numbers were kept were saved with only the last 10 digits
+  const leadFor = (p) => leadByPhone.get(p) || (p.length > 10 && leadByPhone.get(p.slice(-10))) || null;
+  // A family with two numbers has one chat, under their main number
+  const chatKey = (p) => { const l = leadFor(p); return l?.altPhones?.length ? leadNumbers(l)[0] : p; };
+  const groups = new Map(start.map((p) => [chatKey(p), []]));
   for (const m of wa.messages.values()) {
-    const p = waKey(m.wa_phone);
+    const p = chatKey(waKey(m.wa_phone));
     if (!p) continue;
     if (!groups.has(p)) groups.set(p, []);
     groups.get(p).push(m);
   }
   const chats = [];
-  for (const [phone, rows] of groups) {
+  for (const [id, rows] of groups) {
     // Plain string order (ISO times sort correctly); localeCompare was most of the cost on 10k rows
     rows.sort((a, b) => cmp(a.created_at, b.created_at) || cmp(a.id, b.id));
-    // Foreign leads made before full numbers were kept were saved with only the last 10 digits
-    const lead = leadByPhone.get(phone) || (phone.length > 10 && leadByPhone.get(phone.slice(-10))) || null;
+    const lead = leadFor(id);
+    // Replies go to the number they last wrote from: WhatsApp's 24 hours count per number
+    const from = rows.findLast((r) => r.direction === "inbound") || rows.at(-1);
+    const phone = from ? waKey(from.wa_phone) : id;
     const messages = rows.map((r) => {
       const inbound = r.direction === "inbound";
       const st = !inbound && r.wa_message_id ? wa.statuses.get(r.wa_message_id) : null;
@@ -121,8 +130,9 @@ export function buildChats({ wa, leads, now = new Date(), contactReads = {}, sta
     // Older chats are from before the inbox existed: nobody "missed" them
     const unread = !!lastIn && now - lastIn <= RECENT_MS && (!readAt || lastIn > readAt);
     chats.push({
-      id: phone,
+      id,
       phone,
+      numbers: lead?.altPhones?.length ? leadNumbers(lead) : [id],
       leadId: lead?.id || null,
       contact: lead ? null : { name: isWaUser(phone) ? "WhatsApp user" : showPhone(phone), phone: isWaUser(phone) ? showPhone(phone) : phone },
       messages,

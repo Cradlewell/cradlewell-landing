@@ -327,7 +327,7 @@ export function matchesSearch(l, query) {
   let d = q.replace(/\D/g, "");
   if (/[a-z]/.test(q) || d.length < 3) return false;
   if (d.length > 10) d = d.slice(-10);
-  return String(l.phone || "").replace(/\D/g, "").includes(d);
+  return [l.phone, ...(l.altPhones || [])].some((p) => String(p || "").replace(/\D/g, "").includes(d));
 }
 
 export const SORTS = {

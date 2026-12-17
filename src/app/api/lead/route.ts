@@ -6,6 +6,7 @@ import { rateLimit, clientIp } from "@/lib/rate-limit";
 import { geocodeAddress } from "@/lib/geocode";
 import { nearestZone } from "@/lib/zones";
 import { markChanged } from "@/lib/crm-changes";
+import { leadByNumber } from "@/lib/lead-lookup";
 
 // The only sources the public form may claim. Anything else is recorded as
 // "Website", so a crafted request can't mislabel where a lead came from.
@@ -150,16 +151,12 @@ export async function POST(req: NextRequest) {
         let geocodeTargetId: string | null = null;
         let saved = false;
         try {
-            const { data: matches, error: lookupError } = await supabase
-                .from("leads")
-                .select(`id, stage, name, home_lat, home_lng, ${FORM_FIELDS.map((f) => f[1]).join(", ")}`)
-                .eq("phone", dbPhone)
-                .order("created_at", { ascending: true })
-                .limit(1);
-            // A failed lookup would otherwise read as "new number" and insert a
-            // duplicate of a lead that already exists.
-            if (lookupError) throw new Error(lookupError.message);
-            const existing = matches?.[0] as unknown as (Record<string, unknown> & { id: string; stage: string }) | undefined;
+            // A failed lookup throws: it would otherwise read as "new number" and
+            // insert a duplicate of a lead that already exists.
+            const existing = await leadByNumber<Record<string, unknown> & { id: string; stage: string }>(
+                [dbPhone],
+                `id, stage, name, home_lat, home_lng, ${FORM_FIELDS.map((f) => f[1]).join(", ")}`
+            );
 
             if (existing) {
                 // Anyone can submit the public form with any phone number, so it
