@@ -5373,7 +5373,7 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
 
   const care = careStatus(lead, now);
   // Two numbers, one chat: say which one a reply goes to
-  const phoneLine = chat?.numbers.length > 1 ? `Replies go to ${showPhone(chat.phone)} · also ${chat.numbers.filter((p) => p !== chat.phone).map(showPhone).join(", ")}` : lead ? phoneText(lead) : chat?.phone ? showPhone(chat.phone) : "";
+  const phoneLine = chat?.numbers.length > 1 ? `Replies go to ${showPhone(chat.phone)}` : lead ? phoneText(lead) : chat?.phone ? showPhone(chat.phone) : "";
   const quiet = wa.loaded ? quietFor(wa, now) : null;
   const toggle = (key, v) => setFilters((f) => ({ ...f, [key]: f[key].includes(v) ? f[key].filter((x) => x !== v) : [...f[key], v] }));
   const chip = (on) => `h-7 rounded-full px-2.5 text-small inline-flex items-center gap-1.5 border transition-colors duration-150 ${on ? "border-brand bg-brand-tint text-brand-strong" : "border-line-control text-ink-3 hover:bg-surface-hover"}`;
