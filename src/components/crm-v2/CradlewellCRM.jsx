@@ -18,7 +18,7 @@ import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, c
 import { crmPath } from "@/lib/crm-host";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
 import { DEFAULT_RULES, buildCustomers, syncCustomerTasks } from "./customers";
-import { loadCRM, babyAge, bornFromAge, bornOn, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, HOSPITALS, ZONES, SERVICES, SOURCES, NEXT_ACTION_BY_STAGE, LOST_REASONS, packageValue, stagePatch, wonFields } from "./data";
+import { loadCRM, AGE_UNITS, babyAge, bornFromAge, bornOn, enqueue, enqueueLater, cancelLater, flush, hasPending, restoreStash, retryStash, discardStash, setSaveStatusHandler, settleTasks, stageKey, STAGE_IDS, hasStage, isFixedStage, orderStages, setStageNames, newStageName, moveOutOfStage, markRemote, leadPatch, mergeRemote, mergeRemoteMap, isBusy, isRemote, hasNewChange, changeLoaded, setSaveErrorHandler, setAssignedHandler, recordWin, diffById, diffTimelines, uiLeadToDb, uiFollowupToDb, pack, HOSPITALS, ZONES, SERVICES, SOURCES, NEXT_ACTION_BY_STAGE, LOST_REASONS, packageValue, stagePatch, wonFields } from "./data";
 import { MYDAY_RULES, TASK_KINDS, applyOutcome, buildMyDay, dueText, followUpDatesToTasks, istAt, istDayDiff, istParts, reconcileTasks, taskVisible } from "./myday";
 import { buildReportRows, inRange, kpis, lostReasons, prevRange, salesBySource, stagesReached } from "./reports";
 import MyDay from "./MyDayPage";
@@ -1131,26 +1131,30 @@ function SearchSelect({ value, onChange, options, placeholder = "Search…" }) {
 }
 
 function NewLeadModal({ leads, onClose, onCreate, onOpenExisting }) {
-  const [f, setF] = useState({ phone: "", name: "", status: "P", date: "", hospital: "", zone: "", source: "", priority: "" });
+  const [f, setF] = useState({ phone: "", name: "", status: "P", date: "", age: "", ageUnit: "weeks", exact: false, hospital: "", zone: "", source: "", priority: "" });
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target ? e.target.value : e }));
   const d = mobileDigits(f.phone);
   const valid = /^[6-9]\d{9}$/.test(d);
   const [touched, setTouched] = useState(false);
-  const dateVal = f.date ? new Date(`${f.date}T00:00:00`) : null;
+  const byAge = f.status === "B" && !f.exact; // the baby's age instead of a birth date
+  const ageError = byAge && f.age !== "" && !bornFromAge(f.age, f.ageUnit) ? "Enter a whole number, up to 1 year." : null;
+  const dateVal = f.date && !byAge ? new Date(`${f.date}T00:00:00`) : null;
   const today0 = startOfDay(new Date());
   const dateError = !dateVal
     ? null
     : f.status === "P"
       ? dateVal < new Date(+today0 - 14 * DAY) || dateVal > new Date(+today0 + 42 * 7 * DAY) ? "Due date should be between 2 weeks ago and 42 weeks from today." : null
       : dateVal > today0 ? "Birth date can't be in the future." : null;
+  const problem = dateError || ageError;
   const existing = d.length === 10 ? leads.find((l) => digits(l.phone) === d) : null;
 
   const sent = useRef(false); // ignore a second click while the first save is still going through
   const submit = () => {
     setTouched(true);
-    if (!valid || existing || dateError || sent.current) return;
+    if (!valid || existing || problem || sent.current) return;
     sent.current = true;
-    onCreate({ ...f, phone: d });
+    const zone = f.zone.trim();
+    onCreate({ ...f, phone: d, date: byAge ? "" : f.date, born: byAge ? bornFromAge(f.age, f.ageUnit) : null, zone: ZONES.find((z) => z.toLowerCase() === zone.toLowerCase()) || zone });
   };
 
   return (
@@ -1207,15 +1211,34 @@ function NewLeadModal({ leads, onClose, onCreate, onOpenExisting }) {
               ))}
             </div>
           </Field>
-          <Field label={f.status === "P" ? "Due date" : "Baby date of birth"}>
-            <input type="date" value={f.date} onChange={set("date")} aria-invalid={!!dateError} className={`${inputCls} ${dateError ? "border-red-300" : ""}`} />
-            {dateError && <div role="alert" className="mt-1.5 text-small text-red-700">{dateError}</div>}
-          </Field>
+          <div>
+            <Field label={f.status === "P" ? "Due date" : byAge ? "Baby age" : "Baby date of birth"}>
+              {byAge ? (
+                <div className="flex gap-1.5">
+                  <input type="number" min={0} step="any" inputMode="numeric" value={f.age} onChange={set("age")} placeholder="Age" aria-invalid={!!ageError} className={`${inputCls} min-w-0 flex-1 ${ageError ? "border-red-300" : ""}`} />
+                  <select aria-label="Days, weeks or months" value={f.ageUnit} onChange={set("ageUnit")} className={`${inputCls} min-w-0 flex-1`}>
+                    {Object.keys(AGE_UNITS).map((u) => <option key={u} value={u}>{u}</option>)}
+                  </select>
+                </div>
+              ) : (
+                <input type="date" value={f.date} onChange={set("date")} aria-invalid={!!dateError} className={`${inputCls} ${dateError ? "border-red-300" : ""}`} />
+              )}
+            </Field>
+            {problem && <div role="alert" className="mt-1.5 text-small text-red-700">{problem}</div>}
+            {f.status === "B" && (
+              <button type="button" onClick={() => setF((s) => ({ ...s, exact: !s.exact }))} className="mt-1.5 text-small text-ink-3 underline underline-offset-2 hover:text-ink">
+                {byAge ? "Enter the birth date instead" : "Enter the age instead"}
+              </button>
+            )}
+          </div>
           <Field label="Hospital">
             <SearchSelect value={f.hospital} onChange={(v) => setF((s) => ({ ...s, hospital: v }))} options={HOSPITALS} placeholder="Search hospital" />
           </Field>
+          <Field label="Area / zone">
+            <input list="cw-new-lead-areas" value={f.zone} onChange={set("zone")} maxLength={120} placeholder="Pick or type an area" className={inputCls} />
+            <datalist id="cw-new-lead-areas">{ZONES.map((z) => <option key={z} value={z} />)}</datalist>
+          </Field>
           {[
-            ["zone", "Area / zone", ZONES],
             ["source", "Lead source", SOURCES],
             ["priority", "Priority", PRIORITIES],
           ].map(([k, label, opts]) => (
@@ -3089,6 +3112,7 @@ function LeadsPage({ leads, setLeads, now, showToast, dismissToast, setToastRais
       careKind: f.status,
       dueDate: f.status === "P" ? date : null,
       babyDob: f.status === "B" ? date : null,
+      ...f.born, // an estimated birth date, when the age was given
       babies: 1,
       birthWeights: [],
       currentWeights: [],
