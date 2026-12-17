@@ -419,7 +419,7 @@ const PAID_BOXES = [
  */
 export default function MyDay({
   day, now, name, revenue, leads, followups, timelines, status, chatsState, purchasesState, setFollowups, setLeads, setTimelines, showToast,
-  onOpenLead, onOpenConsult, onOpenChat, onStage, onStageForm, onCustomerForm, onReviewUnscheduled, onEditTarget,
+  onOpenLead, onOpenConsult, onDeleteConsult, onOpenChat, onStage, onStageForm, onCustomerForm, onReviewUnscheduled, onEditTarget,
 }) {
   const { queue, cards, consultations, paid, metrics, unscheduled } = day;
   const [view, setViewState] = useState(kept);
@@ -592,7 +592,7 @@ export default function MyDay({
         <div className="mt-2 overflow-hidden rounded-lg border border-line">
           <Consultations
             list={consultations} now={now} onOpen={onOpenLead} onConsult={onOpenConsult} onWhatsApp={onOpenChat}
-            onMenu={(c, anchor) => setMenu({ anchor, items: [["Reschedule", () => onOpenConsult(c.id, "notes")], ["Record outcome", () => onOpenConsult(c.id, "outcome")], ["Open profile", () => onOpenLead(c.leadId)]] })}
+            onMenu={(c, anchor) => setMenu({ anchor, items: [["Reschedule", () => onOpenConsult(c.id, "notes")], ["Record outcome", () => onOpenConsult(c.id, "outcome")], ["Open profile", () => onOpenLead(c.leadId)], c.start <= now ? ["Delete", () => onDeleteConsult(c.id)] : ["Cancel consult", () => onOpenConsult(c.id, "notes")]] })}
           />
         </div>
       </section>

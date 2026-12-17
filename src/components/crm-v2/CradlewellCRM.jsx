@@ -6794,7 +6794,7 @@ function MonthGrid({ anchorDate, consults, leadOf, now, nextId, onPick, onDay })
 
 /* ---------- Page ---------- */
 
-function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showToast, dismissToast, timelines, setTimelines, setFollowups, onOpenRecord, request }) {
+function ConsultationsPage({ consults, setConsults, onDeleteConsult, leads, setLeads, now, showToast, dismissToast, timelines, setTimelines, setFollowups, onOpenRecord, request }) {
   const [view, setView] = useState("list");
   const [tab, setTab] = useState("today");
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -6960,16 +6960,6 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
     showToast(`Marked no-show · rebook follow-up set for ${dayDiff(due, now) === 0 ? "today" : "tomorrow"}, ${fmtTime(due)}`);
   };
 
-  // Off the CRM's list only; a cancelled booking stays in Cal.com's history and the lead's
-  const deleteConsult = (c) => {
-    setConsults((cs) => cs.filter((x) => x.id !== c.id));
-    setDrawerOpen(false);
-    showToast("Consultation deleted", () => {
-      setConsults((cs) => [...cs, c]);
-      dismissToast();
-    });
-  };
-
   const cancelConsult = async (reason, rebook) => {
     const c = sel;
     const l = selLead;
@@ -7118,7 +7108,6 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
                 "Cancelled",
                 <div className="text-body text-ink-3">
                   {sel.cancelReason || "Cancelled"}
-                  <button onClick={() => deleteConsult(sel)} className="mt-2 flex items-center gap-1.5 text-red-700 underline underline-offset-2"><Trash2 className="h-3.5 w-3.5" /> Delete consultation</button>
                 </div>
               )
             ) : null}
@@ -7158,6 +7147,10 @@ function ConsultationsPage({ consults, setConsults, leads, setLeads, now, showTo
                 <SecondaryButton onClick={(e) => (sel.calUid ? reschedule(sel.id, sel.start) : setResAnchor(resAnchor ? null : e.currentTarget))} className="flex items-center justify-center gap-1.5"><CalendarClock className="h-3.5 w-3.5" /> Reschedule</SecondaryButton>
                 <SecondaryButton onClick={() => setConfirmCancel(true)} className="flex items-center justify-center gap-1.5"><CircleX className="h-3.5 w-3.5" /> Cancel</SecondaryButton>
               </div>
+            )}
+            {/* One still to come is cancelled instead, so Cal.com and the family know */}
+            {(sel.status !== "scheduled" || sel.start <= now) && (
+              <button onClick={() => { setDrawerOpen(false); onDeleteConsult(sel.id); }} className="mt-4 flex items-center gap-1.5 text-body text-red-700 underline underline-offset-2"><Trash2 className="h-3.5 w-3.5" /> Delete consultation</button>
             )}
           </>
         )}
@@ -10179,6 +10172,29 @@ function CRMApp({ initial }) {
     setLeads((ls) => ls.map((x) => (x.id === id ? { ...x, ...stagePatch(x, stage, extra) } : x)));
     showToast(stage === "Won" ? `${l.name} is now in Paid customers` : extra.consult ? `Consult booked for ${l.name} · ${fmtDay(extra.consult.start)}, ${fmtTime(extra.consult.start)}` : `Moved ${l.name} to ${stage}`);
   };
+  // Off the CRM's list only: the booking stays in Cal.com's history and the lead's
+  const deleteConsult = (id) => {
+    const c = consults.find((x) => x.id === id);
+    if (!c) return;
+    const l = leads.find((x) => x.id === c.leadId);
+    const at = new Date();
+    const open = c.status === "scheduled";
+    // With no consult left, "Consult booked" is no longer true (as when one is cancelled)
+    const release = open && l?.stage === "Consult booked" && !consults.some((x) => x.id !== id && x.leadId === l.id && x.status === "scheduled");
+    const evs = !l || !open ? [] : [
+      ...(release ? [{ id: uid(), type: "stage", from: l.stage, to: stageBeforeBooking(), by: ME, at: new Date(+at + 1) }] : []),
+      { id: uid(), type: "edit", by: ME, at, text: `Consult on ${fmtDay(c.start)}, ${fmtTime(c.start)} deleted` },
+    ];
+    setConsults((cs) => cs.filter((x) => x.id !== id));
+    if (evs.length) setTimelines((t) => ({ ...t, [l.id]: [...evs, ...(t[l.id] || buildTimeline(l))] }));
+    if (release) setLeads((ls) => ls.map((x) => (x.id === l.id ? { ...x, stage: stageBeforeBooking() } : x)));
+    showToast("Consultation deleted", () => {
+      setConsults((cs) => [...cs, c]);
+      if (evs.length) setTimelines((t) => ({ ...t, [l.id]: (t[l.id] || []).filter((e) => !evs.some((x) => x.id === e.id)) }));
+      if (release) setLeads((ls) => ls.map((x) => (x.id === l.id ? { ...x, stage: l.stage } : x)));
+      dismissToast();
+    });
+  };
   const [consultRequest, setConsultRequest] = useState(null);
   const openConsult = (id, mode) => {
     setConsultRequest({ id, mode, key: Date.now() });
@@ -10400,6 +10416,7 @@ function CRMApp({ initial }) {
               showToast={showToast}
               onOpenLead={openLeadRecord}
               onOpenConsult={openConsult}
+              onDeleteConsult={deleteConsult}
               onOpenChat={openChat}
               onStage={applyStage}
               onStageForm={(row, stage, outcome) => setPendingStage({ id: row.leadId, stage, row, outcome })}
@@ -10459,6 +10476,7 @@ function CRMApp({ initial }) {
             <ConsultationsPage
               consults={consults}
               setConsults={setConsults}
+              onDeleteConsult={deleteConsult}
               leads={leads}
               setLeads={setLeads}
               now={now}
