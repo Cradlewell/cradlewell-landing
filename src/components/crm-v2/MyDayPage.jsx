@@ -524,6 +524,7 @@ export default function MyDay({
         row.kind === "reply" && ["No reply needed", () => noReplyNeeded(row)],
         row.customer?.due > 0 && ["Record payment", () => onCustomerForm(row.leadId, "payment")],
         ["Open profile", () => onOpenLead(row.leadId)],
+        row.consultId && ["Delete consultation", () => onDeleteConsult(row.consultId)],
       ].filter(Boolean),
     });
   const taskRow = (row, line) => (
