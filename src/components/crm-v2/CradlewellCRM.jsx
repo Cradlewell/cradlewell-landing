@@ -5541,7 +5541,9 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
           </>
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center bg-surface-subtle px-6 text-center">
-            <MessageSquare className="h-5 w-5 text-ink-4 mb-2" />
+            {wa.loaded || wa.error
+              ? <MessageSquare className="h-5 w-5 text-ink-4 mb-2" />
+              : <img src="/images/crm-loading.svg" alt="" width={216} height={132} className="mb-2 motion-reduce:hidden" />}
             <div className="text-body font-medium">{wa.loaded || wa.error ? "No conversation open" : "Loading conversations…"}</div>
             {(wa.loaded || wa.error) && <div className="text-small text-ink-4 mt-1">Choose a customer on the left, or search for a name or number to start a chat.</div>}
           </div>
