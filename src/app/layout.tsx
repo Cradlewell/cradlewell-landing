@@ -9,6 +9,8 @@ import { BASE_URL, defaultOpenGraph } from '@/lib/seo';
 
 export const metadata: Metadata = {
   metadataBase: new URL(BASE_URL),
+  // Here rather than a <link> tag so the CRM layout can use its own icon.
+  icons: { icon: "/images/favicon.png" },
   title: {
     // The homepage title is what search results show, so it says what the
     // site offers, not just the brand.
@@ -42,8 +44,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="en">
       <head>
-        <link rel="icon" href="/images/favicon.png" />
-
         {/* Google Site Verification */}
         <meta name="google-site-verification" content="8akbxzJkvsESfM46RB53TzV8NkmREJX7Q14wN4EJdhI" />
 

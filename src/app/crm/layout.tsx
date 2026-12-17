@@ -4,6 +4,7 @@ import "./crm.css";
 // Renders as "CRM - Cradlewell" via the root layout's title template.
 export const metadata: Metadata = {
   title: "CRM",
+  icons: { icon: "/images/crm-icon.png" },
   robots: { index: false, follow: false },
 };
 
