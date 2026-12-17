@@ -9658,7 +9658,7 @@ export default function CradlewellCRM() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-white" style={{ fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif" }}>
         <div role="status" className="flex flex-col items-center gap-4 text-body text-ink-4">
-          <div className="cw-loader" aria-hidden="true"><i /><i /><i /><i /><span>C</span></div>
+          <img src="/images/crm-leads-loading.svg" alt="" width={480} height={120} className="h-auto max-w-[92vw] motion-reduce:hidden" />
           Loading your leads…
         </div>
       </div>
