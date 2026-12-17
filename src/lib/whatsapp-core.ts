@@ -78,38 +78,6 @@ export interface StatusUpdate {
 
 const caption = (label: string, c?: string) => (c && c.trim() ? `${label} · ${c.trim()}` : label);
 
-// Whether a customer's message says the baby is already born ("B") or they're
-// still expecting ("P"); null when it doesn't say. Talk about a future birth
-// ("will be born", "not born yet", "before the baby is born") counts as expecting.
-const FUTURE_BIRTH = /\b(will be born|is not born|isn'?t born|not (yet )?born|yet to (be born|deliver)|(before|when|once|after) (the |my |our )?baby('?s)? (is |gets )?(born|arrives?|comes?)|due (date|on|in|next|this)|edd)\b/i;
-const BORN = new RegExp(
-  [
-    String.raw`\b(baby|son|daughter|she|he|boy|girl|twins?) (is|was|were) (born|delivered)`,
-    String.raw`\b(was|were|got) born\b`,
-    String.raw`\bborn (on|last|yesterday|today|this|in the|at)\b`,
-    String.raw`\b(i|we|wife|she) (have |has )?(delivered|gave birth)\b`,
-    String.raw`\bgot delivered\b`,
-    String.raw`\bbaby born\b`,
-    String.raw`\bgave birth\b`,
-    String.raw`\bjust had (a|my|our|the) (baby|boy|girl|son|daughter|twins)\b`,
-    String.raw`\bbaby (is|came|has come|at) home\b`,
-    String.raw`\b(new ?born|baby) (is|of) (\d+|one|two|three|four|five|six|seven|eight|nine|ten)[\s-]*(days?|weeks?|months?)\b`,
-    String.raw`\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)[\s-]*(days?|weeks?|months?)[\s-]*old\b`,
-    String.raw`\bbaby stage: (baby )?(at home|born)\b`,
-  ].join("|"),
-  "i"
-);
-const EXPECTING = /\b(pregnan\w*|expecting|trimester|weeks? pregnant|months? pregnant|still expecting|baby stage: expecting)\b/i;
-export function babyStageFromText(text: string | null | undefined): "B" | "P" | null {
-  const t = String(text ?? "");
-  if (!t.trim()) return null;
-  const born = BORN.test(t);
-  if (FUTURE_BIRTH.test(t) && !/\b(was|were|got) born\b|\bgave birth\b|\bdelivered (on|last|yesterday|today)\b/i.test(t)) return "P";
-  if (born) return "B";
-  if (EXPECTING.test(t)) return "P";
-  return null;
-}
-
 // A WhatsApp Flow form reply, as readable lines: "Submitted a form" then one
 // "Field: answer" per line. Meta sends the answers as a JSON string keyed by the
 // form's field names (e.g. "screen_0_Baby_stage_0") with option ids as values
@@ -256,6 +224,15 @@ export function parseWebhook(body: Json): { messages: InboundMessage[]; statuses
 
 /* ---------- Approved templates ---------- */
 
+// The welcome for a new website enquiry, by the care stage picked in the form. The form is public,
+// so only a plain first name goes into the message: no links or sentences.
+export function welcomeTemplate(babyStatus: string, name: string): { name: string; vars: string[] } | null {
+  const template = /expect/i.test(babyStatus) ? "pregnancy_enquiry_welcome" : /born/i.test(babyStatus) ? "postpartum_enquiry_welcome" : null;
+  if (!template) return null;
+  const first = name.trim().split(/\s+/).find((w) => /^[\p{L}\p{M}]{3,20}$/u.test(w) && !/^mrs$/i.test(w));
+  return { name: template, vars: [first ?? "there"] };
+}
+
 export interface TemplateInfo {
   name: string;
   language: string;
@@ -265,7 +242,7 @@ export interface TemplateInfo {
   examples: string[]; // Meta's sample value for each {{n}}, to label the fields
   // URL buttons whose link ends in a value, e.g. "Join Google Meet" -> https://meet.google.com/{{1}}
   links: TemplateLink[];
-  buttons: string[]; // every button's text, for the preview
+  buttons: string[]; // every button's text, for the preview and the sent message
   supported: boolean; // false when it needs a media header or a code the CRM can't fill
   reason: string | null;
   // A video, image or document header: sent with the template's own approved sample
@@ -360,7 +337,9 @@ export function templateMessage(tpl: TemplateInfo, rawVars: unknown[], rawLinks:
   const text = fillTemplate(tpl.body, vars);
   return {
     text,
-    shown: (tpl.headerMedia ? `[${tpl.headerMedia.type[0].toUpperCase()}${tpl.headerMedia.type.slice(1)}]\n` : "") + (text || `[Template] ${tpl.name}`) + links.map((l) => `\n[${l.text}] ${l.prefix}${l.value}`).join(""),
+    shown: (tpl.headerMedia ? `[${tpl.headerMedia.type[0].toUpperCase()}${tpl.headerMedia.type.slice(1)}]\n` : "") + (text || `[Template] ${tpl.name}`) +
+      // One line for each button, which the inbox draws as a button (splitButtons in whatsapp-inbox.js)
+      tpl.buttons.map((b, i) => { const l = links.find((x) => x.index === i); return `\n[${b}]${l ? ` ${l.prefix}${l.value}` : ""}`; }).join(""),
     payload: { type: "template", template: { name: tpl.name, language: { code: tpl.language }, ...(components.length ? { components } : {}) } },
   };
 }

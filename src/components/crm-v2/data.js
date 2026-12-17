@@ -138,7 +138,7 @@ const scoreFromTemp = (t) => ({ Hot: 85, Warm: 65 }[t] ?? 50);
 export const HOSPITALS = ["Cloudnine", "Motherhood", "Rainbow", "Manipal", "Apollo Cradle", "Other"];
 export const ZONES = ["Whitefield", "Marathahalli", "HSR Layout", "Bellandur", "Sarjapur Road", "Koramangala", "Indiranagar", "Jayanagar", "JP Nagar", "Hebbal", "Yelahanka", "Electronic City"];
 export const SERVICES = ["Nurse care", "Moba / Japa care", "Newborn care", "Mother care", "Night care", "Lactation support", "Massage"];
-export const SOURCES = ["WhatsApp", "Website", "Aria Chat", "Walk-in", "Meta ad", "Instagram", "Hospital referral", "Referral", "Cal.com"];
+export const SOURCES = ["WhatsApp", "Website", "Sakhii Chat", "Walk-in", "Meta ad", "Instagram", "Hospital referral", "Referral", "Cal.com"];
 // What to do next for a lead that just moved to this stage
 export const NEXT_ACTION_BY_STAGE = {
   New: "First message to understand needs",
@@ -273,7 +273,7 @@ export function dbLeadToUi(row, ctx) {
     phone: isWaUser(row.phone) ? "" : row.phone || row.whatsapp || "",
     waUserId: isWaUser(row.phone) ? row.phone : m.waUserId,
     stage,
-    source: row.source || "Website",
+    source: row.source === "Aria Chat" ? "Sakhii Chat" : row.source || "Website", // the chat's old name
     hospital: row.hospital_name || m.hospital || null,
     zone: row.zone || m.zone || row.area || null,
     address: row.address || m.address || "",

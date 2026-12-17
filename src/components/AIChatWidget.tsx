@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { X, ArrowRight, PhoneCall } from "lucide-react";
+import { chatBabyStatus } from "@/lib/baby-stage";
 
 type ChatMessage = {
     role: "user" | "assistant";
@@ -20,7 +21,7 @@ type LeadForm = {
 };
 
 const INITIAL_MESSAGE =
-    "Hi, I'm Aria 🌸 So glad you reached out. Is your little one already home, or are you getting ready for delivery?\n[[OPTIONS:Baby is home|Still expecting]]";
+    "Hi, I'm Sakhii 🌸 So glad you reached out. Is your little one already home, or are you getting ready for delivery?\n[[OPTIONS:Baby is home|Still expecting]]";
 
 const BENGALURU_AREAS = [
     "Whitefield", "Koramangala", "Indiranagar", "HSR Layout", "Marathahalli",
@@ -54,7 +55,7 @@ const dotStyle = (delay: string): React.CSSProperties => ({
     animationDelay: delay,
 });
 
-function SpeedDial({ onOpenAria, isMobile }: { onOpenAria: () => void; isMobile: boolean }) {
+function SpeedDial({ onOpenSakhii, isMobile }: { onOpenSakhii: () => void; isMobile: boolean }) {
     const [expanded, setExpanded] = useState(false);
 
     const subBtnBase: React.CSSProperties = {
@@ -111,13 +112,13 @@ function SpeedDial({ onOpenAria, isMobile }: { onOpenAria: () => void; isMobile:
                         </div>
                     </button>
 
-                    {/* Aria */}
+                    {/* Sakhii */}
                     <button
                         style={{ ...subBtnBase, animationDelay: "0s" }}
-                        onClick={() => { setExpanded(false); onOpenAria(); }}
-                        aria-label="Chat with Aria"
+                        onClick={() => { setExpanded(false); onOpenSakhii(); }}
+                        aria-label="Chat with Sakhii"
                     >
-                        <span style={label("Chat with Aria")}>Chat with Aria</span>
+                        <span style={label("Chat with Sakhii")}>Chat with Sakhii</span>
                         <div style={iconCircle("#5F47FF")}>
                             <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
                                 <path d="M20 2H4C2.9 2 2 2.9 2 4V22L6 18H20C21.1 18 22 17.1 22 16V4C22 2.9 21.1 2 20 2Z" fill="white"/>
@@ -322,11 +323,7 @@ export default function AIChatWidget() {
             const allText = messages.map((m) => m.content.toLowerCase()).join(" ");
 
             // Baby status
-            const babyStatus = /baby is home|already home|baby home|\bhome\b|arrived|delivered|born|came home/.test(userText)
-                ? "Born"
-                : /expecting|pregnant|due|still expecting/.test(userText)
-                ? "Expecting"
-                : "";
+            const babyStatus = chatBabyStatus(messages.filter((m) => m.role === "user").map((m) => m.content));
 
             // Service type — Cradlewell provides Certified Nurse care only (Day or Night)
             const service = "Nurse";
@@ -376,7 +373,7 @@ export default function AIChatWidget() {
                     shiftType,
                     shiftHours: hours,
                     shiftTime: slot,
-                    source: "Aria Chat",
+                    source: "Sakhii Chat",
                     pagePath: pathname,
                     summary,
                 }),
@@ -472,7 +469,7 @@ export default function AIChatWidget() {
 
                 {/* Speed-dial */}
                 {!isOpen && (
-                    <SpeedDial onOpenAria={() => setIsOpen(true)} isMobile={isMobile} />
+                    <SpeedDial onOpenSakhii={() => setIsOpen(true)} isMobile={isMobile} />
                 )}
 
                 {/* Chat window */}
@@ -522,7 +519,7 @@ export default function AIChatWidget() {
                                         backdropFilter: "blur(4px)",
                                     }}
                                 >
-                                    A
+                                    S
                                 </div>
                                 {/* Online dot */}
                                 <div
@@ -542,7 +539,7 @@ export default function AIChatWidget() {
                             {/* Name + status */}
                             <div style={{ flex: 1 }}>
                                 <div style={{ fontWeight: 700, fontSize: 15, color: "#fff", lineHeight: 1.2 }}>
-                                    Aria
+                                    Sakhii
                                 </div>
                                 <div style={{ fontSize: 12, color: "rgba(255,255,255,0.8)", marginTop: 2 }}>
                                     Cradlewell Care Advisor · Online
@@ -612,7 +609,7 @@ export default function AIChatWidget() {
                                                         fontSize: 11, fontWeight: 700, color: "#fff", flexShrink: 0,
                                                     }}
                                                 >
-                                                    A
+                                                    S
                                                 </div>
                                             )}
                                             <div
@@ -679,7 +676,7 @@ export default function AIChatWidget() {
                                             fontSize: 11, fontWeight: 700, color: "#fff", flexShrink: 0,
                                         }}
                                     >
-                                        A
+                                        S
                                     </div>
                                     <div
                                         style={{
@@ -827,6 +824,9 @@ export default function AIChatWidget() {
                                         >
                                             {leadSubmitting ? "Connecting you…" : <>Request free callback <ArrowRight size={15} strokeWidth={2.2} /></>}
                                         </button>
+                                        <div style={{ fontSize: 11, color: "#6b7280", textAlign: "center", lineHeight: 1.4 }}>
+                                            By submitting, you agree to receive messages from Cradlewell on WhatsApp.
+                                        </div>
                                     </div>
                                 </div>
                             )}

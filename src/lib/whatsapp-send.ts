@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase-server";
-import { GRAPH, isWaUser, summarizeTemplate, templateMessage, toWaNumber, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
+import { GRAPH, isWaUser, summarizeTemplate, templateMessage, toWaNumber, welcomeTemplate, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
 
 // Sending WhatsApp messages, for the CRM inbox and the Claude connector: one set of checks for both.
 
@@ -142,6 +142,21 @@ export async function sendTemplate(phone: string, name: string, language: string
   const msg = templateMessage(withMedia, vars, links);
   if ("error" in msg) return NextResponse.json({ error: msg.error }, { status: 400 });
   return deliver(toWaNumber(phone), msg.payload, msg.shown);
+}
+
+// The automatic welcome to a new website enquiry. Returns why it wasn't sent, or null
+// (also when there is nothing to send, or on a copy of the site that never sends).
+export async function sendWelcome(phone: string, babyStatus: string, name: string): Promise<string | null> {
+  const t = welcomeTemplate(babyStatus, name);
+  if (!t || !sendingEnabled()) return null;
+  if (!/^[6-9]\d{9}$/.test(phone)) return "That isn't a valid Indian mobile number.";
+  try {
+    const res = (await sendBlocked(phone)) ?? (await sendTemplate(phone, t.name, "en", t.vars, []));
+    return res.ok ? null : String((await res.json()).error);
+  } catch (err) {
+    console.error("[lead welcome]", err);
+    return "Couldn't reach WhatsApp.";
+  }
 }
 
 // WhatsApp can't fetch a template's sample from Meta's own link (403), so upload it once and send by id.

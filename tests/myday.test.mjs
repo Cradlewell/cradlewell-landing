@@ -89,6 +89,17 @@ test("a new lead who wrote in is one row, and that row closes the first-contact 
 
 /* ---------- New leads, counts, order ---------- */
 
+test("New leads today is one row for each lead that arrived today, contacted or not, and nobody older", () => {
+  const today = { createdAt: ist("2026-11-17T09:00:00") };
+  const d = day({
+    leads: [lead("n", fresh), lead("old", { ...fresh, createdAt: ist("2026-11-16T09:00:00") }), lead("done", today), lead("two", today), lead("later", today)],
+    followups: [task("1", "two", ist("2026-11-17T10:00:00")), task("2", "two", ist("2026-11-17T18:00:00")), task("3", "later", ist("2026-11-19T10:00:00"))],
+  });
+  assert.deepEqual(ids(d.newToday), ["new:n", "lead:done", "task:1", "task:3"]);
+  assert.equal(d.cards.newLeads.received, d.newToday.length);
+  assert.equal(d.cards.newLeads.needContact, 2); // the older one is still under "Needs first contact"
+});
+
 test("new leads needing first contact: once each, and an old one is backlog", () => {
   const d = day({ leads: [lead("n", fresh), lead("m", fresh), lead("o", { ...fresh, createdAt: ist("2026-09-01T09:00:00"), stageSince: ist("2026-09-01T09:00:00") })], followups: [task("f", "m", ist("2026-11-17T16:00:00"))] });
   assert.deepEqual(ids(d.queue.today).sort(), ["new:n", "task:f"]);

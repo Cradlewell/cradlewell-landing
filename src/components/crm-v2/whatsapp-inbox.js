@@ -21,6 +21,14 @@ export const canStartChat = (key) => /^([6-9]\d{9}|[1-9]\d{10,14})$/.test(key);
 // Another country needs its "+", so a mistyped Indian number never messages a stranger.
 // shortcut: a full number of 10 digits or less (e.g. Singapore) is refused because waKey
 // would read it as Indian; lift this when chat keys carry the country code.
+// A sent template is stored with its buttons as last lines: "[Yes]", "[Join] https://…" (templateMessage in lib/whatsapp-core.ts)
+export function splitButtons(text) {
+  let body = String(text ?? "");
+  const buttons = [];
+  for (let m; (m = /\n\[([^\]\n]+)\](?: (https?:\/\/\S+))?$/.exec(body)); body = body.slice(0, m.index)) buttons.unshift({ text: m[1], url: m[2] || null });
+  return { body, buttons };
+}
+
 export const typedPhone = (text) => {
   const t = String(text ?? "").trim();
   if (!/^[+\d][\d\s().-]*$/.test(t)) return null;

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { supabase } from "@/lib/supabase-server";
 import { markChanged } from "@/lib/crm-changes";
 import { leadByNumber } from "@/lib/lead-lookup";
-import { babyStageFromText, isOptIn, isOptOut, isWaUser, parseWebhook, toWaNumber, waKey, signatureValid, type InboundMessage } from "@/lib/whatsapp-core";
+import { babyStageFromText } from "@/lib/baby-stage";
+import { isOptIn, isOptOut, isWaUser, parseWebhook, toWaNumber, waKey, signatureValid, type InboundMessage } from "@/lib/whatsapp-core";
 
 /* ==========================================================================
    WhatsApp Cloud API webhook (Meta calls this; set it as the callback URL).

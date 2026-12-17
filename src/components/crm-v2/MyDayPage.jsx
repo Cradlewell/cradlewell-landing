@@ -431,13 +431,16 @@ export default function MyDay({
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const waiting = chatsState === "loading";
-  const tab = view.tab || (queue.today.length || !queue.overdue.length ? "today" : "overdue");
-  const rowsIn = (id) => queue[id].filter((r) => inFilter(r, view.filter));
+  const newToday = view.filter === "newToday"; // a plain list, without the tabs
+  const only = newToday || view.filter === "replies"; // just this list: the rest of the page is hidden
+  const tab = newToday ? "today" : view.tab || (queue.today.length || !queue.overdue.length ? "today" : "overdue");
+  const rowsIn = (id) => newToday ? day.newToday : queue[id].filter((r) => inFilter(r, view.filter));
   const rows = tab === "completed" ? rowsIn(tab) : sortRows(rowsIn(tab), view.sort);
   const show = (filter) => {
+    if (view.filter === filter) return setView({ filter: "all", tab: null }); // clicked again: show everything
     const has = (id) => queue[id].some((r) => inFilter(r, filter));
     setView({ filter, tab: !has("today") && has("overdue") ? "overdue" : "today" });
-    smooth("sec-attention");
+    if (filter !== "newToday" && filter !== "replies") smooth("sec-attention"); // those two lists move up under the cards
   };
 
   /* ----- saving ----- */
@@ -531,9 +534,9 @@ export default function MyDay({
     <TaskRow key={row.id} row={row} now={now} line={line} onOpen={() => onOpenLead(row.leadId)} onWhatsApp={() => onOpenChat(row.chat)} onRecord={() => record(row)} onMenu={(anchor) => rowMenu(row, anchor)} />
   );
 
-  const filterName = FILTERS.find(([id]) => id === view.filter)[1].toLowerCase();
+  const filterName = FILTERS.find(([id]) => id === view.filter)[1];
   const empty =
-    view.filter !== "all" ? <Nothing title={`No ${filterName} here`} action="Show all tasks" onAction={() => setView({ filter: "all" })} />
+    view.filter !== "all" ? <Nothing title={`Nothing in “${filterName}”`} action="Show all tasks" onAction={() => setView({ filter: "all" })} />
       : tab === "completed" ? <Nothing title="Nothing completed yet today" />
       : tab === "overdue" ? <Nothing done title="Nothing overdue" />
       : queue.overdue.length ? <Nothing title="Nothing due today" action={`See ${queue.overdue.length} overdue`} onAction={() => setView({ tab: "overdue" })} />
@@ -567,7 +570,7 @@ export default function MyDay({
 
       <section aria-label="Overview" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 min-[1100px]:grid-cols-5">
         <StatCard
-          icon={UserPlus} label="New Leads" value={cards.newLeads.received} unit="today" active={view.filter === "newLeads"} onClick={() => show("newLeads")}
+          icon={UserPlus} label="New Leads" value={cards.newLeads.received} unit="today" active={newToday} onClick={() => show("newToday")}
           sub={cards.newLeads.needContact ? `${cards.newLeads.needContact} need first contact` : "All contacted"} tone={cards.newLeads.needContact ? "text-amber-700" : undefined}
         />
         <StatCard
@@ -575,7 +578,7 @@ export default function MyDay({
           sub={waiting ? "Loading" : cards.replies.late ? `${cards.replies.late} waiting too long` : "None waiting too long"} tone={cards.replies.late && !waiting ? "text-red-700" : undefined}
         />
         <StatCard
-          icon={CalendarDays} label="Consultations" value={cards.consultations.total} unit="today" onClick={() => smooth("sec-consults")}
+          icon={CalendarDays} label="Consultations" value={cards.consultations.total} unit="today" onClick={() => { if (only) setView({ filter: "all", tab: null }); setTimeout(() => smooth("sec-consults"), 60); /* once it is back on the page */ }}
           sub={!cards.consultations.total ? "None scheduled" : [`${cards.consultations.completed} completed`, next && (next.status === "live" ? "one in progress" : `next ${fmtIstTime(next.start)}`), !next && cards.consultations.toRecord > 0 && `${cards.consultations.toRecord} to record`].filter(Boolean).join(" · ")}
         />
         <StatCard
@@ -588,7 +591,7 @@ export default function MyDay({
         />
       </section>
 
-      <section id="sec-consults" aria-labelledby="h-consults" className="scroll-mt-16">
+      {!only && <section id="sec-consults" aria-labelledby="h-consults" className="scroll-mt-16">
         <h2 id="h-consults" className={heading}>Today&apos;s consultations</h2>
         <div className="mt-2 overflow-hidden rounded-lg border border-line">
           <Consultations
@@ -596,13 +599,13 @@ export default function MyDay({
             onMenu={(c, anchor) => setMenu({ anchor, items: [["Reschedule", () => onOpenConsult(c.id, "notes")], ["Record outcome", () => onOpenConsult(c.id, "outcome")], ["Open profile", () => onOpenLead(c.leadId)], c.start <= now ? ["Delete", () => onDeleteConsult(c.id)] : ["Cancel consult", () => onOpenConsult(c.id, "notes")]] })}
           />
         </div>
-      </section>
+      </section>}
 
       <section id="sec-attention" aria-labelledby="h-attention" className="scroll-mt-16">
         <h2 id="h-attention" className={heading}>Needs your attention</h2>
         <div className="mt-2 overflow-hidden rounded-lg border border-line">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-3 py-2">
-            <div role="tablist" aria-label="Tasks" className="flex gap-1">
+            {newToday ? <span id="tab-today" className="px-2.5 text-body font-medium text-brand-strong">{filterName} <span className="text-small font-normal tabular-nums">{waiting ? "" : rows.length}</span></span> : <div role="tablist" aria-label="Tasks" className="flex gap-1">
               {TABS.map(([id, label]) => (
                 <button
                   key={id} type="button" role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="queue-panel" onClick={() => setView({ tab: id })}
@@ -611,7 +614,7 @@ export default function MyDay({
                   {label} <span className={`text-small tabular-nums ${id === "overdue" && rowsIn(id).length ? "font-medium text-red-700" : "font-normal"}`}>{waiting ? "" : rowsIn(id).length}</span>
                 </button>
               ))}
-            </div>
+            </div>}
             <div className="flex w-full min-w-0 gap-2 sm:w-auto">
               {[["filter", "Show", FILTERS], ["sort", "Sort by", Object.entries(SORTS).map(([id, [label]]) => [id, label])]].slice(0, tab === "completed" ? 1 : 2).map(([key, label, options]) => (
                 <select key={key} aria-label={label} value={view[key]} onChange={(e) => setView({ [key]: e.target.value })} className={`h-8 min-w-0 flex-1 rounded-md border bg-white px-2 text-small outline-none sm:flex-none ${key === "filter" && view.filter !== "all" ? "border-brand text-brand-strong" : "border-line-control text-ink-3"}`}>
@@ -626,6 +629,7 @@ export default function MyDay({
         </div>
       </section>
 
+      {!only && <>
       <section aria-labelledby="h-paid">
         <h2 id="h-paid" className={heading}>Paid customer actions</h2>
         {purchasesState === "error" && <div className="mt-2"><Failed onRetry={status.onRetryPurchases}>Couldn&apos;t load purchases, so balances and renewals may be missing.</Failed></div>}
@@ -681,6 +685,7 @@ export default function MyDay({
           ))}
         </dl>
       </section>
+      </>}
     </div>
 
       {menu && (

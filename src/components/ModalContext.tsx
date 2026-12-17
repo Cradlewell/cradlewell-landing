@@ -451,6 +451,7 @@ export const ModalProvider = ({ children }: { children: ReactNode }) => {
                 )}
               </div>
 
+              {step === 3 && <p className="cw-step-trust">By submitting, you agree to receive messages from Cradlewell on WhatsApp.</p>}
               <p className="cw-step-trust">
                 No commitment · We&apos;ll call to confirm · Your details stay private
               </p>

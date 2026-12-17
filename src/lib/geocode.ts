@@ -112,7 +112,7 @@ async function queryNominatim(text: string): Promise<GeoPoint | null> {
  */
 export async function geocodeAddress(address: string): Promise<GeoPoint | null> {
   const trimmed = address.trim();
-  // The Aria chat widget sends a locality picked from a fixed dropdown rather
+  // The Sakhii chat widget sends a locality picked from a fixed dropdown rather
   // than a street address, so a perfectly good value can be one short word
   // ("Hebbal", "Domlur"). Only reject what is too short to be a place name at
   // all; junk like "Call me" is left to Nominatim, which already fails to match

@@ -5,8 +5,10 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
   parseWebhook, signatureValid, windowOpen, isOptOut, isOptIn, last10, toWaNumber, waKey,
-  summarizeTemplate, templateMessage, fillTemplate, templateComponents, linkValue, formAnswers, babyStageFromText, WINDOW_MS,
+  summarizeTemplate, templateMessage, fillTemplate, templateComponents, linkValue, welcomeTemplate, formAnswers, WINDOW_MS,
 } from "../src/lib/whatsapp-core.ts";
+import { babyStageFromText, chatBabyStatus } from "../src/lib/baby-stage.ts";
+import { splitButtons } from "../src/components/crm-v2/whatsapp-inbox.js";
 
 const hook = (value, field = "messages") => ({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field, value }] }] });
 
@@ -155,12 +157,29 @@ test("a video template is sent with its approved sample, if WhatsApp can deliver
     { type: "header", parameters: [{ type: "video", video: { link } }] },
     { type: "body", parameters: [{ type: "text", text: "Asha" }] },
   ]);
-  assert.equal(msg.shown, "[Video]\nHi Asha");
+  assert.equal(msg.shown, "[Video]\nHi Asha\n[Book]");
   // Once uploaded, the sample goes by its WhatsApp id (Meta won't fetch its own sample link)
   const byId = templateMessage({ ...ok, headerMedia: { ...ok.headerMedia, id: "123" } }, ["Asha"], []);
   assert.deepEqual(byId.payload.template.components[0], { type: "header", parameters: [{ type: "video", video: { id: "123" } }] });
   assert.match(tpl(38e6).reason, /38 MB; WhatsApp sends up to 16 MB/);
   assert.match(tpl(0).reason, /Couldn't check its sample video/);
+});
+
+test("every button of a sent template shows in the inbox, in order, and nothing else is read as one", () => {
+  const t = summarizeTemplate({ name: "x", components: [{ type: "BODY", text: "Hi {{1}}" }, { type: "BUTTONS", buttons: [
+    { type: "QUICK_REPLY", text: "Yes, call me" }, { type: "URL", text: "Join", url: "https://meet.google.com/{{1}}" }, { type: "PHONE_NUMBER", text: "Call us", phone_number: "+910000000000" },
+  ] }] });
+  const { text, shown } = templateMessage(t, ["Asha"], ["abc"]);
+  assert.equal(text, "Hi Asha");
+  assert.deepEqual(splitButtons(shown), { body: "Hi Asha", buttons: [{ text: "Yes, call me", url: null }, { text: "Join", url: "https://meet.google.com/abc" }, { text: "Call us", url: null }] });
+  for (const plain of ["[Video]", "Rates [GST included]", "Hi\n[note] see you", ""]) assert.deepEqual(splitButtons(plain), { body: plain, buttons: [] });
+});
+
+test("a new website enquiry gets the welcome for its care stage, with only a plain first name", () => {
+  assert.deepEqual(welcomeTemplate("Expecting", "Asha Rao"), { name: "pregnancy_enquiry_welcome", vars: ["Asha"] });
+  assert.deepEqual(welcomeTemplate("Baby is Born", "K Lokesh"), { name: "postpartum_enquiry_welcome", vars: ["Lokesh"] });
+  assert.equal(welcomeTemplate("", "Asha"), null);
+  assert.deepEqual(welcomeTemplate("Expecting", "https://bad.example 98000").vars, ["there"]);
 });
 
 test("form replies keep their answers, in plain words", () => {
@@ -187,6 +206,14 @@ test("messages the CRM can't fully show still say what they are", () => {
   assert.equal(one({ type: "order", order: { product_items: [{ quantity: "2" }, { quantity: 1 }] } }), "🛒 Placed an order (3 items)");
   assert.equal(one({ type: "system", system: { body: "User A changed from 91 98000 00001 to 91 98000 00002" } }), "ℹ️ User A changed from 91 98000 00001 to 91 98000 00002");
   assert.match(one({ type: "something_new" }), /type "something_new"/);
+});
+
+test("the Sakhii chat's answer picks the right welcome", () => {
+  const picks = (...said) => welcomeTemplate(chatBabyStatus(said), "Asha")?.name ?? null;
+  for (const t of ["Baby is home", "already home", "Yes, home", "She's home", "baby home", "delivered"]) assert.equal(picks("Hi", t, "Night care"), "postpartum_enquiry_welcome", t);
+  for (const t of ["Still expecting", "I'm pregnant, need a nurse at home", "due in March"]) assert.equal(picks("Hi", t, "Day care", "8 AM–4 PM"), "pregnancy_enquiry_welcome", t);
+  assert.equal(picks("Baby is home", "sorry, still expecting"), "pregnancy_enquiry_welcome");
+  assert.equal(picks("I need a nurse at home"), null);
 });
 
 test("care stage from what the customer wrote: born, expecting, or not said", () => {

@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
 import { webmToOgg } from "./webm-to-ogg";
-import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser, leadNumbers, WINDOW_MS } from "./whatsapp-inbox";
+import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser, leadNumbers, splitButtons, WINDOW_MS } from "./whatsapp-inbox";
 import { crmPath } from "@/lib/crm-host";
 import MergeLeads from "./MergeLeads";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
@@ -4187,6 +4187,19 @@ function MessageBody({ m }) {
   return <span className="whitespace-pre-line">{m.text}</span>;
 }
 
+// The buttons the customer got with a template; only a link can be opened from here
+function MessageButtons({ list }) {
+  if (!list.length) return null;
+  const cls = "flex items-center justify-center gap-1.5 px-3 py-1.5 text-body font-medium text-[#027eb5]";
+  return (
+    <div className="-mx-3 mt-1.5 divide-y divide-black/[0.06] border-t border-black/[0.06]">
+      {list.map((b, i) => b.url
+        ? <a key={i} href={b.url} target="_blank" rel="noopener noreferrer" className={`${cls} hover:underline`}><ExternalLink className="h-3.5 w-3.5 shrink-0" /> {b.text}</a>
+        : <div key={i} className={cls}>{b.text}</div>)}
+    </div>
+  );
+}
+
 // The label the server stores with the file ("🎥 Video · caption") says what kind it is
 function ChatMedia({ id, text }) {
   const [failed, setFailed] = useState(false);
@@ -4355,6 +4368,7 @@ function ChatThread({ chat, name, now, scrollKey, query, hitId, canRetry, onRetr
             lastFrom = m.from;
             const failed = m.ticks === "failed";
             const hit = msgMatches(m, query);
+            const { body, buttons } = mine && !m.mediaId && !m.kind ? splitButtons(m.text) : { body: m.text, buttons: [] };
             const tone = mine
               ? `bg-[#E3F4DC] ${grouped ? "" : "rounded-tr-[4px]"}`
               : `bg-white ring-1 ring-inset ring-line ${grouped ? "" : "rounded-tl-[4px]"}`;
@@ -4364,16 +4378,17 @@ function ChatThread({ chat, name, now, scrollKey, query, hitId, canRetry, onRetr
                 <div data-mid={m.id} className={`flex ${mine ? "justify-end" : "justify-start"} ${grouped ? "mt-1" : "mt-3"}`}>
                   <div className="max-w-[78%] md:max-w-[72%]">
                     <div className={`rounded-[10px] px-3 py-1.5 text-body leading-relaxed text-ink whitespace-pre-line break-words ${tone} ${failed ? "ring-1 ring-inset ring-red-300" : ""} ${hit && m.id === hitId ? "outline outline-2 outline-amber-400" : ""}`}>
-                      {!m.mediaId && !m.kind && hit ? <span className="whitespace-pre-line"><Highlight text={m.text} q={query} /></span> : <MessageBody m={m} />}
+                      {!m.mediaId && !m.kind && hit ? <span className="whitespace-pre-line"><Highlight text={body} q={query} /></span> : <MessageBody m={{ ...m, text: body }} />}
                       <div className="mt-0.5 flex items-center justify-end gap-1 text-micro text-ink-4 tabular-nums">
                         {fmtTime(m.at)}
                         {mine && <Ticks state={m.ticks} />}
                       </div>
+                      <MessageButtons list={buttons} />
                     </div>
                     {failed && (
                       <div role="alert" className="mt-1 flex items-center justify-end gap-2 text-caption text-red-700">
                         <span>Not delivered{m.error && m.error !== "Not delivered" ? `: ${m.error}` : ""}</span>
-                        {canRetry && !m.mediaId && m.text && (
+                        {canRetry && !m.mediaId && m.text && !buttons.length && ( /* a template can't go again as plain text */
                           <button onClick={() => onRetry(m.text)} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-300">
                             <RotateCw className="h-3 w-3" /> Send again
                           </button>

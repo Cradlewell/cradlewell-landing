@@ -45,3 +45,7 @@ test("the CRM's own newer interaction is kept when the column is not newer", () 
   assert.equal(l.lastActivity.type, "Call");
   assert.equal(neverContacted(l), false);
 });
+
+test("leads saved under the chat's old name show as Sakhii Chat", () => {
+  assert.equal(dbLeadToUi(row({ source: "Aria Chat" }), ctx).source, "Sakhii Chat");
+});

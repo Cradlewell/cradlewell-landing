@@ -132,7 +132,8 @@ export const MYDAY_RULES = {
 
 export const FILTERS = [
   ["all", "All tasks"],
-  ["newLeads", "New leads"],
+  ["newToday", "New leads today"], // its rows are `newToday`, not part of the queue
+  ["newLeads", "Needs first contact"],
   ["replies", "Customer replies"],
   ["followups", "Follow-ups"],
   ["paid", "Paid customers"],
@@ -444,6 +445,14 @@ export function buildMyDay({ leads = [], followups = [], consults = [], timeline
   for (const c of customers || []) if (c.due > 0 && !chased.has(c.id)) paid.payments.push(row(c.lead, "payment", { id: `due:${c.id}`, type: "Payment", reason: `Payment due · ${rupees(c.due)}` }));
   for (const k of Object.keys(paid)) paid[k] = sortRows(paid[k], "time");
 
+  // 9. Everyone who arrived today, one row each: what's open for them, else their next step
+  const newToday = leads.filter((l) => isToday(l.enquiredAt || l.createdAt)).map((l) => {
+    const openRow = sortRows([...today, ...overdue].filter((x) => x.leadId === l.id))[0];
+    const next = openRow ? null : openTasks.filter((f) => f.leadId === l.id && asDate(f.due)).sort((a, b) => ms(a.due) - ms(b.due))[0];
+    const kind = l.stage === "New" && neverContacted(l) ? "newLead" : "contact";
+    return openRow || (next && taskRow(next)) || row(l, kind, { id: `lead:${l.id}`, reason: kind === "newLead" ? "New lead · needs first contact" : "Already contacted", due: asDate(waitingOf(l)?.reviewAt), createdAt: asDate(l.createdAt) });
+  });
+
   const consultations = todaysConsultations({ consults, leadOf, now, soonMins: r.soonMins });
   const held = consultations.filter((c) => c.status !== "cancelled");
   const of = (id, rows = [...today, ...overdue]) => rows.filter((x) => inFilter(x, id));
@@ -454,11 +463,12 @@ export function buildMyDay({ leads = [], followups = [], consults = [], timeline
   return {
     queue: { today, overdue, completed },
     consultations,
+    newToday,
     paid,
     paidDue: sum(customers || [], (c) => Math.max(0, c.due)),
     unscheduled,
     cards: {
-      newLeads: { received: leads.filter((l) => isToday(l.enquiredAt || l.createdAt)).length, needContact: of("newLeads").length },
+      newLeads: { received: newToday.length, needContact: of("newLeads").length },
       replies: { awaiting: replies.size, late: of("replies").filter((x) => x.late).length },
       consultations: { total: held.length, completed: held.filter((c) => c.status === "completed").length, toRecord: held.filter((c) => c.status === "needsOutcome").length, next: consultations.find((c) => c.next) || null },
       followups: { today: of("followups", today).length, overdue: of("followups", overdue).length },
