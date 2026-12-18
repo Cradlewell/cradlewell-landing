@@ -201,7 +201,7 @@ test("every kind of file keeps its id, so the inbox can open it", () => {
 test("messages the CRM can't fully show still say what they are", () => {
   const one = (m) => parseWebhook(hook({ messages: [{ from: "919800000001", id: "wamid.X" + m.type, timestamp: "1764590000", ...m }] })).messages[0].text;
   assert.equal(one({ type: "unsupported", errors: [{ code: 131051 }], unsupported: { type: "poll_creation" } }), "Sent a poll, but WhatsApp didn't share what it says. Ask them to send it again as text.");
-  assert.match(one({ type: "unsupported", errors: [{ code: 131060 }] }), /^Sent a message, but WhatsApp didn't share/);
+  assert.equal(parseWebhook(hook({ messages: [{ from: "919800000001", id: "wamid.U", timestamp: "1764590000", type: "unsupported", errors: [{ code: 131060 }] }] })).messages.length, 0);
   assert.equal(one({ type: "contacts", contacts: [{ name: { formatted_name: "Dr Rao" }, phones: [{ phone: "+91 98000 00003" }] }] }), "👤 Shared a contact\nDr Rao · +91 98000 00003");
   assert.equal(one({ type: "order", order: { product_items: [{ quantity: "2" }, { quantity: 1 }] } }), "🛒 Placed an order (3 items)");
   assert.equal(one({ type: "system", system: { body: "User A changed from 91 98000 00001 to 91 98000 00002" } }), "ℹ️ User A changed from 91 98000 00001 to 91 98000 00002");

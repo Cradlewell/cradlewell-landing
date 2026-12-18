@@ -190,6 +190,8 @@ export function parseWebhook(body: Json): { messages: InboundMessage[]; statuses
         const sender = m?.from || userId;
         if (!sender || !m?.id) continue;
         if (m.system?.previous_user_id && userId) idChanges.push({ from: String(m.system.previous_user_id), to: String(userId) });
+        // A message WhatsApp won't describe at all is dropped: no chat, no lead (the owner's call)
+        if (m.type === "unsupported" && !UNSUPPORTED[m.unsupported?.type]) continue;
         const profile = profiles.get(String(sender)) ?? profiles.get(String(userId));
         const { text, wantsReply } = messageText(m);
         const ts = Number(m.timestamp);

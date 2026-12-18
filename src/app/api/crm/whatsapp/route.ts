@@ -46,7 +46,8 @@ export async function GET(req: NextRequest) {
   try {
     const [messages, events, optedOut, changedAt] = await Promise.all([
       fetchAllPages<MsgRow>((from, to) => {
-        let q = supabase.from("whatsapp_messages").select("id, wa_phone, direction, message, created_at, received_at, wa_message_id, media_id");
+        // Hides the few saved before the webhook started dropping these
+        let q = supabase.from("whatsapp_messages").select("id, wa_phone, direction, message, created_at, received_at, wa_message_id, media_id").not("message", "like", "Sent a message, but WhatsApp didn%");
         if (fromIso) q = q.gt("received_at", fromIso);
         return q.order("received_at", { ascending: true }).range(from, to);
       }),
