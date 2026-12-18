@@ -221,7 +221,7 @@ function RescheduleDialog({ row, now, onCancel, onSubmit }) {
 
 /* ---------- Pieces ---------- */
 
-function StatCard({ icon: Icon, label, value, unit, sub, tone = "text-ink-4", active, onClick }) {
+function StatCard({ icon: Icon, label, value, active, onClick }) {
   return (
     <button
       type="button" onClick={onClick} aria-pressed={active}
@@ -231,11 +231,7 @@ function StatCard({ icon: Icon, label, value, unit, sub, tone = "text-ink-4", ac
         <span className="text-small leading-4 text-ink-3">{label}</span>
         <span className="-mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-brand-tint text-brand"><Icon className="h-3.5 w-3.5" strokeWidth={1.75} /></span>
       </span>
-      <span className="mt-1 flex items-baseline gap-1.5 tabular-nums">
-        <span className="text-title font-semibold leading-6 text-ink">{value}</span>
-        <span className="truncate text-small text-ink-4">{unit}</span>
-      </span>
-      <span className={`mt-1 text-small leading-4 tabular-nums ${tone}`}>{sub}</span>
+      <span className="mt-1 text-title font-semibold leading-6 tabular-nums text-ink">{value}</span>
     </button>
   );
 }
@@ -375,7 +371,6 @@ function Consultations({ list, now, onOpen, onConsult, onWhatsApp, onMenu }) {
 
 function Revenue({ revenue, onEdit }) {
   const pct = Math.round((revenue.amount / revenue.target) * 100);
-  const left = revenue.target - revenue.amount;
   return (
     <button type="button" onClick={onEdit} title="Money received on deals closed this month. Click to change the target." className="w-full rounded-lg border border-line px-3.5 py-2.5 text-left transition-colors duration-150 hover:border-line-strong sm:w-[280px]">
       <span className="block text-small leading-4 text-ink-3">{revenue.month} Revenue</span>
@@ -386,7 +381,6 @@ function Revenue({ revenue, onEdit }) {
         </span>
         <span className="text-small tabular-nums text-ink-3">{pct}%</span>
       </span>
-      <span className="mt-1 block text-small leading-4 tabular-nums text-ink-4">{left > 0 ? `${fmtINR(left)} remaining` : "Target reached"}</span>
     </button>
   );
 }
@@ -405,6 +399,7 @@ export default function MyDay({
   const [view, setViewState] = useState(kept);
   const setView = (x) => setViewState((v) => (kept = { ...v, ...x }));
   const [dialog, setDialog] = useState(null); // { type: "outcome" | "reschedule", row }
+  const [consultsOpen, setConsultsOpen] = useState(false);
   const [menu, setMenu] = useState(null); // { anchor, items: [[label, fn]] }
   const closeMenu = useCallback(() => setMenu(null), []);
   const alive = useRef(true);
@@ -542,7 +537,6 @@ export default function MyDay({
       : queue.overdue.length ? <Nothing title="Nothing due today" action={`See ${queue.overdue.length} overdue`} onAction={() => setView({ tab: "overdue" })} />
       : <Nothing done title="You're all caught up." text="No pending actions for today." />;
 
-  const next = cards.consultations.next;
   const recent = unscheduled.filter((u) => u.recent).length;
   const figures = [
     ["Calls made", metrics.calls], ["Replies handled", waiting ? "–" : metrics.replies], ["Tasks completed", metrics.tasks], ["Consultations booked", metrics.booked],
@@ -556,9 +550,6 @@ export default function MyDay({
         <div className="min-w-0">
           <div className="text-small leading-4 text-ink-4">{fmtIstLongDate(now)}</div>
           <h1 className="mt-1 text-title font-semibold tracking-[-0.01em] text-ink">{istGreeting(now)}{name ? `, ${name}` : ""}</h1>
-          <p className="mt-1 text-body tabular-nums text-ink-3">
-            {count(queue.today.length, "action")} due today · <span className={queue.overdue.length ? "text-red-700" : ""}>{queue.overdue.length} overdue</span> · {count(cards.consultations.total, "consultation")}
-          </p>
         </div>
         <Revenue revenue={revenue} onEdit={onEditTarget} />
       </header>
@@ -568,31 +559,32 @@ export default function MyDay({
 
       <section aria-label="Overview" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 min-[1100px]:grid-cols-4">
         <StatCard
-          icon={UserPlus} label="New Leads" value={cards.newLeads.received} unit="today" active={newToday} onClick={() => show("newToday")}
-          sub={cards.newLeads.needContact ? `${cards.newLeads.needContact} need first contact` : "All contacted"} tone={cards.newLeads.needContact ? "text-amber-700" : undefined}
+          icon={UserPlus} label="New Leads" value={cards.newLeads.received} active={newToday} onClick={() => show("newToday")}
         />
         <StatCard
-          icon={MessageCircle} label="Customer Replies" value={waiting ? "–" : cards.replies.awaiting} unit="awaiting" active={view.filter === "replies"} onClick={() => show("replies")}
-          sub={waiting ? "Loading" : cards.replies.late ? `${cards.replies.late} waiting too long` : "None waiting too long"} tone={cards.replies.late && !waiting ? "text-red-700" : undefined}
+          icon={MessageCircle} label="Customer Replies" value={waiting ? "–" : cards.replies.awaiting} active={view.filter === "replies"} onClick={() => show("replies")}
         />
         <StatCard
-          icon={CalendarDays} label="Consultations" value={cards.consultations.total} unit="today" onClick={() => { if (only) setView({ filter: "all", tab: null }); setTimeout(() => smooth("sec-consults"), 60); /* once it is back on the page */ }}
-          sub={!cards.consultations.total ? "None scheduled" : [`${cards.consultations.completed} completed`, next && (next.status === "live" ? "one in progress" : `next ${fmtIstTime(next.start)}`), !next && cards.consultations.toRecord > 0 && `${cards.consultations.toRecord} to record`].filter(Boolean).join(" · ")}
+          icon={CalendarDays} label="Consultations" value={cards.consultations.total} onClick={() => { if (only) setView({ filter: "all", tab: null }); setConsultsOpen(true); setTimeout(() => smooth("sec-consults"), 60); /* once it is back on the page */ }}
         />
         <StatCard
-          icon={ListChecks} label="Follow-ups" value={cards.followups.today} unit="due today" active={view.filter === "followups"} onClick={() => show("followups")}
-          sub={cards.followups.overdue ? `${cards.followups.overdue} overdue` : "None overdue"} tone={cards.followups.overdue ? "text-red-700" : undefined}
+          icon={ListChecks} label="Follow-ups" value={cards.followups.today} active={view.filter === "followups"} onClick={() => show("followups")}
         />
       </section>
 
       {!only && <section id="sec-consults" aria-labelledby="h-consults" className="scroll-mt-16">
-        <h2 id="h-consults" className={heading}>Today&apos;s consultations</h2>
-        <div className="mt-2 overflow-hidden rounded-lg border border-line">
+        <h2 id="h-consults" className={heading}>
+          <button type="button" onClick={() => setConsultsOpen((o) => !o)} aria-expanded={consultsOpen} aria-controls="consults-list" className="flex items-center gap-1.5 rounded-md hover:text-brand-strong">
+            Today&apos;s consultations <span className="font-normal tabular-nums text-ink-4">({consultations.length})</span>
+            <ChevronDown className={`h-4 w-4 transition-transform duration-150 ${consultsOpen ? "rotate-180" : ""}`} strokeWidth={1.75} />
+          </button>
+        </h2>
+        {consultsOpen && <div id="consults-list" className="mt-2 overflow-hidden rounded-lg border border-line">
           <Consultations
             list={consultations} now={now} onOpen={onOpenLead} onConsult={onOpenConsult} onWhatsApp={onOpenChat}
             onMenu={(c, anchor) => setMenu({ anchor, items: [["Reschedule", () => onOpenConsult(c.id, "notes")], ["Record outcome", () => onOpenConsult(c.id, "outcome")], ["Open profile", () => onOpenLead(c.leadId)], c.start <= now ? ["Delete", () => onDeleteConsult(c.id)] : ["Cancel consult", () => onOpenConsult(c.id, "notes")]] })}
           />
-        </div>
+        </div>}
       </section>}
 
       <section id="sec-attention" aria-labelledby="h-attention" className="scroll-mt-16">
