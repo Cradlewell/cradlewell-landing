@@ -9185,8 +9185,8 @@ const BUILTIN_VIEWS = [
     match: (l) => l.stage === "Deferred", sort: { field: "deferred", dir: "asc" },
   },
   {
-    id: "unscheduled", label: "No next action", icon: CalendarClock, note: "open leads with nothing planned",
-    desc: "Open leads with no follow-up, consultation or waiting date, most recently active first. Select some to set a follow-up for all of them.",
+    id: "unscheduled", label: "No next action", icon: CalendarClock, note: "recent open leads with nothing planned",
+    desc: "Open leads active in the last 30 days with no follow-up, consultation or waiting date, most recently active first. Select some to set a follow-up for all of them.",
     match: (l, x) => x.unscheduled.has(l.id), sort: { field: "last", dir: "desc" },
   },
 ];
@@ -10239,7 +10239,7 @@ function CRMApp({ initial }) {
 
   // Saved views: live counts (recomputed each minute or when leads/chats change)
   const minuteTick = Math.floor(now / 60000);
-  const viewCtx = useMemo(() => ({ ...savedViewCtx(leads, chats, Date.now()), unscheduled: new Set(day.unscheduled.map((u) => u.leadId)) }), [leads, chats, day.unscheduled, minuteTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const viewCtx = useMemo(() => ({ ...savedViewCtx(leads, chats, Date.now()), unscheduled: new Set(day.unscheduled.filter((u) => u.recent).map((u) => u.leadId)) }), [leads, chats, day.unscheduled, minuteTick]); // eslint-disable-line react-hooks/exhaustive-deps
   const allViews = [...BUILTIN_VIEWS.filter((v) => v.id !== "payment" || hasStage("Payment pending")), ...customViews];
   const viewRowMatch = useCallback(
     // Custom views put their filters into the Leads filter chips, so the row check only adds the built-in base

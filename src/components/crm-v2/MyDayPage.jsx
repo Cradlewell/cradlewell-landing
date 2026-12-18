@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle, ArrowRight, Baby, CalendarCheck, CalendarClock, CalendarDays, CalendarPlus, Check, ChevronDown, CircleCheck, Clock, HeartHandshake,
-  IndianRupee, ListChecks, MessageCircle, MoreHorizontal, RefreshCw, TriangleAlert, UserPlus, Wallet,
+  IndianRupee, ListChecks, MessageCircle, MoreHorizontal, RefreshCw, TriangleAlert, UserPlus,
 } from "lucide-react";
 import { Field, FixedMenu, MenuItem, Modal, SecondaryButton, WhatsAppIcon, btn, buildTimeline, fmtINR, inputCls, uid, waText } from "./ui";
 import { LOST_REASONS, flush, isStashed, retryStash } from "./data";
@@ -275,19 +275,6 @@ function Failed({ children, onRetry }) {
 
 const servicesOf = (row) => (row.customer ? groupServices(row.customer.services).map((g) => g.name) : row.lead.services || []).join(", ");
 
-// For the paid boxes: what they bought, what's left of it, when it ends and what's owed, minus what the line above already says
-function purchaseLine(row) {
-  const c = row.customer;
-  if (!c) return "";
-  const s = c.services.find((x) => x.id === row.serviceId);
-  return [
-    s ? s.name : servicesOf(row),
-    s?.left != null && row.kind !== "extension" && `${count(s.left, s.unit)} left`,
-    s?.expiry && `ends ${fmtIstDay(`${s.expiry}T12:00:00+05:30`, new Date())}`,
-    c.due > 0 && row.kind !== "payment" && `${fmtINR(c.due)} due`,
-  ].filter((x) => x && !row.reason.includes(x)).join(" · ");
-}
-
 function whenText(row, now) {
   if (row.doneAt) return { text: fmtIstTime(row.doneAt), cls: "text-ink-4" };
   if (row.overdueBy) return { text: `Overdue ${fmtSpan(row.overdueBy)}`, cls: "text-red-700 font-medium", title: dueText(row, now) };
@@ -404,13 +391,6 @@ function Revenue({ revenue, onEdit }) {
   );
 }
 
-const PAID_BOXES = [
-  ["nursing", "Nursing Extensions", RefreshCw, "Nothing ending soon."],
-  ["sessions", "Expert Session Renewals", CalendarCheck, "Nobody is running low on sessions."],
-  ["payments", "Outstanding Payments", IndianRupee, "Nothing is outstanding."],
-  ["checkins", "Customer Check-ins", HeartHandshake, "No check-ins planned."],
-];
-
 /* ---------- The page ---------- */
 
 /**
@@ -421,7 +401,7 @@ export default function MyDay({
   day, now, name, revenue, leads, followups, timelines, status, chatsState, purchasesState, setFollowups, setLeads, setTimelines, showToast,
   onOpenLead, onOpenConsult, onDeleteConsult, onDeleteLead, setRules, dismissToast, onOpenChat, onStage, onStageForm, onCustomerForm, onReviewUnscheduled, onEditTarget,
 }) {
-  const { queue, cards, consultations, paid, metrics, unscheduled } = day;
+  const { queue, cards, consultations, metrics, unscheduled } = day;
   const [view, setViewState] = useState(kept);
   const setView = (x) => setViewState((v) => (kept = { ...v, ...x }));
   const [dialog, setDialog] = useState(null); // { type: "outcome" | "reschedule", row }
@@ -563,8 +543,6 @@ export default function MyDay({
       : <Nothing done title="You're all caught up." text="No pending actions for today." />;
 
   const next = cards.consultations.next;
-  const box = PAID_BOXES.find(([id]) => id === view.paid);
-  const dueNow = (list) => list.filter((r) => r.overdueBy || (r.due && fmtIstDay(r.due, now) === "Today")).length;
   const recent = unscheduled.filter((u) => u.recent).length;
   const figures = [
     ["Calls made", metrics.calls], ["Replies handled", waiting ? "–" : metrics.replies], ["Tasks completed", metrics.tasks], ["Consultations booked", metrics.booked],
@@ -588,7 +566,7 @@ export default function MyDay({
       {status.error && <Failed onRetry={status.onRetry}>Couldn&apos;t refresh. This is the data from {fmtIstTime(status.updatedAt)}.</Failed>}
       {chatsState === "error" && <Failed onRetry={status.onRetryChats}>Couldn&apos;t load WhatsApp messages, so customer replies may be out of date.</Failed>}
 
-      <section aria-label="Overview" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 min-[1100px]:grid-cols-5">
+      <section aria-label="Overview" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 min-[1100px]:grid-cols-4">
         <StatCard
           icon={UserPlus} label="New Leads" value={cards.newLeads.received} unit="today" active={newToday} onClick={() => show("newToday")}
           sub={cards.newLeads.needContact ? `${cards.newLeads.needContact} need first contact` : "All contacted"} tone={cards.newLeads.needContact ? "text-amber-700" : undefined}
@@ -604,10 +582,6 @@ export default function MyDay({
         <StatCard
           icon={ListChecks} label="Follow-ups" value={cards.followups.today} unit="due today" active={view.filter === "followups"} onClick={() => show("followups")}
           sub={cards.followups.overdue ? `${cards.followups.overdue} overdue` : "None overdue"} tone={cards.followups.overdue ? "text-red-700" : undefined}
-        />
-        <StatCard
-          icon={Wallet} label="Paid Customer Actions" value={cards.paid.customers} unit={cards.paid.customers === 1 ? "customer" : "customers"} active={view.filter === "paid"} onClick={() => show("paid")}
-          sub={cards.paid.customers ? `${count(cards.paid.renewals, "renewal")} · ${count(cards.paid.other, "other action")}` : "Nothing due today"}
         />
       </section>
 
@@ -651,44 +625,16 @@ export default function MyDay({
       </section>
 
       {!only && <>
-      <section aria-labelledby="h-paid">
-        <h2 id="h-paid" className={heading}>Paid customer actions</h2>
-        {purchasesState === "error" && <div className="mt-2"><Failed onRetry={status.onRetryPurchases}>Couldn&apos;t load purchases, so balances and renewals may be missing.</Failed></div>}
-        <div className="mt-2 overflow-hidden rounded-lg border border-line">
-          <div className="grid grid-cols-2 gap-px bg-line lg:grid-cols-4">
-            {PAID_BOXES.map(([id, label, Icon]) => {
-              const on = view.paid === id;
-              const list = paid[id];
-              const due = dueNow(list);
-              return (
-                <button key={id} type="button" aria-expanded={on} aria-controls="paid-list" onClick={() => setView({ paid: on ? null : id })} className={`min-w-0 px-3 py-2.5 text-left transition-colors duration-150 ${on ? "bg-brand-tint" : "bg-white hover:bg-surface-subtle"}`}>
-                  <span className="flex items-center gap-1.5 text-small leading-4 text-ink-3"><Icon className="h-3.5 w-3.5 shrink-0 text-brand" strokeWidth={1.75} /><span className="truncate" title={label}>{label}</span></span>
-                  <span className="mt-1 flex flex-wrap items-baseline gap-x-2 tabular-nums">
-                    <span className="text-title-sm font-semibold text-ink">{purchasesState === "loading" ? "–" : new Set(list.map((r) => r.leadId)).size}</span>
-                    <span className={`text-small ${due ? "text-amber-700" : "text-ink-4"}`}>{id === "payments" && day.paidDue > 0 ? `${fmtINR(day.paidDue)} total` : due ? `${due} due now` : list.length ? "none due today" : ""}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          {box && (
-            <div id="paid-list" className="border-t border-line">
-              {purchasesState === "loading" ? <Skeleton rows={2} /> : <Rows key={box[0]} rows={paid[box[0]]} empty={<Nothing title={box[3]} />} render={(r) => taskRow(r, purchaseLine(r))} />}
-            </div>
-          )}
-        </div>
-      </section>
-
       <section aria-labelledby="h-unscheduled">
         <h2 id="h-unscheduled" className="sr-only">Unscheduled leads</h2>
-        {unscheduled.length === 0 ? (
-          <div className="flex items-center gap-2 rounded-lg border border-line px-3 py-2.5 text-body text-ink-3"><CircleCheck className="h-4 w-4 text-emerald-600" strokeWidth={1.75} /> Every open lead has a next action.</div>
+        {recent === 0 ? (
+          <div className="flex items-center gap-2 rounded-lg border border-line px-3 py-2.5 text-body text-ink-3"><CircleCheck className="h-4 w-4 text-emerald-600" strokeWidth={1.75} /> Every recent lead has a next action.</div>
         ) : (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-line px-3 py-2.5">
             <CalendarClock className="h-4 w-4 shrink-0 text-brand" strokeWidth={1.75} aria-hidden="true" />
             <div className="min-w-0 flex-1 text-body text-ink-2">
-              <span className="font-semibold tabular-nums">{count(unscheduled.length, "lead")}</span> without a scheduled next action
-              <div className="text-small leading-4 tabular-nums text-ink-4">{recent} active in the last 30 days · {unscheduled.length - recent} older</div>
+              <span className="font-semibold tabular-nums">{count(recent, "recent lead")}</span> without a scheduled next action
+              <div className="text-small leading-4 text-ink-4">Active in the last 30 days</div>
             </div>
             <button type="button" onClick={onReviewUnscheduled} className={small()}>Review leads <ArrowRight className="h-3.5 w-3.5" /></button>
           </div>
