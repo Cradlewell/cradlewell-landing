@@ -10211,6 +10211,7 @@ function CRMApp({ initial }) {
     });
   };
   const [consultRequest, setConsultRequest] = useState(null);
+  const [deletingLead, setDeletingLead] = useState(null); // asked from My day's row menu
   const openConsult = (id, mode) => {
     setConsultRequest({ id, mode, key: Date.now() });
     setActiveNav("consultations");
@@ -10414,6 +10415,7 @@ function CRMApp({ initial }) {
 
         <main id="main" tabIndex={-1} className="outline-none">
           {activeNav === "my-day" ? (
+            <>
             <MyDay
               day={day}
               now={now}
@@ -10432,6 +10434,9 @@ function CRMApp({ initial }) {
               onOpenLead={openLeadRecord}
               onOpenConsult={openConsult}
               onDeleteConsult={deleteConsult}
+              onDeleteLead={(id) => setDeletingLead(leads.find((l) => l.id === id) || null)}
+              setRules={(fn) => setSettings((s) => ({ ...s, myday: fn(s.myday || {}) }))}
+              dismissToast={dismissToast}
               onOpenChat={openChat}
               onStage={applyStage}
               onStageForm={(row, stage, outcome) => setPendingStage({ id: row.leadId, stage, row, outcome })}
@@ -10439,6 +10444,22 @@ function CRMApp({ initial }) {
               onReviewUnscheduled={() => openView(BUILTIN_VIEW.unscheduled)}
               onEditTarget={() => { setSettingsPageRequest({ page: "targets", key: Date.now() }); setActiveNav("settings"); }}
             />
+            {deletingLead && (
+              <DeleteLeadModal
+                lead={deletingLead}
+                followups={followups}
+                consults={consults}
+                onCancel={() => setDeletingLead(null)}
+                onConfirm={() => {
+                  const l = deletingLead;
+                  const at = leads.findIndex((x) => x.id === l.id);
+                  setDeletingLead(null);
+                  setLeads((prev) => prev.filter((x) => x.id !== l.id));
+                  showToast(`Deleted ${l.name}`, () => { setLeads((prev) => restoreLead(prev, l, at)); dismissToast(); });
+                }}
+              />
+            )}
+            </>
           ) : activeNav === "customers" ? (
             <CustomersPage
               leads={leads}

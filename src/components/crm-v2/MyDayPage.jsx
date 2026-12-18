@@ -11,7 +11,7 @@ import { Field, FixedMenu, MenuItem, Modal, SecondaryButton, WhatsAppIcon, btn, 
 import { LOST_REASONS, flush, isStashed, retryStash } from "./data";
 import { careText, groupServices } from "./customers";
 import {
-  FILTERS, NOT_RENEWING_REASONS, OUTCOMES, SORTS, applyOutcome, dueText, fmtIstDay, fmtIstLongDate, fmtIstTime, fmtIstWhen, fmtSpan, fromIstInput, inDaysAt, inFilter,
+  FILTERS, NOT_RENEWING_REASONS, OUTCOMES, SORTS, applyOutcome, backlogOf, dueText, fmtIstDay, fmtIstLongDate, fmtIstTime, fmtIstWhen, fmtSpan, fromIstInput, inDaysAt, inFilter,
   istGreeting, lastContactOf, lastContactText, laterToday, outcomeProblem, outcomesFor, snoozeTask, sortRows, toIstInput, tomorrowAt,
 } from "./myday";
 
@@ -419,7 +419,7 @@ const PAID_BOXES = [
  */
 export default function MyDay({
   day, now, name, revenue, leads, followups, timelines, status, chatsState, purchasesState, setFollowups, setLeads, setTimelines, showToast,
-  onOpenLead, onOpenConsult, onDeleteConsult, onOpenChat, onStage, onStageForm, onCustomerForm, onReviewUnscheduled, onEditTarget,
+  onOpenLead, onOpenConsult, onDeleteConsult, onDeleteLead, setRules, dismissToast, onOpenChat, onStage, onStageForm, onCustomerForm, onReviewUnscheduled, onEditTarget,
 }) {
   const { queue, cards, consultations, paid, metrics, unscheduled } = day;
   const [view, setViewState] = useState(kept);
@@ -516,6 +516,25 @@ export default function MyDay({
     showToast(`${row.name} removed from customer replies`);
   };
 
+  // One-off clear-out of everything from before today. Leads stay; undo puts it all back.
+  const backlog = backlogOf(queue, now);
+  const clearBacklog = () => {
+    const { taskIds, replyLeadIds, waitLeadIds, newLeadsSince } = backlog;
+    const before = new Map(leads.filter((l) => replyLeadIds.includes(l.id) || waitLeadIds.includes(l.id)).map((l) => [l.id, l]));
+    const at = new Date();
+    let rules;
+    setFollowups((fs) => fs.map((f) => (taskIds.includes(f.id) && f.status === "open" ? { ...f, status: "cancelled", closedBy: "Cleared from My day", completedAt: at } : f)));
+    setLeads((ls) => ls.map((l) => (!before.has(l.id) ? l : { ...l, ...(replyLeadIds.includes(l.id) ? { needsReply: false } : {}), ...(waitLeadIds.includes(l.id) ? { waiting: null } : {}) })));
+    setRules((r) => { rules = r; return { ...r, newLeadsSince }; });
+    setDialog(null);
+    showToast(`Cleared ${backlog.rows.length} older item${backlog.rows.length === 1 ? "" : "s"} from My day`, () => {
+      setFollowups((fs) => fs.map((f) => (taskIds.includes(f.id) && f.closedBy === "Cleared from My day" ? { ...f, status: "open", closedBy: null, completedAt: null } : f)));
+      setLeads((ls) => ls.map((l) => (before.has(l.id) ? { ...l, needsReply: before.get(l.id).needsReply, waiting: before.get(l.id).waiting } : l)));
+      setRules(() => rules);
+      dismissToast();
+    });
+  };
+
   /* ----- rows ----- */
 
   const record = (row) => (row.consultId ? onOpenConsult(row.consultId, "outcome") : setDialog({ type: "outcome", row }));
@@ -528,6 +547,7 @@ export default function MyDay({
         row.customer?.due > 0 && ["Record payment", () => onCustomerForm(row.leadId, "payment")],
         ["Open profile", () => onOpenLead(row.leadId)],
         row.consultId && ["Delete consultation", () => onDeleteConsult(row.consultId)],
+        row.lead?.stage !== "Won" && ["Delete lead", () => onDeleteLead(row.leadId)],
       ].filter(Boolean),
     });
   const taskRow = (row, line) => (
@@ -616,6 +636,7 @@ export default function MyDay({
               ))}
             </div>}
             <div className="flex w-full min-w-0 gap-2 sm:w-auto">
+              {!waiting && backlog.rows.length > 0 && <button type="button" onClick={() => setDialog({ type: "clear" })} className={small("ghost")}>Clear older items ({backlog.rows.length})</button>}
               {[["filter", "Show", FILTERS], ["sort", "Sort by", Object.entries(SORTS).map(([id, [label]]) => [id, label])]].slice(0, tab === "completed" ? 1 : 2).map(([key, label, options]) => (
                 <select key={key} aria-label={label} value={view[key]} onChange={(e) => setView({ [key]: e.target.value })} className={`h-8 min-w-0 flex-1 rounded-md border bg-white px-2 text-small outline-none sm:flex-none ${key === "filter" && view.filter !== "all" ? "border-brand text-brand-strong" : "border-line-control text-ink-3"}`}>
                   {options.map(([id, text]) => <option key={id} value={id}>{text}</option>)}
@@ -698,6 +719,18 @@ export default function MyDay({
           key={dialog.row.id} row={dialog.row} now={now} lastContact={lastContactOf(dialog.row.lead, timelines[dialog.row.leadId])}
           onCancel={() => setDialog(null)} onSubmit={(o) => submitOutcome(dialog.row, o)} onHandoff={(to, outcome) => handoff(dialog.row, to, outcome)}
         />
+      )}
+      {dialog?.type === "clear" && (
+        <Modal title={`Clear ${backlog.rows.length} older item${backlog.rows.length === 1 ? "" : "s"}?`} onClose={() => setDialog(null)} width={420}>
+          <div className="space-y-2 p-5 text-body text-ink-2">
+            <p>Everything on this list from before today comes off My day: old follow-ups are closed, old chats are marked as needing no reply, and older new leads stop showing here.</p>
+            <p className="text-small leading-4 text-ink-4">No lead is deleted, and money owed and consultations stay. Anything new from today still shows. You can undo for a few seconds.</p>
+          </div>
+          <div className="flex justify-end gap-2 px-5 pb-5">
+            <SecondaryButton onClick={() => setDialog(null)}>Cancel</SecondaryButton>
+            <button type="button" onClick={clearBacklog} className={btn("primary")}>Clear</button>
+          </div>
+        </Modal>
       )}
       {dialog?.type === "reschedule" && <RescheduleDialog key={dialog.row.id} row={dialog.row} now={now} onCancel={() => setDialog(null)} onSubmit={(at, id) => submitReschedule(dialog.row, at, id)} />}
     </>

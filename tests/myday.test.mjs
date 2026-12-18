@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildMyDay, applyOutcome, outcomeProblem, outcomesFor, snoozeTask, reconcileTasks, followUpDatesToTasks, sortRows, inFilter, replyOf,
+  buildMyDay, backlogOf, applyOutcome, outcomeProblem, outcomesFor, snoozeTask, reconcileTasks, followUpDatesToTasks, sortRows, inFilter, replyOf,
   istDayDiff, istDayStart, fromIstInput, laterToday, tomorrowAt, balanceOf, FILTERS, OUTCOMES, TASK_KINDS,
 } from "../src/components/crm-v2/myday.js";
 import { buildCustomers, careText, syncCustomerTasks, DEFAULT_RULES } from "../src/components/crm-v2/customers.js";
@@ -23,6 +23,23 @@ const open = (d) => [...d.queue.today, ...d.queue.overdue];
 // said: ["lead" | "agent", text, time]
 const chat = (leadId, said, extra = {}) => ({ leadId, status: "open", optedOut: false, messages: said.map(([from, text, at]) => ({ from, text, at: ist(at) })), ...extra });
 const fresh = { stage: "New", createdAt: ist("2026-11-17T09:00:00"), lastActivity: { none: true } };
+
+test("clearing the backlog leaves only what came up today", () => {
+  const leads = [
+    lead("old", { ...fresh, createdAt: ist("2026-11-16T09:00:00") }), lead("new", fresh),
+    lead("late"), lead("soon"), lead("asked", { needsReply: true }), lead("owes"),
+  ];
+  const followups = [task("t1", "late", ist("2026-11-16T10:00:00")), task("t2", "soon", ist("2026-11-17T10:00:00")), task("t3", "owes", ist("2026-11-15T10:00:00"), { type: "Payment" })];
+  const chats = [chat("asked", [["lead", "Is a nurse free?", "2026-11-16T18:00:00"]])];
+  const b = backlogOf(day({ leads, followups, chats }).queue, NOW);
+  assert.deepEqual(b.rows.map((x) => x.leadId).sort(), ["asked", "late", "old"]);
+  const after = day({
+    leads: leads.map((l) => (b.replyLeadIds.includes(l.id) ? { ...l, needsReply: false } : l)),
+    followups: followups.map((f) => (b.taskIds.includes(f.id) ? { ...f, status: "cancelled" } : f)),
+    chats, rules: { newLeadsSince: new Date(b.newLeadsSince).toISOString() },
+  });
+  assert.deepEqual(open(after).map((x) => x.leadId).sort(), ["new", "owes", "soon"]);
+});
 
 test("a task due later today is under Today, a past one under Overdue, never both", () => {
   const leads = [lead("a"), lead("b")];

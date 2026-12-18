@@ -291,6 +291,21 @@ const usablePhone = (l) => !!l.waUserId || String(l.phone || "").replace(/\D/g, 
  * chats: buildChats(...) of ./whatsapp-inbox.js; customers: buildCustomers(...) of
  * ./customers.js, or null until purchases have loaded.
  */
+// Everything on My day's list that came up before today, for a one-off clear-out. Money owed
+// and consultations stay: they're cleared by recording the payment or the outcome.
+export function backlogOf(queue, now = new Date()) {
+  const start = ms(istDayStart(now));
+  const rows = [...queue.today, ...queue.overdue].filter((x) => x.kind !== "payment" && !x.consultId && ms(x.since || x.due) < start);
+  const of = (test) => rows.filter(test).map((x) => x.leadId);
+  return {
+    rows,
+    taskIds: rows.map((x) => x.taskId).filter(Boolean),
+    replyLeadIds: of((x) => x.kind === "reply"),
+    waitLeadIds: of((x) => x.kind === "review"),
+    newLeadsSince: start, // new leads with no first contact before this stay off My day
+  };
+}
+
 export function buildMyDay({ leads = [], followups = [], consults = [], timelines = {}, chats = [], customers = null, now = new Date(), rules = {} } = {}) {
   const r = { ...MYDAY_RULES, ...rules };
   const t = ms(now);
@@ -361,7 +376,7 @@ export function buildMyDay({ leads = [], followups = [], consults = [], timeline
   for (const l of leads) {
     if (l.stage !== "New" || !neverContacted(l) || hasAction.has(l.id)) continue;
     const at = asDate(l.createdAt);
-    if (!at || at < r.newLeadsSince || !usablePhone(l)) continue;
+    if (!at || ms(at) < ms(r.newLeadsSince) || !usablePhone(l)) continue; // saved settings bring the date back as text
     hasAction.add(l.id);
     today.push(row(l, "newLead", { id: `new:${l.id}`, reason: "New lead · needs first contact", since: at, createdAt: at }));
   }
