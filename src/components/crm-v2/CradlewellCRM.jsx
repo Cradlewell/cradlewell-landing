@@ -4116,7 +4116,12 @@ const CHAT_TAG_STYLES = {
   Callback: "bg-surface-hover text-ink-3",
 };
 
-const chatName = (c, leads) => (c.leadId ? leads.find((l) => l.id === c.leadId)?.name : c.contact?.name) || "Unknown";
+// Leads made before anyone knew the name: show their number so they can be told apart
+const PLACEHOLDER_NAMES = new Set(["whatsapp user", "whatsapp contact"]);
+const chatName = (c, leads) => {
+  const n = c.leadId ? leads.find((l) => l.id === c.leadId)?.name : c.contact?.name;
+  return (n && PLACEHOLDER_NAMES.has(n.trim().toLowerCase()) ? showPhone(c.phone) : n) || "Unknown";
+};
 const lastMessage = (c) => [...c.messages].reverse().find((m) => m.from !== "event");
 
 const waitTone = (ms) => {
@@ -4520,7 +4525,7 @@ function InboxDetails({ chat, lead, now, actions, timeline, followups, setFollow
         <div className="mt-5 border-t border-line-subtle pt-4">
           <div className="text-body">Not a lead yet</div>
           <div className="mt-1 text-small text-ink-4">Add this contact to track the conversation in the CRM.</div>
-          <PrimaryButton onClick={onCreateLead} className="mt-3 inline-flex items-center gap-1.5"><Plus className="h-3.5 w-3.5" /> Create lead</PrimaryButton>
+          <PrimaryButton onClick={() => onCreateLead()} className="mt-3 inline-flex items-center gap-1.5"><Plus className="h-3.5 w-3.5" /> Create lead</PrimaryButton>
         </div>
       </div>
     );
@@ -4744,6 +4749,7 @@ function InboxDetails({ chat, lead, now, actions, timeline, followups, setFollow
 const INBOX_FILTERS = [
   { id: "all", label: "All", fn: () => true },
   { id: "unread", label: "Unread", fn: (c) => c.unread },
+  { id: "reply", label: "Needs reply", fn: (c) => needsHumanReply(c) }, // customer wrote last, opened or not
 ];
 
 // Sends through /api/crm/whatsapp (or books through /api/crm/cal). Errors carry the server's own wording.
@@ -4765,7 +4771,9 @@ async function postWa(body, url = "/api/crm/whatsapp") {
 const fillTpl = (body, vars) => String(body || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => (vars[Number(n) - 1] || "").trim() || `{{${n}}}`);
 let templatesCache = null; // shown at once while the latest list loads
 
-function TemplateDialog({ chat, lead, name, onClose, onSent }) {
+function TemplateDialog({ chat, lead, name, onClose, onSent, onCreateLead }) {
+  const [who, setWho] = useState(""); // a new number's name: adds them as a lead once the template is sent
+  const firstOf = (n) => (n.trim() ? firstName({ name: n.trim() }) : "");
   const [state, setState] = useState(() => (templatesCache ? { list: templatesCache, error: null, fresh: false } : null));
   const [pick, setPick] = useState(null);
   const [vars, setVars] = useState([]);
@@ -4789,7 +4797,7 @@ function TemplateDialog({ chat, lead, name, onClose, onSent }) {
     setPick(t);
     setError(null);
     // {{1}} is the customer's first name, unless the chat only has a phone number
-    const first = /^[+\d]/.test(String(name || "").trim()) ? "" : firstName({ name });
+    const first = who.trim() ? firstOf(who) : /^[+\d]/.test(String(name || "").trim()) ? "" : firstName({ name });
     setVars(Array.from({ length: t.params }, (_, i) => (i === 0 ? first : "")));
     setLinks((t.links || []).map(() => ""));
   };
@@ -4804,6 +4812,7 @@ function TemplateDialog({ chat, lead, name, onClose, onSent }) {
     try {
       const j = await postWa({ action: "template", phone: chat.phone, name: pick.name, language: pick.language, vars, links });
       onSent(j, j.message?.message || fillTpl(pick.body, vars));
+      if (!lead && who.trim()) onCreateLead(who.trim(), new Date(j.message?.created_at || Date.now()));
       onClose();
     } catch (err) {
       setError(err.message);
@@ -4820,6 +4829,12 @@ function TemplateDialog({ chat, lead, name, onClose, onSent }) {
         <p className="text-body text-ink-3">
           {chat.windowOpen ? "Templates are approved messages from WhatsApp Manager." : `${chat.lastInboundAt ? `It's been more than 24 hours since ${lead ? firstName({ name }) : "this customer"}'s last message` : `${lead ? firstName({ name }) : "This customer"} hasn't messaged you yet`}, so WhatsApp only allows an approved template. Once they reply you can write freely${chat.lastInboundAt ? " again" : ""}.`}
         </p>
+        {!lead && (
+          <label className="block text-small text-ink-4">
+            Customer name <span className="text-ink-4">(optional: adds them as a lead when you send)</span>
+            <input value={who} maxLength={80} autoComplete="off" onChange={(e) => { const v = e.target.value; setVars((vs) => (vs.length && vs[0] === firstOf(who) ? [firstOf(v), ...vs.slice(1)] : vs)); setWho(v); }} className="mt-1 w-full h-8 rounded-md border border-line-control px-2 text-body text-ink outline-none focus:border-line-heavy" />
+          </label>
+        )}
         {!state ? (
           <div className="text-body text-ink-4">Loading approved templates…</div>
         ) : (
@@ -5368,22 +5383,22 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
   };
 
   // A number with messages but no lead (its lead was deleted): add it properly
-  const createLead = () => {
+  const createLead = (who, sentAt) => {
     const t = Date.now();
     const nextNo = Math.max(0, ...leads.map((l) => l.customerNo || 0)) + 1;
     const firstTask = { id: uid(), leadId: `N${t}`, type: "WhatsApp", action: NEXT_ACTION_BY_STAGE.New, due: workHours(roundQuarter(new Date(t + 3600000))), owner: ME, status: "open", createdAt: new Date(t) };
     const lastIn = chat.lastInboundAt || lastMessage(chat)?.at || new Date(t);
     const nl = {
-      id: `N${t}`, customerNo: nextNo, customerId: customerId(nextNo), name: "WhatsApp contact", ...(isWaUser(chat.phone) ? { phone: "", waUserId: chat.phone } : { phone: chat.phone }), priority: null, createdAt: new Date(t),
+      id: `N${t}`, customerNo: nextNo, customerId: customerId(nextNo), name: who || "WhatsApp contact", ...(isWaUser(chat.phone) ? { phone: "", waUserId: chat.phone } : { phone: chat.phone }), priority: null, createdAt: new Date(t),
       stage: "New", careKind: "P", dueDate: null, babyDob: null, babies: 1, birthWeights: [], currentWeights: [], services: [], shiftType: null, shiftHours: null,
       careStart: null, careEnd: null, package: null, hospital: null, zone: null, address: "", source: "WhatsApp", score: 50, tag: null,
-      lastActivity: { type: "WhatsApp", at: lastIn, by: null, none: false, inbound: true, uncontacted: true }, unread: 0, needsReply: needsHumanReply(chat),
+      lastActivity: sentAt ? { type: "WhatsApp", at: sentAt, by: ME, none: false } : { type: "WhatsApp", at: lastIn, by: null, none: false, inbound: true, uncontacted: true }, unread: 0, needsReply: sentAt ? false : needsHumanReply(chat),
       nextFollowUp: firstTask.due, nextAction: firstTask.action, lostReason: null, deferredUntil: null, deferNote: "", paymentStatus: "Not sent", amountPaid: 0,
       bookingStatus: "Not booked", paymentLinkOpened: false, inboxReadAt: new Date(t),
     };
     setLeads((prev) => [nl, ...prev]);
     setFollowups?.((fs) => [...fs, firstTask]);
-    showToast(`Added as a lead (${nl.customerId}). Open the record to add their name and details.`);
+    showToast(who ? `Added ${who} as a lead (${nl.customerId}).` : `Added as a lead (${nl.customerId}). Open the record to add their name and details.`);
   };
 
   const care = careStatus(lead, now);
@@ -5462,7 +5477,7 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
             {INBOX_FILTERS.map((f) => (
               <button key={f.id} role="tab" aria-selected={filter === f.id} onClick={() => { setFilter(f.id); setListLimit(60); }} className={`h-7 rounded-md px-2.5 text-small inline-flex items-center gap-1.5 transition-colors duration-150 ${filter === f.id ? "bg-surface-active text-ink font-medium" : "text-ink-3 hover:bg-surface-hover"}`}>
                 {f.label}
-                {f.id === "unread" && counts.unread > 0 && <span className="tabular-nums text-ink-4">{counts.unread}</span>}
+                {f.id !== "all" && counts[f.id] > 0 && <span className="tabular-nums text-ink-4">{counts[f.id]}</span>}
               </button>
             ))}
             {nFilters > 0 && <button onClick={() => setFilters(NO_FILTERS)} className="ml-auto h-7 rounded-md px-2 text-small text-ink-3 hover:bg-surface-hover">Clear filters</button>}
@@ -5491,10 +5506,10 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
           {wa.loaded && list.length === 0 && newChats.length === 0 && (
             <div className="px-6 py-12 text-center">
               <div className="text-body font-medium text-ink">
-                {q ? "No matches" : nFilters ? "No conversations match these filters" : filter === "unread" ? "All caught up" : "No conversations yet"}
+                {q ? "No matches" : nFilters ? "No conversations match these filters" : filter !== "all" ? "All caught up" : "No conversations yet"}
               </div>
               <div className="mt-1 text-small text-ink-4">
-                {q ? (/^[+\d\s().-]+$/.test(q) ? "Type the full number to start a new chat (with + and the country code if it's outside India)." : "No chat or lead has that name or number.") : nFilters ? <button onClick={() => setFilters(NO_FILTERS)} className="underline underline-offset-2">Clear filters</button> : filter === "unread" ? "Every customer message has been opened." : "WhatsApp messages from customers will show up here."}
+                {q ? (/^[+\d\s().-]+$/.test(q) ? "Type the full number to start a new chat (with + and the country code if it's outside India)." : "No chat or lead has that name or number.") : nFilters ? <button onClick={() => setFilters(NO_FILTERS)} className="underline underline-offset-2">Clear filters</button> : filter === "unread" ? "Every customer message has been opened." : filter === "reply" ? "Every customer has had a reply." : "WhatsApp messages from customers will show up here."}
               </div>
             </div>
           )}
@@ -5645,6 +5660,7 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
           name={name}
           onClose={() => setTplOpen(false)}
           onSent={(j, shown) => afterSent(baseChat, j, shown)}
+          onCreateLead={createLead}
         />
       )}
 
