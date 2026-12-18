@@ -402,6 +402,7 @@ export default function MyDay({
   // null = not toggled yet: open on its own when a consultation is starting, live or needs an outcome
   const [consultsToggled, setConsultsOpen] = useState(null);
   const consultsOpen = consultsToggled ?? consultations.some((c) => c.soon || c.status === "live" || c.status === "needsOutcome");
+  const [attentionToggled, setAttentionOpen] = useState(null); // null = open on its own when something is due
   const [menu, setMenu] = useState(null); // { anchor, items: [[label, fn]] }
   const closeMenu = useCallback(() => setMenu(null), []);
   const alive = useRef(true);
@@ -413,10 +414,14 @@ export default function MyDay({
   const tab = newToday ? "today" : view.tab || (queue.today.length || !queue.overdue.length ? "today" : "overdue");
   const rowsIn = (id) => newToday ? day.newToday : queue[id].filter((r) => inFilter(r, view.filter));
   const rows = tab === "completed" ? rowsIn(tab) : sortRows(rowsIn(tab), view.sort);
+  const pending = queue.today.length + queue.overdue.length;
+  const filtered = view.filter !== "all"; // a card's list is showing: always open
+  const attentionOpen = filtered || (attentionToggled ?? pending > 0);
   const show = (filter) => {
     if (view.filter === filter) return setView({ filter: "all", tab: null }); // clicked again: show everything
     const has = (id) => queue[id].some((r) => inFilter(r, filter));
     setView({ filter, tab: !has("today") && has("overdue") ? "overdue" : "today" });
+    setAttentionOpen(true);
     if (filter !== "newToday" && filter !== "replies") smooth("sec-attention"); // those two lists move up under the cards
   };
 
@@ -590,8 +595,13 @@ export default function MyDay({
       </section>}
 
       <section id="sec-attention" aria-labelledby="h-attention" className="scroll-mt-16">
-        <h2 id="h-attention" className={heading}>Needs your attention</h2>
-        <div className="mt-2 overflow-hidden rounded-lg border border-line">
+        <h2 id="h-attention" className={heading}>
+          {filtered ? "Needs your attention" : <button type="button" onClick={() => setAttentionOpen(!attentionOpen)} aria-expanded={attentionOpen} aria-controls="attention-list" className="flex items-center gap-1.5 rounded-md hover:text-brand-strong">
+            Needs your attention <span className="font-normal tabular-nums text-ink-4">{waiting ? "" : `(${pending})`}</span>
+            <ChevronDown className={`h-4 w-4 transition-transform duration-150 ${attentionOpen ? "rotate-180" : ""}`} strokeWidth={1.75} />
+          </button>}
+        </h2>
+        {attentionOpen && <div id="attention-list" className="mt-2 overflow-hidden rounded-lg border border-line">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-3 py-2">
             {newToday ? <span id="tab-today" className="px-2.5 text-body font-medium text-brand-strong">{filterName} <span className="text-small font-normal tabular-nums">{waiting ? "" : rows.length}</span></span> : <div role="tablist" aria-label="Tasks" className="flex gap-1">
               {TABS.map(([id, label]) => (
@@ -615,7 +625,7 @@ export default function MyDay({
           <div id="queue-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
             {waiting ? <Skeleton /> : <Rows key={`${tab}|${view.filter}|${view.sort}`} rows={rows} empty={empty} render={(r) => taskRow(r)} />}
           </div>
-        </div>
+        </div>}
       </section>
 
       {!only && <>
