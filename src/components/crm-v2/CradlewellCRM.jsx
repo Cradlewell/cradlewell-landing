@@ -188,9 +188,7 @@ function Sidebar({ sections, activeNav, setActiveNav, onSearch, open, onClose, s
         {/* Product name */}
         <div className="px-3 pt-3 pb-2 flex items-center gap-1">
           <div className="flex-1 flex items-center gap-2 px-2 py-1.5">
-            <span className="h-6 w-6 rounded-md text-white text-small leading-4 font-semibold flex items-center justify-center" style={{ backgroundColor: ACCENT }} aria-hidden="true">
-              C
-            </span>
+            <img src="/images/logo-mark.svg" alt="" width={24} height={24} className="h-6 w-6 shrink-0" />
             <span className="text-body-lg leading-5 font-medium text-ink">Cradlewell sales</span>
           </div>
           <button onClick={onClose} className="md:hidden h-8 w-8 rounded-md flex items-center justify-center text-ink-3 hover:bg-black/[0.04]" aria-label="Close menu">
