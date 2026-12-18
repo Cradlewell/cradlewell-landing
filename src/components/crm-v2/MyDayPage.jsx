@@ -399,7 +399,9 @@ export default function MyDay({
   const [view, setViewState] = useState(kept);
   const setView = (x) => setViewState((v) => (kept = { ...v, ...x }));
   const [dialog, setDialog] = useState(null); // { type: "outcome" | "reschedule", row }
-  const [consultsOpen, setConsultsOpen] = useState(false);
+  // null = not toggled yet: open on its own when a consultation is starting, live or needs an outcome
+  const [consultsToggled, setConsultsOpen] = useState(null);
+  const consultsOpen = consultsToggled ?? consultations.some((c) => c.soon || c.status === "live" || c.status === "needsOutcome");
   const [menu, setMenu] = useState(null); // { anchor, items: [[label, fn]] }
   const closeMenu = useCallback(() => setMenu(null), []);
   const alive = useRef(true);
@@ -574,8 +576,8 @@ export default function MyDay({
 
       {!only && <section id="sec-consults" aria-labelledby="h-consults" className="scroll-mt-16">
         <h2 id="h-consults" className={heading}>
-          <button type="button" onClick={() => setConsultsOpen((o) => !o)} aria-expanded={consultsOpen} aria-controls="consults-list" className="flex items-center gap-1.5 rounded-md hover:text-brand-strong">
-            Today&apos;s consultations <span className="font-normal tabular-nums text-ink-4">({consultations.length})</span>
+          <button type="button" onClick={() => setConsultsOpen(!consultsOpen)} aria-expanded={consultsOpen} aria-controls="consults-list" className="flex items-center gap-1.5 rounded-md hover:text-brand-strong">
+            Today&apos;s consultations <span className="font-normal tabular-nums text-ink-4">({cards.consultations.total})</span>
             <ChevronDown className={`h-4 w-4 transition-transform duration-150 ${consultsOpen ? "rotate-180" : ""}`} strokeWidth={1.75} />
           </button>
         </h2>
