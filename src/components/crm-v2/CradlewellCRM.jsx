@@ -7498,6 +7498,7 @@ function pipeStatus(l, consults, now) {
   const consult = consults.filter((c) => c.leadId === l.id && c.status === "scheduled" && c.start > now).sort((a, b) => a.start - b.start)[0];
   if (l.stage === "Won") return { text: `Paid · ${l.package || "care plan"} confirmed`, tone: "text-ink-3" };
   if (l.stage === "Lost") return { text: l.lostReason ? `Lost · ${l.lostReason}` : "Lost", tone: "text-ink-3" };
+  if (l.stage === "Deferred") return { text: l.deferredUntil ? `Back on ${fmtShortDate(l.deferredUntil)}` : "Deferred", tone: "text-ink-3" };
   if (l.needsReply) return { text: "Unread WhatsApp · reply now", tone: "text-red-700" };
   if (consult) return { text: `Consult ${dayDiff(consult.start, now) === 0 ? "today" : dayDiff(consult.start, now) === 1 ? "tomorrow" : fmtDay(consult.start)}, ${fmtTime(consult.start)}`, tone: "text-ink-3" };
   if (l.paymentStatus === "Link sent") return { text: `Payment link ${l.paymentLinkOpened ? "opened, not paid" : "sent, not opened"}`, tone: "text-ink-3" };
@@ -7639,7 +7640,8 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
   const filterCount = [prio, care, source, pkg].filter((v) => v !== "All").length;
   const hiddenFields = PIPE_FIELDS.filter(([k]) => !fields[k]).length;
   const lostMonth = visible.filter((l) => l.stage === "Lost" && (l.stageSince || l.createdAt) >= monthStart);
-  const columns = [...PIPE_COLUMNS, "Won", "Lost"];
+  const deferred = visible.filter((l) => l.stage === "Deferred").sort((a, b) => (a.deferredUntil || Infinity) - (b.deferredUntil || Infinity));
+  const columns = [...PIPE_COLUMNS, "Won", "Lost", "Deferred"];
 
   const sortCards = (cards, stage) => {
     const s = colSort[stage] || defaultPipeSort(stage);
@@ -7650,13 +7652,15 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
     const idx = (l) => { const i = order[stage].indexOf(l.id); return i === -1 ? 1e6 + base.indexOf(l) : i; };
     return base.sort((a, b) => idx(a) - idx(b));
   };
-  const cardsFor = (stage) => sortCards(stage === "Won" ? wonMonth : stage === "Lost" ? lostMonth : open.filter((l) => l.stage === stage), stage);
+  // shortcut: Deferred always sorts by return date, so the column sort menu does not apply to it
+  const cardsFor = (stage) => stage === "Deferred" ? deferred : sortCards(stage === "Won" ? wonMonth : stage === "Lost" ? lostMonth : open.filter((l) => l.stage === stage), stage);
 
   const move = (id, to, extra = {}) => {
     const l = leads.find((x) => x.id === id);
     if (!l || l.stage === to) return;
     if (to === "Won" && !extra.dealValue) return setPending({ ids: [id], stage: "Won" });
     if (to === "Lost" && !extra.lostReason) return setPending({ ids: [id], stage: "Lost" });
+    if (to === "Deferred" && !extra.deferredUntil) return setPending({ ids: [id], stage: "Deferred" });
     if (to === "Won") recordWin(id, extra);
     if (to === "Consult booked" && !extra.consult) return setPending({ ids: [id], stage: "Consult booked" });
     if (extra.consult) onBookConsult?.(extra.consult);
@@ -7870,7 +7874,7 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
       {/* Title row */}
       <div className="cw-fade-in shrink-0 px-5 md:px-8 pt-8 md:pt-10 pb-4 flex items-center gap-4 flex-wrap">
         <h1 className="text-h1 font-medium tracking-[-0.01em] flex items-baseline gap-2">
-          Pipeline <span className="text-title-sm font-normal text-ink-4 tabular-nums">{open.length} open{openValue > 0 ? ` · ${fmtLakh(openValue)} quoted` : ""}</span>
+          Pipeline <span className="text-title-sm font-normal text-ink-4 tabular-nums">{open.length} open{openValue > 0 ? ` · ${fmtLakh(openValue)} quoted` : ""} · {wonMonth.length} won · {lostMonth.length} lost this month</span>
         </h1>
         <div className="ml-auto">
           {searchOpen ? (
@@ -7919,14 +7923,14 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
         <div className="h-full flex gap-3.5 px-5 md:px-8 py-4 w-max">
           {columns.map((stage, ci) => {
             const isWon = stage === "Won";
-            const closed = isWon || stage === "Lost";
+            const closed = isWon || stage === "Lost" || stage === "Deferred";
             const all = cardsFor(stage);
             const limit = colLimit[stage] || COL_PAGE;
             const cards = (drag ? all.filter((l) => l.id !== drag.id) : all).slice(0, limit);
             const hiddenCards = all.length - (drag && all.some((l) => l.id === drag.id) ? 1 : 0) - cards.length;
             const value = all.reduce((s, l) => s + (isWon ? l.amountPaid || leadValue(l) : leadValue(l)), 0);
             const showPh = drag && !drag.zone && drag.overStage === stage && !collapsedCols[stage];
-            const label = closed ? `${stage} · this month` : stage;
+            const label = isWon || stage === "Lost" ? `${stage} · this month` : stage;
             if (collapsedCols[stage])
               return (
                 <div
@@ -7981,7 +7985,7 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
                               e.preventDefault();
                               const ci2 = columns.indexOf(stage) + (e.key === "ArrowRight" ? 1 : -1);
                               const to = columns[ci2];
-                              if (to && to !== "Won" && to !== "Lost") { move(l.id, to); setTimeout(() => document.querySelector(`[data-card="${l.id}"]`)?.focus(), 60); }
+                              if (to && PIPE_COLUMNS.includes(to)) { move(l.id, to); setTimeout(() => document.querySelector(`[data-card="${l.id}"]`)?.focus(), 60); }
                             }
                           }}
                           className="group/card cw-card-in cursor-grab touch-pan-x touch-pan-y select-none [-webkit-touch-callout:none] rounded-xl focus-visible:outline-offset-2"
