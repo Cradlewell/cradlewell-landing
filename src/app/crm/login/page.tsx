@@ -79,7 +79,7 @@ export default function CRMLoginPage() {
       <div className="cw-login" style={{ width: "100%", maxWidth: 360, animation: "cw-rise .4s cubic-bezier(0.22,1,0.36,1) both" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 24 }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/images/logo-mark.svg" alt="" width={24} height={24} />
+          <img src="/images/logo-mark.png" alt="" width={24} height={24} />
           <span style={{ fontSize: 13, fontWeight: 600 }}>
             Cradlewell <span style={{ fontWeight: 400, color: "rgb(112 112 112)" }}>sales</span>
           </span>

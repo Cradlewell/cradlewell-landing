@@ -188,7 +188,7 @@ function Sidebar({ sections, activeNav, setActiveNav, onSearch, open, onClose, s
         {/* Product name */}
         <div className="px-3 pt-3 pb-2 flex items-center gap-1">
           <div className="flex-1 flex items-center gap-2 px-2 py-1.5">
-            <img src="/images/logo-mark.svg" alt="" width={24} height={24} className="h-6 w-6 shrink-0" />
+            <img src="/images/logo-mark.png" alt="" width={24} height={24} className="h-6 w-6 shrink-0" />
             <span className="text-body-lg leading-5 font-medium text-ink">Cradlewell sales</span>
           </div>
           <button onClick={onClose} className="md:hidden h-8 w-8 rounded-md flex items-center justify-center text-ink-3 hover:bg-black/[0.04]" aria-label="Close menu">
@@ -7497,6 +7497,7 @@ const Tag2 = ({ cls, children }) => <span className={`inline-flex items-center h
 function pipeStatus(l, consults, now) {
   const consult = consults.filter((c) => c.leadId === l.id && c.status === "scheduled" && c.start > now).sort((a, b) => a.start - b.start)[0];
   if (l.stage === "Won") return { text: `Paid · ${l.package || "care plan"} confirmed`, tone: "text-ink-3" };
+  if (l.stage === "Lost") return { text: l.lostReason ? `Lost · ${l.lostReason}` : "Lost", tone: "text-ink-3" };
   if (l.needsReply) return { text: "Unread WhatsApp · reply now", tone: "text-red-700" };
   if (consult) return { text: `Consult ${dayDiff(consult.start, now) === 0 ? "today" : dayDiff(consult.start, now) === 1 ? "tomorrow" : fmtDay(consult.start)}, ${fmtTime(consult.start)}`, tone: "text-ink-3" };
   if (l.paymentStatus === "Link sent") return { text: `Payment link ${l.paymentLinkOpened ? "opened, not paid" : "sent, not opened"}`, tone: "text-ink-3" };
@@ -7637,7 +7638,8 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
   const wonMonth = visible.filter((l) => l.stage === "Won" && (l.customerSince || l.stageSince || l.createdAt) >= monthStart);
   const filterCount = [prio, care, source, pkg].filter((v) => v !== "All").length;
   const hiddenFields = PIPE_FIELDS.filter(([k]) => !fields[k]).length;
-  const columns = [...PIPE_COLUMNS, "Won"];
+  const lostMonth = visible.filter((l) => l.stage === "Lost" && (l.stageSince || l.createdAt) >= monthStart);
+  const columns = [...PIPE_COLUMNS, "Won", "Lost"];
 
   const sortCards = (cards, stage) => {
     const s = colSort[stage] || defaultPipeSort(stage);
@@ -7648,12 +7650,13 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
     const idx = (l) => { const i = order[stage].indexOf(l.id); return i === -1 ? 1e6 + base.indexOf(l) : i; };
     return base.sort((a, b) => idx(a) - idx(b));
   };
-  const cardsFor = (stage) => sortCards(stage === "Won" ? wonMonth : open.filter((l) => l.stage === stage), stage);
+  const cardsFor = (stage) => sortCards(stage === "Won" ? wonMonth : stage === "Lost" ? lostMonth : open.filter((l) => l.stage === stage), stage);
 
   const move = (id, to, extra = {}) => {
     const l = leads.find((x) => x.id === id);
     if (!l || l.stage === to) return;
     if (to === "Won" && !extra.dealValue) return setPending({ ids: [id], stage: "Won" });
+    if (to === "Lost" && !extra.lostReason) return setPending({ ids: [id], stage: "Lost" });
     if (to === "Won") recordWin(id, extra);
     if (to === "Consult booked" && !extra.consult) return setPending({ ids: [id], stage: "Consult booked" });
     if (extra.consult) onBookConsult?.(extra.consult);
@@ -7916,13 +7919,14 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
         <div className="h-full flex gap-3.5 px-5 md:px-8 py-4 w-max">
           {columns.map((stage, ci) => {
             const isWon = stage === "Won";
+            const closed = isWon || stage === "Lost";
             const all = cardsFor(stage);
             const limit = colLimit[stage] || COL_PAGE;
             const cards = (drag ? all.filter((l) => l.id !== drag.id) : all).slice(0, limit);
             const hiddenCards = all.length - (drag && all.some((l) => l.id === drag.id) ? 1 : 0) - cards.length;
             const value = all.reduce((s, l) => s + (isWon ? l.amountPaid || leadValue(l) : leadValue(l)), 0);
             const showPh = drag && !drag.zone && drag.overStage === stage && !collapsedCols[stage];
-            const label = isWon ? "Won · this month" : stage;
+            const label = closed ? `${stage} · this month` : stage;
             if (collapsedCols[stage])
               return (
                 <div
@@ -7973,11 +7977,11 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
                           aria-keyshortcuts="Enter Alt+ArrowLeft Alt+ArrowRight"
                           onKeyDown={(e) => {
                             if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenRecord(l.id); return; }
-                            if (e.altKey && (e.key === "ArrowRight" || e.key === "ArrowLeft") && stage !== "Won") {
+                            if (e.altKey && (e.key === "ArrowRight" || e.key === "ArrowLeft") && !closed) {
                               e.preventDefault();
                               const ci2 = columns.indexOf(stage) + (e.key === "ArrowRight" ? 1 : -1);
                               const to = columns[ci2];
-                              if (to && to !== "Won") { move(l.id, to); setTimeout(() => document.querySelector(`[data-card="${l.id}"]`)?.focus(), 60); }
+                              if (to && to !== "Won" && to !== "Lost") { move(l.id, to); setTimeout(() => document.querySelector(`[data-card="${l.id}"]`)?.focus(), 60); }
                             }
                           }}
                           className="group/card cw-card-in cursor-grab touch-pan-x touch-pan-y select-none [-webkit-touch-callout:none] rounded-xl focus-visible:outline-offset-2"
@@ -7995,7 +7999,7 @@ function PipelinePage({ leads, setLeads, consults, now, showToast, dismissToast,
                     if (showPh && drag.overIndex >= cards.length) out.push(<div key="__ph" ref={phRef} data-flip="__ph" data-col={stage} className="cw-ph rounded-xl border border-dashed border-line-strong bg-surface-active/70" style={{ height: drag.h }} />);
                     return out;
                   })()}
-                  {!isWon && (
+                  {!closed && (
                     <button data-flip={`add-${stage}`} data-col={stage} onClick={onAddLead} className="w-full h-9 rounded-lg text-small text-ink-3 inline-flex items-center justify-center gap-1.5 bg-surface-hover/70 hover:bg-surface-active hover:text-ink transition-colors duration-150">
                       <Plus className="h-3.5 w-3.5" /> Add lead
                     </button>
