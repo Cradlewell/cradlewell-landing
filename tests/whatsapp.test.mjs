@@ -5,10 +5,10 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
   parseWebhook, signatureValid, windowOpen, isOptOut, isOptIn, last10, toWaNumber, waKey,
-  summarizeTemplate, templateMessage, fillTemplate, templateComponents, linkValue, welcomeTemplate, formAnswers, WINDOW_MS,
+  summarizeTemplate, templateMessage, fillTemplate, templateComponents, linkValue, formAnswers, WINDOW_MS,
 } from "../src/lib/whatsapp-core.ts";
 import { babyStageFromText, chatBabyStatus } from "../src/lib/baby-stage.ts";
-import { splitButtons } from "../src/components/crm-v2/whatsapp-inbox.js";
+import { splitButtons, welcomeTemplate } from "../src/components/crm-v2/whatsapp-inbox.js";
 
 const hook = (value, field = "messages") => ({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field, value }] }] });
 
@@ -175,11 +175,10 @@ test("every button of a sent template shows in the inbox, in order, and nothing 
   for (const plain of ["[Video]", "Rates [GST included]", "Hi\n[note] see you", ""]) assert.deepEqual(splitButtons(plain), { body: plain, buttons: [] });
 });
 
-test("a new website enquiry gets the welcome for its care stage, with only a plain first name", () => {
-  assert.deepEqual(welcomeTemplate("Expecting", "Asha Rao"), { name: "pregnancy_enquiry_welcome", vars: ["Asha"] });
-  assert.deepEqual(welcomeTemplate("Baby is Born", "K Lokesh"), { name: "postpartum_enquiry_welcome", vars: ["Lokesh"] });
-  assert.equal(welcomeTemplate("", "Asha"), null);
-  assert.deepEqual(welcomeTemplate("Expecting", "https://bad.example 98000").vars, ["there"]);
+test("a new website enquiry gets the website welcome, with only a plain first name", () => {
+  assert.deepEqual(welcomeTemplate("Asha Rao"), { name: "website_form_submit_welcome_msg", vars: ["Asha"] });
+  assert.deepEqual(welcomeTemplate("K Lokesh").vars, ["Lokesh"]);
+  assert.deepEqual(welcomeTemplate("https://bad.example 98000").vars, ["there"]);
 });
 
 test("form replies keep their answers, in plain words", () => {
@@ -208,11 +207,11 @@ test("messages the CRM can't fully show still say what they are", () => {
   assert.match(one({ type: "something_new" }), /type "something_new"/);
 });
 
-test("the Sakhii chat's answer picks the right welcome", () => {
-  const picks = (...said) => welcomeTemplate(chatBabyStatus(said), "Asha")?.name ?? null;
-  for (const t of ["Baby is home", "already home", "Yes, home", "She's home", "baby home", "delivered"]) assert.equal(picks("Hi", t, "Night care"), "postpartum_enquiry_welcome", t);
-  for (const t of ["Still expecting", "I'm pregnant, need a nurse at home", "due in March"]) assert.equal(picks("Hi", t, "Day care", "8 AM–4 PM"), "pregnancy_enquiry_welcome", t);
-  assert.equal(picks("Baby is home", "sorry, still expecting"), "pregnancy_enquiry_welcome");
+test("the Sakhii chat's answer gives the right care stage", () => {
+  const picks = (...said) => { const s = chatBabyStatus(said); return /expect/i.test(s) ? "expecting" : /born/i.test(s) ? "born" : null; };
+  for (const t of ["Baby is home", "already home", "Yes, home", "She's home", "baby home", "delivered"]) assert.equal(picks("Hi", t, "Night care"), "born", t);
+  for (const t of ["Still expecting", "I'm pregnant, need a nurse at home", "due in March"]) assert.equal(picks("Hi", t, "Day care", "8 AM–4 PM"), "expecting", t);
+  assert.equal(picks("Baby is home", "sorry, still expecting"), "expecting");
   assert.equal(picks("I need a nurse at home"), null);
 });
 

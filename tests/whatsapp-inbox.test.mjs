@@ -2,7 +2,7 @@
 // Fixtures only: nothing here talks to the database or WhatsApp.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY_WA, mergeWa, buildChats, quietFor, startChats, typedPhone } from "../src/components/crm-v2/whatsapp-inbox.js";
+import { EMPTY_WA, mergeWa, buildChats, quietFor, startChats, typedPhone, welcomeDraftPhones } from "../src/components/crm-v2/whatsapp-inbox.js";
 
 const NOW = new Date("2026-11-26T12:00:00Z");
 const ago = (h) => new Date(NOW - h * 3600000).toISOString();
@@ -134,4 +134,19 @@ test("a customer who hides their number has a chat linked to their lead", () => 
   const [c] = buildChats({ wa, leads: [{ id: "L9", phone: "", waUserId: id, name: "Asha", createdAt: NOW }], now: NOW });
   assert.deepEqual([c.id, c.phone, c.leadId], [id, id, "L9"]);
   assert.equal(buildChats({ wa, leads: [], now: NOW })[0].contact.name, "WhatsApp user");
+});
+
+test("welcome drafts: recent website and Sakhii leads with no chat yet", () => {
+  const now = Date.parse("2026-12-23T10:00:00Z");
+  const day = 24 * 3600e3;
+  const l = (id, phone, extra = {}) => ({ id, phone, name: "Asha Rao", source: "Website", createdAt: new Date(now - day), legacy: { babyStatus: "Expecting" }, ...extra });
+  const leads = [
+    l("A", "9800000001"),
+    l("B", "9800000002", { source: "Sakhii Chat", legacy: { babyStatus: "Baby is Born" } }),
+    l("C", "9800000003"), // already has a chat
+    l("D", "9800000004", { createdAt: new Date(now - 8 * day) }), // too old
+    l("E", "9800000005", { source: "WhatsApp" }), // wrote to us themselves
+    l("F", "9800000006", { legacy: { babyStatus: "" } }), // care stage not said: still welcomed
+  ];
+  assert.deepEqual(welcomeDraftPhones(leads, new Set(["C"]), now), ["9800000001", "9800000002", "9800000006"]);
 });

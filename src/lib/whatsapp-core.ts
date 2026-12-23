@@ -226,15 +226,6 @@ export function parseWebhook(body: Json): { messages: InboundMessage[]; statuses
 
 /* ---------- Approved templates ---------- */
 
-// The welcome for a new website enquiry, by the care stage picked in the form. The form is public,
-// so only a plain first name goes into the message: no links or sentences.
-export function welcomeTemplate(babyStatus: string, name: string): { name: string; vars: string[] } | null {
-  const template = /expect/i.test(babyStatus) ? "pregnancy_enquiry_welcome" : /born/i.test(babyStatus) ? "postpartum_enquiry_welcome" : null;
-  if (!template) return null;
-  const first = name.trim().split(/\s+/).find((w) => /^[\p{L}\p{M}]{3,20}$/u.test(w) && !/^mrs$/i.test(w));
-  return { name: template, vars: [first ?? "there"] };
-}
-
 export interface TemplateInfo {
   name: string;
   language: string;

@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
 import { webmToOgg } from "./webm-to-ogg";
-import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser, leadNumbers, splitButtons, WINDOW_MS } from "./whatsapp-inbox";
+import { needsHumanReply, draftFor, EMPTY_WA, mergeWa, buildChats, startChats, canStartChat, typedPhone, quietFor, RECENT_MS, waKey, showPhone, isWaUser, leadNumbers, splitButtons, WINDOW_MS, welcomeTemplate, welcomeDraftPhones } from "./whatsapp-inbox";
 import { crmPath } from "@/lib/crm-host";
 import MergeLeads from "./MergeLeads";
 import PaidCustomers, { useCustomerData } from "./PaidCustomers";
@@ -4769,7 +4769,7 @@ async function postWa(body, url = "/api/crm/whatsapp") {
 const fillTpl = (body, vars) => String(body || "").replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => (vars[Number(n) - 1] || "").trim() || `{{${n}}}`);
 let templatesCache = null; // shown at once while the latest list loads
 
-function TemplateDialog({ chat, lead, name, onClose, onSent, onCreateLead }) {
+function TemplateDialog({ chat, lead, name, suggest, onClose, onSent, onCreateLead }) {
   const [who, setWho] = useState(""); // a new number's name: adds them as a lead once the template is sent
   const firstOf = (n) => (n.trim() ? firstName({ name: n.trim() }) : "");
   const [state, setState] = useState(() => (templatesCache ? { list: templatesCache, error: null, fresh: false } : null));
@@ -4799,6 +4799,16 @@ function TemplateDialog({ chat, lead, name, onClose, onSent, onCreateLead }) {
     setVars(Array.from({ length: t.params }, (_, i) => (i === 0 ? first : "")));
     setLinks((t.links || []).map(() => ""));
   };
+  // A new website lead's welcome is picked and filled in already: the team checks it and sends
+  const suggested = useRef(suggest);
+  useEffect(() => {
+    const s = suggested.current;
+    const t = s && state?.list.find((x) => x.supported && x.name === s.name);
+    if (!t) return;
+    suggested.current = null;
+    choose(t);
+    if (t.params === s.vars.length) setVars(s.vars);
+  }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
   const send = async (e) => {
     e.preventDefault();
     if (!pick || busy) return;
@@ -5073,7 +5083,7 @@ function InboxComposer({ chat, lead, name, now, draft, suggestion, onDiscardSugg
             <span className="font-medium">The 24-hour reply window is closed.</span>{" "}
             {chat.lastInboundAt ? `${lead ? firstName({ name }) : "This customer"} last wrote ${fmtRel(now - chat.lastInboundAt)}.` : `${lead ? firstName({ name }) : "This customer"} hasn't messaged you yet.`} WhatsApp only allows an approved template until {who} replies.
           </span>
-          <PrimaryButton onClick={onTemplate} className="inline-flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" /> Send template</PrimaryButton>
+          <PrimaryButton onClick={onTemplate} className="inline-flex items-center gap-1.5"><FileText className="h-3.5 w-3.5" /> {chat.welcome ? "Send welcome message" : "Send template"}</PrimaryButton>
         </div>
       ) : (
         <div className="relative rounded-xl border border-line-control bg-white focus-within:border-brand transition-colors duration-150">
@@ -5253,7 +5263,11 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
   const [find, setFind] = useState("");
   const [findIdx, setFindIdx] = useState(0);
 
-  const counts = Object.fromEntries(INBOX_FILTERS.map((f) => [f.id, chats.filter(f.fn).length]));
+  // New website leads wait here with their welcome template ready, for the team to check and send
+  const chatted = new Set(chats.flatMap((c) => [...c.numbers, c.leadId]));
+  const welcomePhones = wa.loaded ? welcomeDraftPhones(leads, chatted, now) : [];
+  const allChats = welcomePhones.length ? [...chats, ...startChats({ wa, leads, phones: welcomePhones }).map((c) => ({ ...c, welcome: true }))] : chats;
+  const counts = Object.fromEntries(INBOX_FILTERS.map((f) => [f.id, allChats.filter(f.fn).length]));
   const q = query.trim().toLowerCase();
   const leadOf = (c) => (c.leadId ? leads.find((l) => l.id === c.leadId) : null);
   const typed = typedPhone(query);
@@ -5267,7 +5281,7 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
     if (filters.priorities.length && !filters.priorities.includes(leadPriority(l))) return false;
     return true;
   };
-  const list = chats
+  const list = allChats
     .filter(INBOX_FILTERS.find((f) => f.id === filter).fn)
     .filter(passesFilters)
     .filter((c) => {
@@ -5275,16 +5289,16 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
       const l = leadOf(c);
       return l ? leadMatchesSearch(l, q) : c.phone.includes(q.replace(/\D/g, "") || "~");
     })
-    .sort((a, b) => (lastMessage(b)?.at || 0) - (lastMessage(a)?.at || 0));
+    .sort((a, b) => (lastMessage(b)?.at || leadOf(b)?.createdAt || 0) - (lastMessage(a)?.at || leadOf(a)?.createdAt || 0));
 
   // Searching also finds leads with no chat yet, and any whole number typed in, to message first
-  const started = new Set(q ? chats.flatMap((c) => [...c.numbers, c.leadId]) : []);
+  const started = new Set(q ? allChats.flatMap((c) => [...c.numbers, c.leadId]) : []);
   const newPhones = q && wa.loaded
     ? [...new Set([typed, ...leads.filter((l) => !started.has(l.id) && leadMatchesSearch(l, q)).map((l) => waKey(l.phone))])].filter((p) => p && canStartChat(p) && !started.has(p)).slice(0, 20)
     : [];
   const newChats = newPhones.length ? startChats({ wa, leads, phones: newPhones }) : [];
 
-  const baseChat = chats.find((c) => c.id === selectedId || c.numbers.includes(selectedId)) || (wa.loaded && canStartChat(selectedId) ? startChats({ wa, leads, phones: [selectedId] })[0] : null);
+  const baseChat = allChats.find((c) => c.id === selectedId || c.numbers.includes(selectedId)) || (wa.loaded && canStartChat(selectedId) ? startChats({ wa, leads, phones: [selectedId] })[0] : null);
   // The message being sent shows straight away, marked as sending
   const chat = baseChat && sending?.chatId === baseChat.id ? { ...baseChat, messages: [...baseChat.messages, { id: "sending", from: "agent", text: sending.text, at: sending.at, ticks: "sending" }] } : baseChat;
   const lead = chat ? leadOf(chat) : null;
@@ -5428,6 +5442,7 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
               {isNew ? (l ? waText([showPhone(c.phone), l.source].filter(Boolean).join(" · ")) : "Not a lead yet") : (
                 <>
                   {draftFor(c, l) && <span className="font-medium text-brand-strong">Draft ready · </span>}
+                  {c.welcome && <span className="font-medium text-brand-strong">Draft ready · Welcome message</span>}
                   {last?.from === "agent" ? "You: " : ""}
                   {last?.text}
                 </>
@@ -5656,6 +5671,7 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
           chat={chat}
           lead={lead}
           name={name}
+          suggest={chat.welcome && lead ? welcomeTemplate(lead.name) : null}
           onClose={() => setTplOpen(false)}
           onSent={(j, shown) => afterSent(baseChat, j, shown)}
           onCreateLead={createLead}

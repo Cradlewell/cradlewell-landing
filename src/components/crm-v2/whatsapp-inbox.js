@@ -166,6 +166,21 @@ export const needsHumanReply = (c, now = Date.now()) => {
   return c.status !== "resolved" && last?.from === "lead" && now - last.at <= RECENT_MS;
 };
 
+// The welcome for every new website enquiry. The form is public,
+// so only a plain first name goes into the message: no links or sentences.
+export function welcomeTemplate(name) {
+  const first = String(name || "").trim().split(/\s+/).find((w) => /^[\p{L}\p{M}]{3,20}$/u.test(w) && !/^mrs$/i.test(w));
+  return { name: "website_form_submit_welcome_msg", vars: [first ?? "there"] };
+}
+
+// Website and Sakhii leads from the last 7 days with no chat yet: their welcome waits in the inbox as a draft
+// for the team to send, instead of going out on its own. `chatted` holds the lead ids and numbers that have a chat.
+export const welcomeDraftPhones = (leads, chatted, now = Date.now()) =>
+  leads
+    .filter((l) => ["Website", "Sakhii Chat"].includes(l.source) && now - (toDate(l.createdAt)?.getTime() || 0) <= 7 * 24 * 3600e3)
+    .filter((l) => !chatted.has(l.id) && !chatted.has(waKey(l.phone)) && canStartChat(waKey(l.phone)))
+    .map((l) => waKey(l.phone));
+
 // The reply Claude drafted for this chat, until anyone writes another message or the 24 hours end
 export const draftFor = (c, lead) => (c.windowOpen && lead?.aiDraft?.text && lead.aiDraft.replyTo === c.messages.at(-1)?.id ? lead.aiDraft.text : null);
 
