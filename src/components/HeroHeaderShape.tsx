@@ -3,8 +3,8 @@
 import React from "react";
 import Image from "next/image";
 import { Col, Container, Row } from "react-bootstrap";
-import { ArrowRight, MessageCircle } from "lucide-react";
-import { useModal } from './ModalContext';
+import { ArrowRight } from "lucide-react";
+import { openWhatsApp } from '@/lib/whatsapp-link';
 
 const HeroHeaderShape = () => (
   <svg
@@ -37,7 +37,6 @@ const HeroHeaderShape = () => (
 );
 
 const HeroHeader1 = () => {
-  const { openModal } = useModal();
 
   return (
     <section className="ezy__header1 light dark">
@@ -60,22 +59,13 @@ const HeroHeader1 = () => {
 
             <div className="d-flex flex-column align-items-center align-items-lg-start hero-enter hero-enter-d4">
               <button
-                onClick={() => openModal()}
+                onClick={() => openWhatsApp("hero")}
                 className="cw-hero-cta"
               >
-                <span>Book Free Consultation</span>
+                <span>Chat with Us</span>
                 <span className="cw-hero-cta-arrow"><ArrowRight size={18} strokeWidth={2.25} /></span>
               </button>
 
-              <a
-                href="https://wa.me/919363893639"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="cw-hero-secondary"
-              >
-                <MessageCircle size={15} strokeWidth={2} />
-                or chat on WhatsApp
-              </a>
             </div>
 
             {/* Micro trust line */}

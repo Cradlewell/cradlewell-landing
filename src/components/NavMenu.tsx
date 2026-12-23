@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Phone, Menu, X, ArrowRight } from "lucide-react";
-import { useModal } from "./ModalContext";
+import { openWhatsApp } from "@/lib/whatsapp-link";
 
 type Route = { name: string; href: string };
 
@@ -17,7 +17,6 @@ const routes: Route[] = [
 ];
 
 const NavMenu: React.FC = () => {
-  const { openModal } = useModal();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
 
@@ -66,8 +65,8 @@ const NavMenu: React.FC = () => {
             <Phone size={14} strokeWidth={2} />
             <span>+91 93638 93639</span>
           </a>
-          <button type="button" onClick={() => openModal()} className="cw-nav-cta">
-            Book consultation
+          <button type="button" onClick={() => openWhatsApp("nav")} className="cw-nav-cta">
+            Chat with Us
             <ArrowRight size={14} strokeWidth={2.25} />
           </button>
         </div>
@@ -105,10 +104,10 @@ const NavMenu: React.FC = () => {
           </a>
           <button
             type="button"
-            onClick={() => { closeMobile(); openModal(); }}
+            onClick={() => { closeMobile(); openWhatsApp("nav-mobile-menu"); }}
             className="cw-nav-sheet-cta"
           >
-            Book consultation
+            Chat with Us
             <ArrowRight size={15} strokeWidth={2.25} />
           </button>
         </div>

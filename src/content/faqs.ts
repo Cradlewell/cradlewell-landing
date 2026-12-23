@@ -42,7 +42,7 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "How do I book a Cradlewell nurse and how quickly can care begin?",
-    a: "Booking is simple and takes less than 5 minutes. You can book a free consultation call directly from our website, or chat with us on WhatsApp at +91 9363893639. During the consultation we understand your specific needs, recommend the right care plan, and confirm nurse availability. Care can typically begin within 24-48 hours of booking confirmation. We recommend booking at least 1-2 weeks before your expected delivery date to secure your preferred time slot as nurse availability is limited.",
+    a: "Booking is simple and takes less than 5 minutes. Message us on WhatsApp at +91 9363893639 to book a free consultation call. During the consultation we understand your specific needs, recommend the right care plan, and confirm nurse availability. Care can typically begin within 24-48 hours of booking confirmation. We recommend booking at least 1-2 weeks before your expected delivery date to secure your preferred time slot as nurse availability is limited.",
   },
   {
     q: "How does newborn baby and mother care at home work in Bangalore?",

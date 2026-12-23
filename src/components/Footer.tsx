@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { Phone, Mail, MapPin, ArrowRight } from 'lucide-react';
 import { FaFacebookF, FaInstagram, FaLinkedinIn } from 'react-icons/fa';
 import { FaXTwitter } from 'react-icons/fa6';
-import { useModal } from './ModalContext';
+import { openWhatsApp } from '@/lib/whatsapp-link';
 import { SERVICE_LINKS } from '@/content/service-links';
 
 type SocialIcon = React.ComponentType<{ size?: number; }>;
@@ -20,7 +20,6 @@ const socials: { Icon: SocialIcon; href: string; label: string }[] = [
 ];
 
 const Footer = () => {
-  const { openModal } = useModal();
   const year = new Date().getFullYear();
 
   return (
@@ -35,8 +34,8 @@ const Footer = () => {
             <p className="cw-footer-tagline">
               Nurse-led postnatal and newborn care, delivered at home in Bangalore. Your peace of mind is our priority.
             </p>
-            <button onClick={() => openModal()} className="cw-footer-cta">
-              Book Free Consultation
+            <button onClick={() => openWhatsApp("footer")} className="cw-footer-cta">
+              Chat with Us
               <ArrowRight size={15} strokeWidth={2.25} />
             </button>
           </div>
@@ -114,7 +113,7 @@ const Footer = () => {
           <nav className="cw-footer-legal-links">
             <Link href="/privacy-policy">Privacy</Link>
             <Link href="/terms-conditions">Terms</Link>
-            <button type="button" onClick={() => openModal()}>Support</button>
+            <button type="button" onClick={() => openWhatsApp("footer-support")}>Support</button>
           </nav>
         </div>
       </Container>

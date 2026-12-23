@@ -7,7 +7,7 @@ import {
   parseWebhook, signatureValid, windowOpen, isOptOut, isOptIn, last10, toWaNumber, waKey,
   summarizeTemplate, templateMessage, fillTemplate, templateComponents, linkValue, welcomeTemplate, formAnswers, WINDOW_MS,
 } from "../src/lib/whatsapp-core.ts";
-import { babyStageFromText, chatBabyStatus } from "../src/lib/baby-stage.ts";
+import { babyStageFromText } from "../src/lib/baby-stage.ts";
 import { splitButtons } from "../src/components/crm-v2/whatsapp-inbox.js";
 
 const hook = (value, field = "messages") => ({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field, value }] }] });
@@ -207,14 +207,6 @@ test("messages the CRM can't fully show still say what they are", () => {
   assert.match(one({ type: "something_new" }), /type "something_new"/);
 });
 
-test("the Sakhii chat's answer gives the right care stage", () => {
-  const picks = (...said) => { const s = chatBabyStatus(said); return /expect/i.test(s) ? "expecting" : /born/i.test(s) ? "born" : null; };
-  for (const t of ["Baby is home", "already home", "Yes, home", "She's home", "baby home", "delivered"]) assert.equal(picks("Hi", t, "Night care"), "born", t);
-  for (const t of ["Still expecting", "I'm pregnant, need a nurse at home", "due in March"]) assert.equal(picks("Hi", t, "Day care", "8 AM–4 PM"), "expecting", t);
-  assert.equal(picks("Baby is home", "sorry, still expecting"), "expecting");
-  assert.equal(picks("I need a nurse at home"), null);
-});
-
 test("care stage from what the customer wrote: born, expecting, or not said", () => {
   const born = [
     "Hi, my baby was born on 20th Nov and we need a night nurse from next week. We live in Whitefield and my mother is also with us but she is old",
@@ -260,4 +252,9 @@ test("someone with a username and no phone number is kept under their WhatsApp u
   // A new phone number gives them a new ID
   const changed = parseWebhook(hook({ messages: [{ id: "wamid.S", type: "system", system: { type: "user_changed_user_id", body: "User changed", user_id: "IN.2", previous_user_id: id } }] }));
   assert.deepEqual(changed.idChanges, [{ from: id, to: "IN.2" }]);
+});
+
+test("every website WhatsApp button opens the business number with the message Hi", async () => {
+  const { WHATSAPP_URL } = await import("../src/lib/whatsapp-link.ts");
+  assert.equal(WHATSAPP_URL, "https://wa.me/919363893639?text=Hi");
 });

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Container, Button } from 'react-bootstrap';
-import { useModal } from './ModalContext';
+import { openWhatsApp } from '@/lib/whatsapp-link';
 import ScrollReveal from './ScrollReveal';
 
 const steps = [
@@ -27,7 +27,6 @@ const steps = [
 ];
 
 const StepsSection = () => {
-  const { openModal } = useModal();
 
   return (
     <section className="py-5 bg-white" id="howitworks">
@@ -141,11 +140,11 @@ const StepsSection = () => {
         <ScrollReveal direction="none" delay={200}>
           <div className="text-center mt-5">
             <Button
-              onClick={() => openModal()}
+              onClick={() => openWhatsApp("how-it-works")}
               variant="primary"
               style={{ padding: '13px 32px', fontSize: '1rem' }}
             >
-              Book Your First Slot
+              Get Started
             </Button>
             <p className="mt-2 text-muted" style={{ fontSize: '0.82rem' }}>
               Free consultation · No commitment needed

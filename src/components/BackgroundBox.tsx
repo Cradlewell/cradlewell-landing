@@ -1,10 +1,8 @@
 "use client";
 import React from "react";
-import { useModal } from './ModalContext';
+import { openWhatsApp } from '@/lib/whatsapp-link';
 
 const BackgroundBox = () => {
-  const { openModal } = useModal();
-
   return (
     <>
       <div className="background-box text-white d-flex align-items-end">
@@ -14,10 +12,10 @@ const BackgroundBox = () => {
             nurses — when you need it, where you need it.
           </p>
           <button
-            onClick={() => openModal()}
+            onClick={() => openWhatsApp("home-banner")}
             className="background-box-btn"
           >
-            Book Free Consultation
+            Chat with Us
           </button>
         </div>
       </div>

@@ -1,9 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { useModal } from './ModalContext';
+import { openWhatsApp } from '@/lib/whatsapp-link';
 
 export default function StickyMobileCTA() {
-  const { openModal } = useModal();
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -53,13 +52,13 @@ export default function StickyMobileCTA() {
           overflow: 'hidden',
           textOverflow: 'ellipsis',
         }}>
-          Book a Free Consultation
+          Free consultation
         </div>
       </div>
 
       {/* CTA button */}
       <button
-        onClick={() => openModal()}
+        onClick={() => openWhatsApp("sticky-mobile-bar")}
         style={{
           background: '#5F47FF',
           border: 'none',
@@ -76,7 +75,7 @@ export default function StickyMobileCTA() {
           letterSpacing: '0.01em',
         }}
       >
-        Book Now →
+        Chat with Us
       </button>
     </div>
   );

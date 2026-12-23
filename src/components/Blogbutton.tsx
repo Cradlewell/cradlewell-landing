@@ -2,18 +2,17 @@
 
 import React from "react";
 import { ArrowRight } from "lucide-react";
-import { useModal } from './ModalContext';
+import { openWhatsApp } from '@/lib/whatsapp-link';
 
 const Blogbutton = () => {
-	const { openModal } = useModal();
 	return (
 		<button
 			type="button"
-			onClick={() => openModal()}
+			onClick={() => openWhatsApp("content-cta")}
 			className="cw-pricing-cta"
 			style={{ background: 'var(--cw-cta)', boxShadow: '0 4px 16px rgba(249,115,22,0.28)' }}
 		>
-			Book consultation
+			Chat with Us
 			<ArrowRight size={15} strokeWidth={2.25} />
 		</button>
 	);

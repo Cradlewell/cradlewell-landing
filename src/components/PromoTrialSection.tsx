@@ -3,11 +3,9 @@
 import React from 'react';
 import { Container, Button } from 'react-bootstrap';
 import Image from 'next/image';
-import { FaWhatsapp } from "react-icons/fa";
-import { useModal } from './ModalContext';
+import { openWhatsApp } from '@/lib/whatsapp-link';
 
 const PromoTrialSection = () => {
-  const { openModal } = useModal();
 
   return (
     <section
@@ -103,7 +101,7 @@ const PromoTrialSection = () => {
 
         <div className="d-flex flex-column flex-sm-row gap-3 justify-content-center align-items-center">
           <Button
-            onClick={() => openModal()}
+            onClick={() => openWhatsApp("promo-trial")}
             style={{
               background: '#F97316',
               border: 'none',
@@ -116,25 +114,7 @@ const PromoTrialSection = () => {
               boxShadow: '0 4px 16px rgba(249,115,22,0.32)',
             }}
           >
-            Book Free Consultation
-          </Button>
-
-          <Button
-            onClick={() => window.open('https://wa.me/919363893639', '_blank')}
-            style={{
-              background: 'rgba(255,255,255,0.08)',
-              border: '1.5px solid rgba(255,255,255,0.35)',
-              color: '#fff',
-              fontFamily: "var(--font-lexend), system-ui, sans-serif",
-              fontWeight: 600,
-              fontSize: '0.95rem',
-              padding: '13px 28px',
-              borderRadius: 12,
-              backdropFilter: 'blur(8px)',
-            }}
-          >
-            <FaWhatsapp style={{ fontSize: '1.1rem', marginRight: 7, verticalAlign: 'text-top', color: '#4ADE80' }} />
-            Chat on WhatsApp
+            Chat with Us
           </Button>
         </div>
 

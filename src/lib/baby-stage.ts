@@ -30,13 +30,3 @@ export function babyStageFromText(text: string | null | undefined): "B" | "P" | 
   return null;
 }
 
-// The chat's answer to "is your baby home, or still expecting?", from everything the visitor
-// wrote, newest first. "" when it isn't clear: "nurse at home" says nothing about the baby.
-const SHORT_BORN = /^(yes[, ]*)?((already |baby |she'?s |he'?s |at )*(home|here|arrived|born|delivered)|baby came( home)?)[.! ]*$/i;
-export function chatBabyStatus(userMessages: string[]): "Born" | "Expecting" | "" {
-  for (const text of [...userMessages].reverse()) {
-    const stage = babyStageFromText(text) ?? (SHORT_BORN.test(text.trim()) ? "B" : null);
-    if (stage) return stage === "B" ? "Born" : "Expecting";
-  }
-  return "";
-}

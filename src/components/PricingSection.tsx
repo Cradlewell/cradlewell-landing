@@ -3,7 +3,7 @@ import React from "react";
 import Link from "next/link";
 import { Container } from "react-bootstrap";
 import { Stethoscope, Heart, Check, ArrowRight } from "lucide-react";
-import { useModal } from "./ModalContext";
+import { openWhatsApp } from "@/lib/whatsapp-link";
 import { COST_PAGE_PATH, DAY_MONTHLY, DAY_RATE, NIGHT_MONTHLY, NIGHT_RATE, TRIAL_PRICE } from "@/content/pricing";
 
 type PlanColor = 'violet' | 'indigo';
@@ -83,7 +83,6 @@ const colorMap: Record<PlanColor, { primary: string; light: string; shiftArg: st
 };
 
 const PricingSection = () => {
-  const { openModal } = useModal();
 
   return (
     <section className="pricing-section py-5" id="ourplans">
@@ -193,7 +192,7 @@ const PricingSection = () => {
                 <button
                   type="button"
                   className="cw-pricing-cta"
-                  onClick={() => openModal(tone.shiftArg)}
+                  onClick={() => openWhatsApp(`pricing-${tone.shiftArg.toLowerCase()}`)}
                   style={{ background: tone.primary }}
                 >
                   {plan.cta}
@@ -208,10 +207,10 @@ const PricingSection = () => {
         <div className="text-center" style={{ marginTop: 48 }}>
           <button
             type="button"
-            onClick={() => openModal()}
+            onClick={() => openWhatsApp("pricing-not-sure")}
             className="cw-pricing-text-cta"
           >
-            Not sure? Book a free consultation
+            Not sure? Chat with us
             <ArrowRight size={14} strokeWidth={2.25} />
           </button>
           <p style={{

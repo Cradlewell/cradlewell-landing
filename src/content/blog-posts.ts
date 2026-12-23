@@ -7,6 +7,8 @@
 
 import { COST_PAGE_PATH, DAY_MONTHLY, DAY_RATE, NIGHT_MONTHLY, NIGHT_RATE, TRIAL_PRICE } from "./pricing";
 
+import { WHATSAPP_URL } from "@/lib/whatsapp-link";
+
 export interface BlogPost {
   slug: string;
   title: string;
@@ -314,7 +316,7 @@ export const BLOG_POSTS: BlogPost[] = [
 <p>Yes. A nurse can work alongside your family's customs. Check with your doctor before you use herbal medicines, restrict your food or put anything on your baby's skin or cord.</p>
 <h3>How soon can a home nurse start?</h3>
 <p>Cradlewell can usually start within 24 to 48 hours of booking confirmation. If you know your due date, book 1 to 2 weeks before it.</p>
-<p>Read more about <a href="/postnatal-care-at-home-bangalore">postnatal care at home in Bangalore</a>, or message us on <a href="https://wa.me/919363893639" target="_blank" rel="noopener noreferrer">WhatsApp</a> to talk it through.</p>`,
+<p>Read more about <a href="/postnatal-care-at-home-bangalore">postnatal care at home in Bangalore</a>, or message us on <a href="${WHATSAPP_URL}" data-wa-location="blog-text-link" target="_blank" rel="noopener noreferrer">WhatsApp</a> to talk it through.</p>`,
   },
   {
     slug: "first-week-at-home-with-newborn",
