@@ -2501,6 +2501,7 @@ function LeadRecordSimple({ lead, leads = [], now, timeline, onBack, onUpdate, o
 
   /* ----- Overview cards ----- */
   const customerFields = [
+    { key: "name", label: "Name", full: true, view: lead.name, edit: { type: "text", value: lead.name } },
     { key: "care", label: "Care stage", view: lead.careUnknown ? "Not known yet" : careWeeks, edit: { type: "select", value: lead.careUnknown ? "" : born ? "Baby born" : "Pregnancy", options: ["Pregnancy", "Baby born"], allowEmpty: lead.careUnknown } },
     born
       ? { key: "babyDob", label: "Baby born", view: bornOn(lead, fmtShortDateY), edit: { type: "date", value: dateInput(lead.babyDob) } }
@@ -2529,6 +2530,7 @@ function LeadRecordSimple({ lead, leads = [], now, timeline, onBack, onUpdate, o
     const changed = !!raw && raw !== dateInput(born ? lead.babyDob : lead.dueDate);
     const today = startOfDay(new Date());
     return {
+      name: d.name.trim() ? (d.name.trim().length > 80 ? "Keep the name under 80 characters." : null) : "Enter the customer's name.",
       phone: /^[6-9]\d{9}$/.test(ph) || (!ph && !lead.phone && lead.waUserId) ? null : "Enter a 10-digit mobile number starting with 6–9.",
       altPhones: alts.includes(null) ? "Enter a 10-digit mobile number, or + and the country code." : taken ? `This is ${taken.name}'s number (${taken.customerId}). Use Merge with another lead in the ⋯ menu instead.` : alts.length && !ph ? "Add the main phone number first." : null,
       dueDate: !born && changed && (!date || date < new Date(+today - 14 * DAY) || date > new Date(+today + 42 * 7 * DAY)) ? "Due date should be between 2 weeks ago and 42 weeks from today." : null,
@@ -2537,7 +2539,7 @@ function LeadRecordSimple({ lead, leads = [], now, timeline, onBack, onUpdate, o
   };
   const saveCustomer = (d) => {
     const ph = mobileDigits(d.phone);
-    const patch = { hospital: d.hospital || null, babies: +d.babies, phone: ph, altPhones: altKeys(d), zone: d.zone || null, address: d.address.trim() || null };
+    const patch = { name: d.name.trim().replace(/\s+/g, " "), hospital: d.hospital || null, babies: +d.babies, phone: ph, altPhones: altKeys(d), zone: d.zone || null, address: d.address.trim() || null };
     if (d.care) Object.assign(patch, { careKind: d.care === "Baby born" ? "B" : "P", careUnknown: false });
     if (born) {
       patch.babyDob = fromDateInput(d.babyDob) || lead.babyDob;
