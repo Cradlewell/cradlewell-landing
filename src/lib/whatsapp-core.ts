@@ -226,6 +226,13 @@ export function parseWebhook(body: Json): { messages: InboundMessage[]; statuses
 
 /* ---------- Approved templates ---------- */
 
+// The welcome for every new website enquiry. The form is public,
+// so only a plain first name goes into the message: no links or sentences.
+export function welcomeTemplate(name: string): { name: string; vars: string[] } {
+  const first = name.trim().split(/\s+/).find((w) => /^[\p{L}\p{M}]{3,20}$/u.test(w) && !/^mrs$/i.test(w));
+  return { name: "website_form_submit_welcome_msg_v2", vars: [first ?? "there"] };
+}
+
 export interface TemplateInfo {
   name: string;
   language: string;

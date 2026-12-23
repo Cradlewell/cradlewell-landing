@@ -5,10 +5,10 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
   parseWebhook, signatureValid, windowOpen, isOptOut, isOptIn, last10, toWaNumber, waKey,
-  summarizeTemplate, templateMessage, fillTemplate, templateComponents, linkValue, formAnswers, WINDOW_MS,
+  summarizeTemplate, templateMessage, fillTemplate, templateComponents, linkValue, welcomeTemplate, formAnswers, WINDOW_MS,
 } from "../src/lib/whatsapp-core.ts";
 import { babyStageFromText, chatBabyStatus } from "../src/lib/baby-stage.ts";
-import { splitButtons, welcomeTemplate } from "../src/components/crm-v2/whatsapp-inbox.js";
+import { splitButtons } from "../src/components/crm-v2/whatsapp-inbox.js";
 
 const hook = (value, field = "messages") => ({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field, value }] }] });
 

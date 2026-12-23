@@ -7,6 +7,7 @@ import { geocodeAddress } from "@/lib/geocode";
 import { nearestZone } from "@/lib/zones";
 import { markChanged } from "@/lib/crm-changes";
 import { leadByNumber } from "@/lib/lead-lookup";
+import { sendWelcome } from "@/lib/whatsapp-send";
 
 // The only sources the public form may claim. Anything else is recorded as
 // "Website", so a crafted request can't mislabel where a lead came from.
@@ -151,6 +152,7 @@ export async function POST(req: NextRequest) {
         // response is sent. Left null when the row already has a pin.
         let geocodeTargetId: string | null = null;
         let saved = false;
+        let newLeadId: string | null = null; // set only when this submission created the lead
         try {
             // A failed lookup throws: it would otherwise read as "new number" and
             // insert a duplicate of a lead that already exists.
@@ -234,6 +236,7 @@ export async function POST(req: NextRequest) {
                     saved = true;
                     await logActivity(newId, "created", `Lead created from website form — ${lead.service || "enquiry"}`, now);
                     geocodeTargetId = newId;
+                    newLeadId = newId;
                 }
             }
         } catch (err) {
@@ -247,7 +250,18 @@ export async function POST(req: NextRequest) {
         // Open CRM tabs load the lead within seconds. After the response, so the visitor doesn't wait on it.
         after(() => markChanged(supabase));
 
-        // No WhatsApp goes out from here: the CRM inbox shows the welcome template as a draft for the team to send.
+        // ── WhatsApp welcome ──────────────────────────────────────────────────
+        // New customers from the website form or the Sakhii chat, once: a known number never gets it again. The daily
+        // limit is far above real traffic; it stops a script from messaging strangers through the form.
+        if (newLeadId) {
+            const id = newLeadId;
+            after(async () => {
+                const failed = (await rateLimit("lead-welcome", 100, 24 * 3600_000)) ? "Daily limit for automatic messages reached." : await sendWelcome(dbPhone, lead.name);
+                if (!failed) return;
+                await logActivity(id, "note", `WhatsApp welcome message not sent: ${failed}`.slice(0, 500), new Date());
+                await markChanged(supabase);
+            });
+        }
 
         // ── Locate the lead for the Nearby Staff board ────────────────────────
         // Deferred until the response has been sent: Nominatim regularly takes a
