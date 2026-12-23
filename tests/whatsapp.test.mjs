@@ -176,7 +176,7 @@ test("every button of a sent template shows in the inbox, in order, and nothing 
 });
 
 test("a new website enquiry gets the website welcome, with only a plain first name", () => {
-  assert.deepEqual(welcomeTemplate("Asha Rao"), { name: "website_form_submit_welcome_msg", vars: ["Asha"] });
+  assert.deepEqual(welcomeTemplate("Asha Rao"), { name: "website_form_submit_welcome_msg_v2", vars: ["Asha"] });
   assert.deepEqual(welcomeTemplate("K Lokesh").vars, ["Lokesh"]);
   assert.deepEqual(welcomeTemplate("https://bad.example 98000").vars, ["there"]);
 });

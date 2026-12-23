@@ -170,7 +170,7 @@ export const needsHumanReply = (c, now = Date.now()) => {
 // so only a plain first name goes into the message: no links or sentences.
 export function welcomeTemplate(name) {
   const first = String(name || "").trim().split(/\s+/).find((w) => /^[\p{L}\p{M}]{3,20}$/u.test(w) && !/^mrs$/i.test(w));
-  return { name: "website_form_submit_welcome_msg", vars: [first ?? "there"] };
+  return { name: "website_form_submit_welcome_msg_v2", vars: [first ?? "there"] };
 }
 
 // Website and Sakhii leads from the last 7 days with no chat yet: their welcome waits in the inbox as a draft
