@@ -246,7 +246,7 @@ export function replyOf(lead, chat, now = new Date(), rules = MYDAY_RULES) {
   const msgs = chat?.messages || [];
   // The chat isn't in the inbox: go by when they last wrote to us
   if (!msgs.length) return { since: lead.lastActivity?.inbound ? asDate(lead.lastActivity.at) : null, text: null, highIntent: false };
-  if (msgs[msgs.length - 1].from !== "lead" || chat.status === "resolved" || chat.optedOut) return null;
+  if (msgs[msgs.length - 1].from !== "lead" || chat.status === "resolved" || chat.optedOut || chat.blocked) return null;
   let i = msgs.length - 1;
   while (i > 0 && msgs[i - 1].from === "lead") i--;
   const said = msgs.slice(i).filter((m) => !isAck(m));
@@ -409,7 +409,7 @@ export function buildMyDay({ leads = [], followups = [], consults = [], timeline
   for (const l of leads) {
     const deferEnded = l.stage === "Deferred" && asDate(l.deferredUntil) && ms(l.deferredUntil) <= t;
     if (hasAction.has(l.id) || (!isOpenStage(l.stage) && !deferEnded)) continue;
-    if (!usablePhone(l) || chatFor.get(l.id)?.optedOut || l.lostReason || /invalid|duplicate/i.test(l.legacy?.stage || "")) continue;
+    if (!usablePhone(l) || chatFor.get(l.id)?.optedOut || chatFor.get(l.id)?.blocked || l.lostReason || /invalid|duplicate/i.test(l.legacy?.stage || "")) continue;
     // When anything last happened: it arrived, enquired, changed stage or was worked on
     const touched = Math.max(0, ...[l.createdAt, l.enquiredAt, l.stageSince, l.lastActivity?.at].map(ms).filter(Number.isFinite));
     unscheduled.push({ leadId: l.id, recent: t - touched <= r.schedulingRecentDays * DAY });

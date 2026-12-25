@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase-server";
-import { GRAPH, isWaUser, summarizeTemplate, templateMessage, toWaNumber, welcomeTemplate, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
+import { BLOCKED_STEPS, GRAPH, STOPPED_STEPS, blockBody, blockStep, isWaUser, summarizeTemplate, templateMessage, toWaNumber, welcomeTemplate, windowOpen, type TemplateInfo } from "@/lib/whatsapp-core";
 
 // Sending WhatsApp messages, for the CRM inbox and the Claude connector: one set of checks for both.
 
@@ -24,8 +24,45 @@ export async function sendBlocked(phone: string) {
   // Both number forms may have a row; any opt-out blocks, and a failed check blocks too
   const { data: sessions, error: optErr } = await supabase.from("whatsapp_sessions").select("step").in("wa_phone", [toWaNumber(phone), phone]);
   if (optErr) return NextResponse.json({ error: "Couldn't check whether this customer opted out. Try again." }, { status: 503 });
-  if (sessions?.some((s) => s.step === "opted_out")) return NextResponse.json({ error: "This customer replied STOP, so WhatsApp messages to them are blocked." }, { status: 403 });
+  if (sessions?.some((s) => BLOCKED_STEPS.includes(s.step))) return NextResponse.json({ error: "You blocked this number. Unblock it to message them." }, { status: 403 });
+  if (sessions?.some((s) => STOPPED_STEPS.includes(s.step))) return NextResponse.json({ error: "This customer replied STOP, so WhatsApp messages to them are blocked." }, { status: 403 });
   return null;
+}
+
+// Blocks or unblocks a contact on WhatsApp itself (a blocked number can't message the business),
+// then saves it so the inbox shows it. phone is a waKey().
+export async function setBlocked(phone: string, block: boolean) {
+  if (!sendingEnabled()) return NextResponse.json({ error: sendBlockedReason() }, { status: 503 });
+  const { data: rows, error } = await supabase.from("whatsapp_sessions").select("id, step").in("wa_phone", [toWaNumber(phone), phone]);
+  if (error) return NextResponse.json({ error: "Couldn't check this number. Try again." }, { status: 503 });
+  try {
+    const res = await fetch(`${GRAPH}/${PHONE_ID}/block_users`, {
+      method: block ? "POST" : "DELETE",
+      headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify(blockBody(phone)),
+    });
+    const j = await res.json().catch(() => ({}));
+    // A request can partly fail: the reason for this one number is in failed_users
+    const failed = j?.block_users?.failed_users?.[0]?.errors?.[0];
+    if (!res.ok || failed) {
+      const code = Number(failed?.code ?? j?.error?.code);
+      const why = block && code === 131047 ? "WhatsApp only lets you block someone who messaged you in the last 24 hours." : failed?.message || j?.error?.message || `WhatsApp refused (error ${res.status}).`;
+      return NextResponse.json({ error: why }, { status: 400 });
+    }
+  } catch (err) {
+    console.error("[whatsapp block]", err);
+    return NextResponse.json({ error: "Couldn't reach WhatsApp. Try again." }, { status: 502 });
+  }
+  const step = blockStep(!!rows?.some((r) => STOPPED_STEPS.includes(r.step)), block);
+  const now = new Date().toISOString();
+  const { error: saveErr } = rows?.length
+    ? await supabase.from("whatsapp_sessions").update({ step, updated_at: now }).in("id", rows.map((r) => r.id))
+    : await supabase.from("whatsapp_sessions").insert({ id: crypto.randomUUID(), wa_phone: toWaNumber(phone), step, created_at: now, updated_at: now });
+  if (saveErr) {
+    console.error("[whatsapp block save]", saveErr.message);
+    return NextResponse.json({ error: `${block ? "Blocked" : "Unblocked"} on WhatsApp, but the CRM couldn't save it. Try again.` }, { status: 500 });
+  }
+  return NextResponse.json({ ok: true, blocked: block });
 }
 
 async function windowClosed(phone: string) {

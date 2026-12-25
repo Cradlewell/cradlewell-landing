@@ -10,7 +10,7 @@ import { bookingWrite } from "@/lib/cal-bookings";
 import { save, type Row, type Write as SavedWrite } from "@/lib/crm-save";
 import { shapeCRM } from "@/components/crm-v2/data";
 import { buildChats, EMPTY_WA, mergeWa, RECENT_MS } from "@/components/crm-v2/whatsapp-inbox";
-import { isWaUser, waKey } from "@/lib/whatsapp-core";
+import { BLOCKED_STEPS, STOPPED_STEPS, isWaUser, waKey } from "@/lib/whatsapp-core";
 import { approvedTemplates, sendBlocked, sendImage, sendTemplate, sendText } from "@/lib/whatsapp-send";
 
 /* ==========================================================================
@@ -145,7 +145,8 @@ async function loadWa(now: Date, backMs: number) {
     fetchAllPages((from, to) =>
       supabase.from("whatsapp_messages").select("id, wa_phone, direction, message, created_at").gt("created_at", since).order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, to)
     ),
-    supabase.from("whatsapp_sessions").select("wa_phone").eq("step", "opted_out"),
+    // Blocked numbers can't be messaged either
+    supabase.from("whatsapp_sessions").select("wa_phone").in("step", [...STOPPED_STEPS, ...BLOCKED_STEPS]),
   ]);
   if (optedOut.error) throw new Error(`opt-outs: ${optedOut.error.message}`);
   return { messages, optedOut: optedOut.data.map((r) => waKey(r.wa_phone)) };

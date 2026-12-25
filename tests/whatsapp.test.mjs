@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
   parseWebhook, signatureValid, windowOpen, isOptOut, isOptIn, last10, toWaNumber, waKey,
-  summarizeTemplate, templateMessage, fillTemplate, templateComponents, linkValue, welcomeTemplate, formAnswers, WINDOW_MS,
+  summarizeTemplate, templateMessage, fillTemplate, templateComponents, linkValue, welcomeTemplate, formAnswers, WINDOW_MS, blockStep, blockBody,
 } from "../src/lib/whatsapp-core.ts";
 import { babyStageFromText } from "../src/lib/baby-stage.ts";
 import { splitButtons } from "../src/components/crm-v2/whatsapp-inbox.js";
@@ -257,4 +257,13 @@ test("someone with a username and no phone number is kept under their WhatsApp u
 test("every website WhatsApp button opens the business number with the message Hi", async () => {
   const { WHATSAPP_URL } = await import("../src/lib/whatsapp-link.ts");
   assert.equal(WHATSAPP_URL, "https://wa.me/919363893639?text=Hi");
+});
+
+test("blocking a number asks WhatsApp in its format, and a STOP from before the block is kept", () => {
+  assert.deepEqual(blockBody("9876543210"), { messaging_product: "whatsapp", block_users: [{ user: "+919876543210" }] });
+  assert.deepEqual(blockBody("IN.abc123").block_users, [{ user_id: "IN.abc123" }]);
+  assert.equal(blockStep(false, true), "blocked");
+  assert.equal(blockStep(true, true), "blocked_stop");
+  assert.equal(blockStep(true, false), "opted_out");
+  assert.equal(blockStep(false, false), "resumed");
 });

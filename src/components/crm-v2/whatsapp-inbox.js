@@ -41,7 +41,7 @@ export const typedPhone = (text) => {
 export const leadNumbers = (l) => [...new Set([waKey(l.phone || l.waUserId), ...(l.altPhones || [])])].filter(Boolean);
 export const showPhone = (p) => (isWaUser(p) ? "No phone number shared" : p.length === 10 ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : `+${p}`);
 
-export const EMPTY_WA = { messages: new Map(), statuses: new Map(), optedOut: new Set(), cursor: null, loaded: false, error: null, canSend: false, sendBlockedReason: null, loadedAt: null };
+export const EMPTY_WA = { messages: new Map(), statuses: new Map(), optedOut: new Set(), blocked: new Set(), cursor: null, loaded: false, error: null, canSend: false, sendBlockedReason: null, loadedAt: null };
 
 // Adds a server response to what's already loaded. Messages are keyed by id, so
 // overlapping polls never duplicate; a receipt only moves forward
@@ -59,7 +59,9 @@ export function mergeWa(state, payload, now = new Date()) {
     return rank > curRank || (rank === curRank && (cur.status !== status || cur.error !== (error || null)));
   });
   const optedOut = payload.optedOut ? new Set(payload.optedOut) : state.optedOut;
-  const sameOptOuts = optedOut.size === state.optedOut.size && [...optedOut].every((p) => state.optedOut.has(p));
+  const blocked = payload.blocked ? new Set(payload.blocked) : state.blocked;
+  const sameOptOuts = optedOut.size === state.optedOut.size && [...optedOut].every((p) => state.optedOut.has(p))
+    && blocked.size === state.blocked.size && [...blocked].every((p) => state.blocked.has(p));
   if (state.loaded && !state.error && !newMsgs.length && !newSts.length && sameOptOuts && state.canSend === !!payload.canSend && state.sendBlockedReason === (payload.sendBlockedReason || null))
     return state;
   const messages = new Map(state.messages);
@@ -72,7 +74,8 @@ export function mergeWa(state, payload, now = new Date()) {
   return {
     messages,
     statuses,
-    optedOut: payload.optedOut ? new Set(payload.optedOut) : state.optedOut,
+    optedOut,
+    blocked,
     cursor: payload.cursor || state.cursor,
     loaded: true,
     error: null,
@@ -147,6 +150,7 @@ export function buildChats({ wa, leads, now = new Date(), contactReads = {}, sta
       lastInboundAt: lastIn,
       windowOpen: !!lastIn && now - lastIn <= WINDOW_MS,
       optedOut: wa.optedOut.has(phone),
+      blocked: !!wa.blocked?.has(phone),
       unread,
       // How many customer messages came in since the chat was last opened
       unreadCount: unread ? messages.filter((m) => m.from === "lead" && now - m.at <= RECENT_MS && (!readAt || m.at > readAt)).length : 0,

@@ -10,7 +10,7 @@ import {
   HandHeart, Wallet, IdCard, CalendarRange, StickyNote, FileText, MoreHorizontal, Copy, ChevronLeft, Send, Paperclip, PhoneCall, Slash, ArrowRightLeft, Pencil, CheckCheck, PhoneMissed, Image as ImageIcon,
   ArrowLeft, CircleCheck, Video, UserX, Sprout, List,
   LogOut, Flag, Trash2, GripVertical, HeartHandshake, ArrowUpRight,
-  SquarePen, PanelRightClose, PanelRightOpen, MoreVertical, ChevronUp, RotateCw, Mic, Smile, Square, Merge,
+  SquarePen, PanelRightClose, PanelRightOpen, MoreVertical, ChevronUp, RotateCw, Mic, Smile, Square, Merge, Ban,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
 import { webmToOgg } from "./webm-to-ogg";
@@ -5065,7 +5065,8 @@ function InboxComposer({ chat, lead, name, now, draft, suggestion, onDiscardSugg
     setFileError(null);
   };
   let notice = null;
-  if (chat.optedOut) notice = `${firstName({ name })} replied STOP, so WhatsApp messages to this number are blocked. They can reply START to receive messages again.`;
+  if (chat.blocked) notice = `You blocked this number, so ${firstName({ name })} can't message you and you can't message them. Unblock it from the menu at the top to chat again.`;
+  else if (chat.optedOut) notice = `${firstName({ name })} replied STOP, so WhatsApp messages to this number are blocked. They can reply START to receive messages again.`;
   else if (!canSend) notice = blockedReason || "Sending isn't available right now.";
   const closed = !chat.optedOut && canSend && !chat.windowOpen;
   const left = chat.lastInboundAt ? WINDOW_MS - (now - chat.lastInboundAt) : 0;
@@ -5365,6 +5366,28 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
 
   const [deleting, setDeleting] = useState(false);
   const [alsoLead, setAlsoLead] = useState(false);
+  const [confirmBlock, setConfirmBlock] = useState(false);
+  const [blocking, setBlocking] = useState(false);
+  // Blocks (or unblocks) every number of this chat on WhatsApp; one number failing doesn't stop the rest
+  const setBlock = async (block) => {
+    const c = baseChat;
+    if (!c || blocking) return;
+    setBlocking(true);
+    const nums = block ? c.numbers : c.numbers.filter((n) => wa.blocked?.has(n));
+    const errors = [];
+    for (const phone of nums.length ? nums : [c.phone]) {
+      try {
+        await postWa({ action: block ? "block" : "unblock", phone });
+      } catch (err) {
+        errors.push(err.message);
+      }
+    }
+    setBlocking(false);
+    setConfirmBlock(false);
+    onReload();
+    if (errors.length === (nums.length || 1)) showToast(errors[0]);
+    else showToast(`${block ? "Blocked" : "Unblocked"} ${name}${errors.length ? `. One number couldn't be changed: ${errors[0]}` : ""}`);
+  };
   const deleteChat = async () => {
     const c = baseChat;
     const gone = alsoLead ? lead : null;
@@ -5570,7 +5593,7 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
               </div>
             )}
 
-            <ChatThread chat={chat} name={name} now={now} scrollKey={chat.messages.length} query={fq} hitId={hitId} canRetry={wa.canSend && chat.windowOpen && !chat.optedOut && !sending} onRetry={(t) => send(t, null)} />
+            <ChatThread chat={chat} name={name} now={now} scrollKey={chat.messages.length} query={fq} hitId={hitId} canRetry={wa.canSend && chat.windowOpen && !chat.optedOut && !chat.blocked && !sending} onRetry={(t) => send(t, null)} />
 
             <div className="shrink-0 w-full">
               <InboxComposer
@@ -5609,10 +5632,15 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
         <FixedMenu anchor={menuAnchor} onClose={closeMenu} width={220} align="right">
           {lead && <MenuItem onClick={() => { closeMenu(); onOpenRecord(lead.id); }}><ArrowUpRight className="h-3.5 w-3.5 text-ink-4" /> Open full customer record</MenuItem>}
           <MenuItem onClick={() => { closeMenu(); setFindOpen(true); }}><Search className="h-3.5 w-3.5 text-ink-4" /> Search messages</MenuItem>
-          {chat.messages.length > 0 && (
+          {(chat.messages.length > 0 || chat.blocked) && (
             <>
               <MenuSep />
-              <MenuItem onClick={() => { closeMenu(); setAlsoLead(false); setConfirmDelete(true); }}><span className="flex items-center gap-2 text-red-700"><Trash2 className="h-3.5 w-3.5" /> Delete chat</span></MenuItem>
+              {chat.blocked ? (
+                <MenuItem onClick={() => { closeMenu(); setBlock(false); }}><Ban className="h-3.5 w-3.5 text-ink-4" /> Unblock number</MenuItem>
+              ) : (
+                <MenuItem onClick={() => { closeMenu(); setConfirmBlock(true); }}><span className="flex items-center gap-2 text-red-700"><Ban className="h-3.5 w-3.5" /> Block number</span></MenuItem>
+              )}
+              {chat.messages.length > 0 && <MenuItem onClick={() => { closeMenu(); setAlsoLead(false); setConfirmDelete(true); }}><span className="flex items-center gap-2 text-red-700"><Trash2 className="h-3.5 w-3.5" /> Delete chat</span></MenuItem>}
             </>
           )}
         </FixedMenu>
@@ -5651,6 +5679,19 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
             </div>
           </div>
         </FixedMenu>
+      )}
+
+      {confirmBlock && chat && (
+        <Modal title={`Block ${name}?`} onClose={blocking ? null : () => setConfirmBlock(false)} width={420}>
+          <div className="p-5">
+            <p className="text-body text-ink-2">{name.split(" ")[0]} won&apos;t be able to message or call your WhatsApp business number, and you won&apos;t be able to message them. The chat and lead stay. You can unblock any time from this menu.</p>
+            <p className="mt-2 text-small leading-4 text-ink-4">WhatsApp only lets you block someone who messaged you in the last 24 hours.</p>
+            <div className="mt-5 flex justify-end gap-2">
+              <SecondaryButton onClick={() => setConfirmBlock(false)} disabled={blocking}>Cancel</SecondaryButton>
+              <button onClick={() => setBlock(true)} disabled={blocking} className="h-8 rounded-md bg-red-600 px-3 text-small font-medium text-white hover:bg-red-700 disabled:opacity-50">{blocking ? "Blocking…" : "Block number"}</button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {confirmDelete && chat && (

@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabase, fetchAllPages } from "@/lib/supabase-server";
 import { requireAuth } from "@/lib/auth-guard";
 import { lastChange } from "@/lib/crm-changes";
-import { GRAPH, isWaUser, toWaNumber, waKey } from "@/lib/whatsapp-core";
-import { approvedTemplates, sendBlocked, sendBlockedReason, sendFile, sendImage, sendingEnabled, sendTemplate, sendText, TOKEN, WABA_ID } from "@/lib/whatsapp-send";
+import { BLOCKED_STEPS, GRAPH, STOPPED_STEPS, isWaUser, toWaNumber, waKey } from "@/lib/whatsapp-core";
+import { approvedTemplates, sendBlocked, sendBlockedReason, setBlocked, sendFile, sendImage, sendingEnabled, sendTemplate, sendText, TOKEN, WABA_ID } from "@/lib/whatsapp-send";
 
 export const maxDuration = 60; // sending a video template uploads its sample first
 
@@ -21,6 +21,8 @@ export const maxDuration = 60; // sending a video template uploads its sample fi
         under 3 MB) with an optional caption, in the 24-hour window
    POST { action: "template", phone, name, language, vars, links } → approved template (any time);
         links: one value per link button (a full link or just its end)
+   POST { action: "block" | "unblock", phone }                → blocks the number on WhatsApp (it can't
+        message us) or lets it message again
    phone is a number, or a WhatsApp user ID for someone who hides theirs.
    DELETE ?phone=10 digits → deletes that number's chat from the CRM (not from the customer's
         phone). The lead and any STOP opt-out stay.
@@ -58,7 +60,7 @@ export async function GET(req: NextRequest) {
         if (fromIso) q = q.gt("created_at", fromIso);
         return q.order("created_at", { ascending: true }).range(from, to);
       }),
-      supabase.from("whatsapp_sessions").select("wa_phone").eq("step", "opted_out"),
+      supabase.from("whatsapp_sessions").select("wa_phone, step").in("step", [...STOPPED_STEPS, ...BLOCKED_STEPS]),
       lastChange(supabase),
     ]);
     // Only the receipts for messages the team sent matter to the inbox
@@ -70,7 +72,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       messages,
       statuses,
-      optedOut: (optedOut.data ?? []).map((r) => waKey(r.wa_phone)),
+      optedOut: (optedOut.data ?? []).filter((r) => STOPPED_STEPS.includes(r.step)).map((r) => waKey(r.wa_phone)),
+      blocked: (optedOut.data ?? []).filter((r) => BLOCKED_STEPS.includes(r.step)).map((r) => waKey(r.wa_phone)),
       cursor,
       changedAt,
       canSend: sendingEnabled(),
@@ -93,6 +96,7 @@ export async function POST(req: NextRequest) {
   }
   const phone = waKey(body.phone);
   if (!isWaUser(phone) && (phone.length < 10 || phone.length > 15)) return NextResponse.json({ error: "That isn't a valid mobile number." }, { status: 400 });
+  if (body.action === "block" || body.action === "unblock") return setBlocked(phone, body.action === "block");
   const blocked = await sendBlocked(phone);
   if (blocked) return blocked;
 

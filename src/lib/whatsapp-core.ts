@@ -38,6 +38,13 @@ export const windowOpen = (lastInboundAt: string | number | Date | null | undefi
 export const isOptOut = (text: string | null | undefined): boolean => /^\s*(stop|unsubscribe|opt[\s-]?out|stop all)\s*[.!]?\s*$/i.test(text ?? "");
 export const isOptIn = (text: string | null | undefined): boolean => /^\s*(start|subscribe|opt[\s-]?in)\s*[.!]?\s*$/i.test(text ?? "");
 
+// whatsapp_sessions.step values. A number the team blocked keeps any STOP it sent before the block.
+export const STOPPED_STEPS = ["opted_out", "blocked_stop"];
+export const BLOCKED_STEPS = ["blocked", "blocked_stop"];
+export const blockStep = (hadStop: boolean, block: boolean): string => (block ? (hadStop ? "blocked_stop" : "blocked") : hadStop ? "opted_out" : "resumed");
+// Meta's block_users body for one contact: a number, or the user ID of someone who hides theirs
+export const blockBody = (phone: string) => ({ messaging_product: "whatsapp", block_users: [isWaUser(phone) ? { user_id: phone } : { user: `+${toWaNumber(phone)}` }] });
+
 // Meta signs every webhook call with the app secret (X-Hub-Signature-256).
 export function signatureValid(rawBody: string, header: string | null | undefined, appSecret: string | undefined): boolean {
   if (!appSecret || !header) return false;
