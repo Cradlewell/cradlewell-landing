@@ -969,7 +969,8 @@ function StageExtraModal({ pending, count, lead, consults = [], onCancel, onConf
 // other leads during the Undo window are kept.
 const restoreLead = (list, lead, at) => (!lead || list.some((x) => x.id === lead.id) ? list : [...list.slice(0, at), lead, ...list.slice(at)]);
 
-function DeleteLeadModal({ lead, followups = [], consults = [], onCancel, onConfirm }) {
+// What deleting a lead takes with it, in words: "2 open follow-ups and notes and activity history"
+function leadDeletes(lead, followups = [], consults = []) {
   const tasks = followups.filter((f) => f.leadId === lead.id && f.status === "open").length;
   const booked = consults.filter((c) => c.leadId === lead.id).length;
   const paid = lead.amountPaid || 0;
@@ -979,10 +980,14 @@ function DeleteLeadModal({ lead, followups = [], consults = [], onCancel, onConf
     paid && `payment records (${fmtINR(paid)} received)`,
     "notes and activity history",
   ].filter(Boolean);
+  return goes.length > 1 ? `${goes.slice(0, -1).join(", ")} and ${goes[goes.length - 1]}` : goes[0];
+}
+
+function DeleteLeadModal({ lead, followups = [], consults = [], onCancel, onConfirm }) {
   return (
     <Modal title={`Delete ${lead.name}?`} onClose={onCancel} width={400}>
       <div className="p-5 text-body text-ink-2">
-        <p>This also deletes their {goes.length > 1 ? `${goes.slice(0, -1).join(", ")} and ${goes[goes.length - 1]}` : goes[0]}.</p>
+        <p>This also deletes their {leadDeletes(lead, followups, consults)}.</p>
         <p className="mt-2 text-small leading-4 text-ink-4">You can undo for a few seconds after deleting. After that it can&apos;t be recovered.</p>
       </div>
       <div className="flex justify-end gap-2 px-5 pb-5">
@@ -5359,8 +5364,10 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
   };
 
   const [deleting, setDeleting] = useState(false);
+  const [alsoLead, setAlsoLead] = useState(false);
   const deleteChat = async () => {
     const c = baseChat;
+    const gone = alsoLead ? lead : null;
     if (!c || deleting) return;
     setDeleting(true);
     try {
@@ -5374,7 +5381,12 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
       setSelectedId(latestChatId(chats.filter((x) => x.id !== c.id)));
       setMobileShowChat(false);
       setConfirmDelete(false);
-      showToast(`Chat with ${name} deleted`);
+      if (gone) {
+        // Same as deleting from the lead page: Undo brings the lead back (the chat can't come back)
+        const at = leads.findIndex((x) => x.id === gone.id);
+        setLeads((prev) => prev.filter((x) => x.id !== gone.id));
+        showToast(`Deleted the chat and lead ${gone.name}`, () => { setLeads((prev) => restoreLead(prev, gone, at)); dismissToast(); });
+      } else showToast(`Chat with ${name} deleted`);
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -5600,7 +5612,7 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
           {chat.messages.length > 0 && (
             <>
               <MenuSep />
-              <MenuItem onClick={() => { closeMenu(); setConfirmDelete(true); }}><span className="flex items-center gap-2 text-red-700"><Trash2 className="h-3.5 w-3.5" /> Delete chat</span></MenuItem>
+              <MenuItem onClick={() => { closeMenu(); setAlsoLead(false); setConfirmDelete(true); }}><span className="flex items-center gap-2 text-red-700"><Trash2 className="h-3.5 w-3.5" /> Delete chat</span></MenuItem>
             </>
           )}
         </FixedMenu>
@@ -5644,10 +5656,16 @@ function InboxPage({ consults, onBookConsult, chats, wa, onContactRead, leads, s
       {confirmDelete && chat && (
         <Modal title="Delete this chat?" onClose={deleting ? null : () => setConfirmDelete(false)} width={420}>
           <div className="p-5">
-            <p className="text-body text-ink-2">This removes every WhatsApp message with {name} from the CRM, for everyone, and can&apos;t be undone. {name.split(" ")[0]} still has the messages on their phone. The lead, its notes and follow-ups stay.</p>
+            <p className="text-body text-ink-2">This removes every WhatsApp message with {name} from the CRM, for everyone, and can&apos;t be undone. {name.split(" ")[0]} still has the messages on their phone.{lead ? "" : " The lead, its notes and follow-ups stay."}</p>
+            {lead && (
+              <label className="mt-4 flex cursor-pointer items-start gap-2 text-body text-ink-2">
+                <input type="checkbox" checked={alsoLead} onChange={(e) => setAlsoLead(e.target.checked)} disabled={deleting} className="mt-1 h-4 w-4 accent-red-600" />
+                <span>Also delete the lead {lead.name}, with its {leadDeletes(lead, followups, consults)}. You can undo the lead for a few seconds.</span>
+              </label>
+            )}
             <div className="mt-5 flex justify-end gap-2">
               <SecondaryButton onClick={() => setConfirmDelete(false)} disabled={deleting}>Cancel</SecondaryButton>
-              <button onClick={deleteChat} disabled={deleting} className="h-8 rounded-md bg-red-600 px-3 text-small font-medium text-white hover:bg-red-700 disabled:opacity-50">{deleting ? "Deleting…" : "Delete chat"}</button>
+              <button onClick={deleteChat} disabled={deleting} className="h-8 rounded-md bg-red-600 px-3 text-small font-medium text-white hover:bg-red-700 disabled:opacity-50">{deleting ? "Deleting…" : alsoLead && lead ? "Delete chat and lead" : "Delete chat"}</button>
             </div>
           </div>
         </Modal>
